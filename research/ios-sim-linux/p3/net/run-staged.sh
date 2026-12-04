@@ -7,7 +7,7 @@
 # run lock; the staged tree and the fresh prefix are removed on exit.
 set -u
 ulimit -c 0
-R=/home/eduwaldo/research/ios-sim-linux
+R="${R:-$(cd "$(dirname "$0")/../.." && pwd)}"
 W=$R/p3/net
 RT=$R/iOS-26.5-universal.simruntime/Contents/Resources/RuntimeRoot
 label="${1:?label}"; shift

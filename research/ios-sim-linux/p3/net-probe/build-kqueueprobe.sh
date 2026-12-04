@@ -2,7 +2,7 @@
 # build-kqueueprobe.sh: compile kqueueprobe.m as an x86_64 iOS-simulator binary and link it
 # with Darling's ld64 against the iOS 26.5 RuntimeRoot. Same pipeline as build.sh.
 set -eu
-R=/home/eduwaldo/research/ios-sim-linux
+R="${R:-$(cd "$(dirname "$0")/../.." && pwd)}"
 W=$R/p3/net-probe
 SDK=$R/a3/upstream/darling-09c2b834dd69a5a7faedfe7da2bcb2e1648ec89b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
 RT=$R/iOS-26.5-universal.simruntime/Contents/Resources/RuntimeRoot

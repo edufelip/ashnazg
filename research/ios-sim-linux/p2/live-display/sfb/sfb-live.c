@@ -314,6 +314,7 @@ static void sfb_present_fn(void *c) {
      * backboardd crashed at block_invoke+0x11 (mov 0x8(%r9)). t_end = t_begin (zero duration; the link stub has no mach_absolute_time). */
     uint64_t t_end = p->t1;
     ((void (*)(void *, void *, void *, uint64_t, uint64_t, void *))b->invoke)(b, NULL, p->sc, p->t1, t_end, (void *)p->t2);
+    Block_release(p->blk);  /* balances the Block_copy in SFBSwapchainSwapSubmit */
     free(p);
 }
 
@@ -554,7 +555,9 @@ uintptr_t SFBSwapchainSwapSubmit(uintptr_t sc, uintptr_t a2, uintptr_t a3, uintp
         pthread_once(&sfb_present_once, sfb_present_init);
         sfb_present_ctx *p = malloc(sizeof(*p));
         if (p) {
-            p->blk = blk;
+            /* Own a reference for the async present: a later SwapSetCallback releases s->callback,
+             * which must not free the block while this present is still queued. */
+            p->blk = (void *)Block_copy((const void *)blk);
             p->sc = (void *)sc;
             p->seq = seq;
             p->t1 = __atomic_load_n(&s->begin_token, __ATOMIC_SEQ_CST);

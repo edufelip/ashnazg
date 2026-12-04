@@ -13,6 +13,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
 from PIL import Image
 
@@ -130,38 +131,58 @@ def _build_ascii_keys() -> dict[str, tuple[int, bool]]:
 ASCII_KEYS = _build_ascii_keys()
 
 
+LOOPBACK_NAMES = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _host_name(host_header: str) -> str:
+    """Hostname part of a Host header (strips port and IPv6 brackets), lowercased."""
+    value = host_header.strip().lower()
+    if value.startswith("["):
+        return value[1:value.find("]")] if "]" in value else value[1:]
+    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
+
+
 class HidPipeUnavailable(OSError):
     """The HID pipe cannot be written; the viewer maps this to HTTP 503."""
 
 
-def _append_jsonl(path: str | os.PathLike[str], records: list[dict]) -> None:
+def _append_jsonl(path: str | os.PathLike[str], records: list[dict], create: bool = True) -> None:
+    """Append records as one write. With create=False a missing pipe is an error, never recreated."""
     target = Path(path)
     if not str(path):
         raise HidPipeUnavailable("hid pipe path is empty")
     lines = "".join(json.dumps(record, separators=(",", ":")) + "\n" for record in records)
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o666)
+        if create:
+            target.parent.mkdir(parents=True, exist_ok=True)
+        flags = os.O_WRONLY | os.O_APPEND | (os.O_CREAT if create else 0)
+        fd = os.open(target, flags, 0o666)
         try:
             os.write(fd, lines.encode("utf-8"))
         finally:
             os.close(fd)
+    except FileNotFoundError as exc:
+        if not create:
+            raise HidPipeUnavailable(f"hid pipe {target} does not exist (no simulator session running?); "
+                                     "not recreating it") from exc
+        raise HidPipeUnavailable(f"hid pipe unavailable: {target}: {exc}") from exc
     except OSError as exc:
         raise HidPipeUnavailable(f"hid pipe unavailable: {target}: {exc}") from exc
 
 
-def append_touch(path: str | os.PathLike[str], command: dict) -> None:
+def append_touch(path: str | os.PathLike[str], command: dict, create: bool = True) -> None:
     if not isinstance(command, dict):
         raise ValueError("touch command must be a JSON object")
     phase = command.get("phase")
     x, y = command.get("x"), command.get("y")
     if phase not in ("began", "moved", "ended"):
         raise ValueError("phase must be began, moved or ended")
-    if not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
+    if (isinstance(x, bool) or isinstance(y, bool)
+            or not isinstance(x, (int, float)) or not isinstance(y, (int, float))):
         raise ValueError("x and y must be numeric logical-point coordinates")
     if not (0 <= x <= 402 and 0 <= y <= 874):
         raise ValueError("touch point outside 402x874 logical display")
-    _append_jsonl(path, [{"phase": phase, "x": x, "y": y}])
+    _append_jsonl(path, [{"phase": phase, "x": x, "y": y}], create=create)
 
 
 def key_record(usage: int, down: bool) -> dict:
@@ -190,13 +211,13 @@ def text_records(text: str) -> list[dict]:
     return records
 
 
-def append_key(path: str | os.PathLike[str], usage: int, down: bool) -> None:
-    _append_jsonl(path, [key_record(usage, down)])
+def append_key(path: str | os.PathLike[str], usage: int, down: bool, create: bool = True) -> None:
+    _append_jsonl(path, [key_record(usage, down)], create=create)
 
 
-def append_text(path: str | os.PathLike[str], text: str) -> int:
+def append_text(path: str | os.PathLike[str], text: str, create: bool = True) -> int:
     records = text_records(text)
-    _append_jsonl(path, records)
+    _append_jsonl(path, records, create=create)
     return len(records)
 
 
@@ -219,7 +240,9 @@ let down=false,last=0,frames=0,stamp=performance.now();
 img.addEventListener('load',()=>{const n=performance.now();frames++;if(n-stamp>1000){document.querySelector('#fps').textContent=(frames*1000/(n-stamp)).toFixed(1);frames=0;stamp=n;}});
 function point(e){const r=box.getBoundingClientRect();return{x:Math.max(0,Math.min(402,(e.clientX-r.left)*402/r.width)),y:Math.max(0,Math.min(874,(e.clientY-r.top)*874/r.height))}}
 function mark(t){lastBox.textContent=t}
-function post(path,body){return fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(()=>{})}
+let inputQueue=Promise.resolve();
+function post(path,body){const payload=JSON.stringify(body);inputQueue=inputQueue.then(()=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:payload})).catch(()=>{});return inputQueue}
+img.addEventListener('error',()=>{setTimeout(()=>{img.src='/stream.mjpg?t='+Date.now()},1000)});
 function send(phase,e){const p=point(e);post('/input/touch',{phase,...p});mark(`touch ${phase} ${p.x.toFixed(0)},${p.y.toFixed(0)}`)}
 function sendText(text){post('/input/text',{text});mark('text '+JSON.stringify(text))}
 function sendKey(usage,down){post('/input/key',{usage,down});mark(`key ${usage} ${down?'down':'up'}`)}
@@ -247,39 +270,68 @@ def make_server(host: str, port: int, shm_path: str, hid_pipe: str) -> Threading
         def framebuffer(self):
             return FrameBuffer(shm_path)
 
+        def _unavailable(self, exc, content_type="application/json"):
+            if content_type == "application/json":
+                body = json.dumps({"error": f"framebuffer unavailable: {exc}"}).encode()
+            else:
+                body = f"framebuffer unavailable: {exc}\n".encode()
+            self.send_response(503); self.send_header("Content-Type", content_type)
+            self.send_header("Retry-After", "1")
+            self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
         def do_GET(self):
-            if self.path == "/":
+            path = self.path.split("?", 1)[0]
+            if path == "/":
                 body = html_page()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-            elif self.path == "/frame.png":
-                fb = self.framebuffer
+            elif path == "/frame.png":
+                try:
+                    fb = self.framebuffer
+                except (FileNotFoundError, ValueError) as exc:
+                    self._unavailable(exc, "text/plain; charset=utf-8"); return
                 try: body = png_bytes(fb.snapshot())
+                except (ValueError, RuntimeError) as exc:
+                    self._unavailable(exc, "text/plain; charset=utf-8"); return
                 finally: fb.close()
                 self.send_response(200); self.send_header("Content-Type", "image/png")
                 self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-            elif self.path == "/status":
-                fb = self.framebuffer
+            elif path == "/status":
+                try:
+                    fb = self.framebuffer
+                except (FileNotFoundError, ValueError) as exc:
+                    self._unavailable(exc); return
                 try:
                     m = fb.metadata(); age = max(0, (time.time_ns() - m["timestamp_ns"]) // 1_000_000) if m["timestamp_ns"] else None
                     body = json.dumps({"seq": m["seq"], "timestamp_ns": m["timestamp_ns"], "age_ms": age}).encode()
                 finally: fb.close()
                 self.send_response(200); self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-            elif self.path == "/stream.mjpg":
+            elif path == "/stream.mjpg":
                 self.send_response(200); self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
                 self.send_header("Cache-Control", "no-store"); self.end_headers()
-                fb = self.framebuffer
+                fb = None
                 last_seq = None; last_emit = time.monotonic(); cached_jpeg = None
                 try:
                     while True:
                         now = time.monotonic()
-                        seq = fb.metadata()["seq"]
-                        changed = seq != last_seq
-                        if changed:
-                            frame = fb.snapshot()
-                            cached_jpeg = jpeg_bytes(frame)
-                            last_seq = frame.seq
+                        if fb is None:
+                            # fb.shm may not exist yet (viewer starts before boot) or may be
+                            # mid-recreation: keep the response open and retry until it is valid.
+                            try:
+                                fb = self.framebuffer
+                            except (FileNotFoundError, ValueError):
+                                time.sleep(0.25); continue
+                        try:
+                            seq = fb.metadata()["seq"]
+                            changed = seq != last_seq
+                            if changed:
+                                frame = fb.snapshot()
+                                cached_jpeg = jpeg_bytes(frame)
+                                last_seq = frame.seq
+                        except (ValueError, RuntimeError):
+                            fb.close(); fb = None
+                            time.sleep(0.25); continue
                         if cached_jpeg is not None and (changed or now - last_emit >= 1.0):
                             self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(cached_jpeg)).encode() + b"\r\n\r\n" + cached_jpeg + b"\r\n")
                             self.wfile.flush(); last_emit = now
@@ -287,7 +339,7 @@ def make_server(host: str, port: int, shm_path: str, hid_pipe: str) -> Threading
                 except (BrokenPipeError, ConnectionResetError, OSError):
                     pass
                 finally:
-                    fb.close()
+                    if fb is not None: fb.close()
             else:
                 self.send_error(404)
 
@@ -303,7 +355,30 @@ def make_server(host: str, port: int, shm_path: str, hid_pipe: str) -> Threading
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
+        def _reject_post(self):
+            """CSRF guard: JSON-only bodies, and same-origin loopback when bound to loopback."""
+            ctype = self.headers.get("Content-Type", "")
+            if not ctype.lower().startswith("application/json"):
+                return 415, "Content-Type must be application/json"
+            if loopback:
+                host_header = self.headers.get("Host", "")
+                if _host_name(host_header) not in LOOPBACK_NAMES:
+                    return 403, "non-loopback Host header rejected"
+                origin = self.headers.get("Origin")
+                if origin is not None and origin != "null":
+                    parsed = urlsplit(origin)
+                    if parsed.scheme not in ("http", "https") or parsed.hostname not in LOOPBACK_NAMES \
+                            or parsed.netloc.lower() != host_header.lower():
+                        return 403, "cross-origin request rejected"
+                elif origin == "null":
+                    return 403, "cross-origin request rejected"
+            return None
+
         def do_POST(self):
+            if self.path.split("?", 1)[0].startswith("/input/"):
+                rejected = self._reject_post()
+                if rejected is not None:
+                    self._reply(rejected[0], json.dumps({"error": rejected[1]}).encode()); return
             try:
                 if self.path == "/input/touch":
                     append_touch(hid_pipe, self._read_json())
@@ -323,6 +398,7 @@ def make_server(host: str, port: int, shm_path: str, hid_pipe: str) -> Threading
                 self._reply(400, json.dumps({"error": str(exc)}).encode()); return
             self.send_response(204); self.end_headers()
 
+    loopback = host.strip("[]").lower() in LOOPBACK_NAMES
     return ThreadingHTTPServer((host, port), Handler)
 
 

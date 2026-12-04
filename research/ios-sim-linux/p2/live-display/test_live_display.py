@@ -104,12 +104,18 @@ class LiveDisplayTests(unittest.TestCase):
             self.assertEqual(response.status, 204)
         self.assertEqual(self.pipe.read_text(), '{"phase":"moved","x":123.5,"y":456}\n')
 
+    def make_pipe(self):
+        # run-sim.sh creates hid.pipe; ctl.py's direct fallback never does.
+        self.pipe.write_text("")
+
     def test_ctl_sends_tap_coordinates(self):
+        self.make_pipe()
         with patch("ctl.time.sleep"):
             ctl.tap(str(self.pipe), 201, 437)
         self.assertEqual(self.pipe.read_text(), '{"phase":"began","x":201,"y":437}\n{"phase":"ended","x":201,"y":437}\n')
 
     def test_ctl_swipe_has_began_moved_ended_sequence(self):
+        self.make_pipe()
         with patch("ctl.time.sleep"):
             ctl.swipe(str(self.pipe), 10, 20, 30, 40, 50)
         rows = [json.loads(line) for line in self.pipe.read_text().splitlines()]
@@ -205,17 +211,19 @@ class LiveDisplayTests(unittest.TestCase):
             server.shutdown(); server.server_close(); thread.join(timeout=2)
 
     def test_ctl_key_tap_and_edges(self):
+        self.make_pipe()
         with patch("ctl.time.sleep") as sleeper:
             ctl.key(str(self.pipe), 44)
         sleeper.assert_called_once_with(0.02)
         self.assertEqual(self.key_rows(), [
             {"type": "key", "usage": 44, "down": True}, {"type": "key", "usage": 44, "down": False}])
-        self.pipe.unlink()
+        self.make_pipe()
         ctl.key(str(self.pipe), 41, down=True)
         ctl.key(str(self.pipe), 41, down=False)
         self.assertEqual([row["down"] for row in self.key_rows()], [True, False])
 
     def test_ctl_text_uses_shared_table_and_viewer(self):
+        self.make_pipe()
         ctl.text(str(self.pipe), "Hi")
         self.assertEqual(self.key_rows()[0], {"type": "key", "usage": 225, "down": True})
         self.assertEqual([row["usage"] for row in self.key_rows()][1:3], [11, 11])
@@ -239,6 +247,99 @@ class LiveDisplayTests(unittest.TestCase):
         with patch("sys.argv", argv + ["key", "41", "--down"]):
             ctl.main()
         self.assertEqual(self.key_rows(), [{"type": "key", "usage": 41, "down": True}])
+
+    # ---- review regressions ----
+
+    def get_status(self, path, base=None):
+        try:
+            with urlopen((base or self.base) + path, timeout=10) as response:
+                return response.status, response.headers.get_content_type(), response.read()
+        except HTTPError as exc:
+            try:
+                return exc.code, exc.headers.get_content_type(), exc.read()
+            finally:
+                exc.close()
+
+    def test_status_and_frame_return_503_when_shm_missing(self):
+        self.shm.unlink()
+        code, ctype, body = self.get_status("/status")
+        self.assertEqual((code, ctype), (503, "application/json"))
+        self.assertIn("error", json.loads(body))
+        code, ctype, _ = self.get_status("/frame.png")
+        self.assertEqual((code, ctype), (503, "text/plain"))
+
+    def test_status_returns_503_when_shm_invalid(self):
+        with self.shm.open("r+b") as f:
+            f.write(b"\0" * 8)  # clobber magic
+        code, _, _ = self.get_status("/status")
+        self.assertEqual(code, 503)
+        code, _, _ = self.get_status("/frame.png")
+        self.assertEqual(code, 503)
+
+    def test_stream_waits_for_missing_shm(self):
+        self.shm.rename(self.shm.with_suffix(".hold"))
+        response = urlopen(self.base + "/stream.mjpg", timeout=10)
+        try:
+            self.assertEqual(response.status, 200)
+            threading.Timer(0.5, lambda: self.shm.with_suffix(".hold").rename(self.shm)).start()
+            first = read_mjpeg_part(response)
+            self.assertTrue(first.startswith(b"\xff\xd8"))
+        finally:
+            response.close()
+
+    def raw_post(self, path, body, headers):
+        req = Request(self.base + path, data=json.dumps(body).encode(), headers=headers, method="POST")
+        try:
+            with urlopen(req, timeout=10) as response:
+                return response.status
+        except HTTPError as exc:
+            exc.close()
+            return exc.code
+
+    def test_post_requires_json_content_type(self):
+        for ctype in ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"):
+            self.assertEqual(self.raw_post("/input/touch", {"phase": "began", "x": 1, "y": 1},
+                                           {"Content-Type": ctype}), 415, ctype)
+        self.assertEqual(self.raw_post("/input/text", {"text": "a"}, {"Content-Type": "text/plain"}), 415)
+        self.assertFalse(self.pipe.exists())
+
+    def test_post_rejects_foreign_origin_and_host(self):
+        body = {"usage": 4, "down": True}
+        json_hdr = {"Content-Type": "application/json"}
+        self.assertEqual(self.raw_post("/input/key", body, {**json_hdr, "Origin": "https://evil.example"}), 403)
+        self.assertEqual(self.raw_post("/input/key", body, {**json_hdr, "Origin": "null"}), 403)
+        self.assertEqual(self.raw_post("/input/key", body, {**json_hdr, "Host": "evil.example"}), 403)
+        self.assertEqual(self.raw_post("/input/key", body, {**json_hdr, "Host": "rebind.example:%d" % self.server.server_port,
+                                                           "Origin": "http://rebind.example:%d" % self.server.server_port}), 403)
+        self.assertFalse(self.pipe.exists())
+        same_origin = {**json_hdr, "Origin": self.base}
+        self.assertEqual(self.raw_post("/input/key", body, same_origin), 204)
+        self.assertEqual(self.key_rows(), [{"type": "key", "usage": 4, "down": True}])
+
+    def test_touch_rejects_boolean_coordinates(self):
+        for body in ({"phase": "began", "x": True, "y": 10}, {"phase": "began", "x": 10, "y": False}):
+            self.assertEqual(self.post_json("/input/touch", body), 400, body)
+            with self.assertRaises(ValueError):
+                viewer.append_touch(str(self.pipe), body)
+        self.assertFalse(self.pipe.exists())
+
+    def test_ctl_does_not_recreate_missing_pipe(self):
+        self.assertFalse(self.pipe.exists())
+        with patch("ctl.time.sleep"):
+            with self.assertRaises(viewer.HidPipeUnavailable) as caught:
+                ctl.tap(str(self.pipe), 10, 10)
+        self.assertIn("does not exist", str(caught.exception))
+        with self.assertRaises(viewer.HidPipeUnavailable):
+            ctl.key(str(self.pipe), 4, down=True)
+        with self.assertRaises(viewer.HidPipeUnavailable):
+            ctl.text(str(self.pipe), "a")
+        self.assertFalse(self.pipe.exists())
+        self.assertFalse(self.pipe.parent.joinpath("hid.pipe").exists())
+        argv = ["ctl.py", "--hid-pipe", str(self.pipe), "--url", "http://127.0.0.1:9", "key", "4", "--down"]
+        with patch("sys.argv", argv), self.assertRaises(SystemExit) as exited:
+            ctl.main()
+        self.assertIn("does not exist", str(exited.exception.code))
+        self.assertFalse(self.pipe.exists())
 
 
 if __name__ == "__main__":

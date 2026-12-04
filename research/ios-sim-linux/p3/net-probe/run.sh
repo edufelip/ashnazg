@@ -3,7 +3,7 @@
 # Darling prefix on NVMe, with the iOS 26.5 RuntimeRoot as DYLD_ROOT_PATH. Shuts Darling down,
 # removes the prefix, and verifies no darlingserver survives. Output: runs/<label>/
 set -u
-R=/home/eduwaldo/research/ios-sim-linux
+R="${R:-$(cd "$(dirname "$0")/../.." && pwd)}"
 W=$R/p3/net-probe
 RT=$R/iOS-26.5-universal.simruntime/Contents/Resources/RuntimeRoot
 LAUNCHER=$R/a3/local-darling/bin/darling

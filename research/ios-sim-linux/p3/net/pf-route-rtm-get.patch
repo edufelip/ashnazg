@@ -1,6 +1,6 @@
 diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/CMakeLists.txt b/src/external/xnu/darling/src/libsystem_kernel/emulation/CMakeLists.txt
---- a/src/external/xnu/darling/src/libsystem_kernel/emulation/CMakeLists.txt	2026-12-04 09:19:56.804257803 -0300
-+++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/CMakeLists.txt	2026-12-04 09:19:56.804199234 -0300
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/CMakeLists.txt
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/CMakeLists.txt
 @@ -140,6 +140,7 @@
  	src/xnu_syscall/bsd/helper/misc/sysctl_vm.c
  	src/xnu_syscall/bsd/helper/network/duct.c
@@ -10,9 +10,9 @@ diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/CMakeLists.t
  	src/xnu_syscall/bsd/impl/audit/audit_addr.c
  	src/xnu_syscall/bsd/impl/audit/auditon.c
 diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/include/xnu_syscall/bsd/helper/network/routesock.h b/src/external/xnu/darling/src/libsystem_kernel/emulation/include/xnu_syscall/bsd/helper/network/routesock.h
---- a/src/external/xnu/darling/src/libsystem_kernel/emulation/include/xnu_syscall/bsd/helper/network/routesock.h	1969-12-31 21:00:00.000000000 -0300
-+++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/include/xnu_syscall/bsd/helper/network/routesock.h	2026-12-04 09:19:56.804822296 -0300
-@@ -0,0 +1,22 @@
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/include/xnu_syscall/bsd/helper/network/routesock.h
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/include/xnu_syscall/bsd/helper/network/routesock.h
+@@ -0,0 +1,23 @@
 +#ifndef DARLING_EMULATION_ROUTESOCK_H
 +#define DARLING_EMULATION_ROUTESOCK_H
 +
@@ -29,16 +29,17 @@ diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/include/xnu_
 +// (the request was consumed and answered), 0 when fd is not a route socket.
 +int routesock_write(int fd, const void* mem, int len, long* ret);
 +
-+// Descriptor bookkeeping, like nosigpipe's: close releases the hidden peer,
-+// dup/dup2 copy the mapping to the new descriptor.
++// Descriptor bookkeeping, like nosigpipe's: dup/dup2 map the new descriptor
++// to the same hidden peer, and the peer is reference-counted so it is closed
++// only when the last descriptor mapped to it is.
 +void routesock_close(int fd);
 +void routesock_dup(int oldfd, int newfd);
 +
 +#endif // DARLING_EMULATION_ROUTESOCK_H
 diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/network/routesock.c b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/network/routesock.c
---- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/network/routesock.c	1969-12-31 21:00:00.000000000 -0300
-+++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/network/routesock.c	2026-12-04 09:19:56.804745791 -0300
-@@ -0,0 +1,322 @@
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/network/routesock.c
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/network/routesock.c
+@@ -0,0 +1,379 @@
 +// PF_ROUTE (routing socket) emulation; see routesock.h.
 +//
 +// On Darwin, socket(PF_ROUTE, SOCK_RAW, ...) and a write() of an RTM_GET
@@ -67,6 +68,7 @@ diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_sysc
 +#include <darling/emulation/common/base.h>
 +#include <darling/emulation/common/string.h>
 +#include <darling/emulation/conversion/errno.h>
++#include <darling/emulation/conversion/fcntl/fcntl.h>
 +#include <darling/emulation/conversion/fcntl/open.h>
 +#include <darling/emulation/conversion/network/duct.h>
 +#include <darling/emulation/conversion/network/ifreq.h>
@@ -90,16 +92,50 @@ diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_sysc
 +#endif
 +
 +// Peer descriptor for fd, plus one so that zero means "not a route socket".
++// dup(2) makes several program descriptors share one hidden peer, so the peer
++// also carries a reference count (indexed by the peer's own number): one per
++// program descriptor mapped to it, plus one held by each write in flight. The
++// peer is closed only when the count drops to zero, so closing one of several
++// dup'd descriptors, or two threads racing to close, never closes a live peer
++// twice or writes into a descriptor number the kernel has since reused.
 +static int routesock_peers[ROUTESOCK_MAX_FDS];
++static unsigned int routesock_refs[ROUTESOCK_MAX_FDS];
 +
-+static int routesock_peer_of(int fd)
++// Takes a reference on peer unless it is already being released. Returns 0 on
++// success, -1 when the peer is gone.
++static int routesock_peer_get(int peer)
++{
++	unsigned int refs = __atomic_load_n(&routesock_refs[peer], __ATOMIC_ACQUIRE);
++
++	do
++	{
++		if (!refs)
++			return -1;
++	}
++	while (!__atomic_compare_exchange_n(&routesock_refs[peer], &refs, refs + 1,
++	                                    0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));
++	return 0;
++}
++
++// Drops a reference; the last one closes the hidden descriptor.
++static void routesock_peer_put(int peer)
++{
++	if (__atomic_sub_fetch(&routesock_refs[peer], 1, __ATOMIC_ACQ_REL) == 0)
++		close_internal(peer);
++}
++
++// Returns fd's peer with a reference held, or -1 when fd is not a route socket.
++// The caller drops the reference with routesock_peer_put().
++static int routesock_peer_acquire(int fd)
 +{
 +	int slot;
 +
 +	if (fd < 0 || fd >= ROUTESOCK_MAX_FDS)
 +		return -1;
-+	slot = __atomic_load_n(&routesock_peers[fd], __ATOMIC_RELAXED);
-+	return slot ? slot - 1 : -1;
++	slot = __atomic_load_n(&routesock_peers[fd], __ATOMIC_ACQUIRE);
++	if (!slot || routesock_peer_get(slot - 1) < 0)
++		return -1;
++	return slot - 1;
 +}
 +
 +static void routesock_name_copy(char* destination, const char* source)
@@ -261,7 +297,19 @@ diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_sysc
 +		return -EMFILE;
 +	}
 +
-+	__atomic_store_n(&routesock_peers[sockets[0]], sockets[1] + 1, __ATOMIC_RELAXED);
++	// The hidden peer must not leak into an exec'd image (where nothing
++	// tracks it). Only the peer: the program's descriptor keeps Darwin's
++	// default, as socket(2) without SOCK_CLOEXEC would give.
++	ret = LINUX_SYSCALL(__NR_fcntl, sockets[1], LINUX_F_SETFD, 1 /* FD_CLOEXEC */);
++	if (ret < 0)
++	{
++		close_internal(sockets[0]);
++		close_internal(sockets[1]);
++		return errno_linux_to_bsd(ret);
++	}
++
++	__atomic_store_n(&routesock_refs[sockets[1]], 1, __ATOMIC_RELEASE);
++	__atomic_store_n(&routesock_peers[sockets[0]], sockets[1] + 1, __ATOMIC_RELEASE);
 +	return sockets[0];
 +}
 +
@@ -279,7 +327,7 @@ diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_sysc
 +	long index, status, sent;
 +	int peer;
 +
-+	peer = routesock_peer_of(fd);
++	peer = routesock_peer_acquire(fd);
 +	if (peer < 0)
 +		return 0;
 +
@@ -287,7 +335,7 @@ diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_sysc
 +	    (request->rtm_type != RTM_GET && request->rtm_type != RTM_GET_SILENT))
 +	{
 +		*ret = -EINVAL;
-+		return 1;
++		goto out;
 +	}
 +
 +	if ((request->rtm_addrs & RTA_DST) &&
@@ -303,12 +351,12 @@ diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_sysc
 +	if ((status = routesock_lookup(destination, name)) < 0)
 +	{
 +		*ret = status;
-+		return 1;
++		goto out;
 +	}
 +	if ((index = routesock_ifindex(name)) < 0)
 +	{
 +		*ret = index;
-+		return 1;
++		goto out;
 +	}
 +
 +	memset(&reply, 0, sizeof(reply));
@@ -339,31 +387,41 @@ diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_sysc
 +	// practice; a full queue is reported instead of blocking the writer.
 +	sent = sys_sendto_nocancel(peer, reply.bytes, total, 0, NULL, 0);
 +	*ret = sent < 0 ? sent : len;
++out:
++	routesock_peer_put(peer);
 +	return 1;
 +}
 +
 +void routesock_close(int fd)
 +{
-+	int peer = routesock_peer_of(fd);
++	int slot;
 +
-+	if (peer < 0)
++	if (fd < 0 || fd >= ROUTESOCK_MAX_FDS)
 +		return;
-+	__atomic_store_n(&routesock_peers[fd], 0, __ATOMIC_RELAXED);
-+	__atomic_store_n(&routesock_peers[peer], 0, __ATOMIC_RELAXED);
-+	close_internal(peer);
++	// Exchange, not load-then-store: of two racing closes only one sees the
++	// mapping, so the peer's reference is dropped exactly once.
++	slot = __atomic_exchange_n(&routesock_peers[fd], 0, __ATOMIC_ACQ_REL);
++	if (slot)
++		routesock_peer_put(slot - 1);
 +}
 +
 +void routesock_dup(int oldfd, int newfd)
 +{
-+	int peer = routesock_peer_of(oldfd);
++	int peer, previous;
 +
 +	if (oldfd == newfd || newfd < 0 || newfd >= ROUTESOCK_MAX_FDS)
 +		return;
-+	__atomic_store_n(&routesock_peers[newfd], peer < 0 ? 0 : peer + 1, __ATOMIC_RELAXED);
++	// The new descriptor holds its own reference, taken before it is
++	// published so a concurrent close of oldfd cannot free the peer under it.
++	peer = routesock_peer_acquire(oldfd);
++	previous = __atomic_exchange_n(&routesock_peers[newfd], peer < 0 ? 0 : peer + 1,
++	                               __ATOMIC_ACQ_REL);
++	if (previous)
++		routesock_peer_put(previous - 1);
 +}
 diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c
---- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c	2026-12-04 09:19:56.804441259 -0300
-+++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c	2026-12-04 09:19:56.804413363 -0300
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c
 @@ -12,6 +12,7 @@
  #include <darling/emulation/xnu_syscall/bsd/helper/network/duct.h>
  #include <darling/emulation/xnu_syscall/bsd/helper/misc/nofile_limit.h>
@@ -383,8 +441,8 @@ diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_sysc
  			return -EINVAL;
  	}
 diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c
---- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c	2026-12-04 09:19:56.804583879 -0300
-+++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c	2026-12-04 09:19:56.804563306 -0300
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c
 @@ -9,6 +9,7 @@
  #include <darling/emulation/common/guarded/table.h>
  #include <darling/emulation/xnu_syscall/bsd/helper/bpf/bpf_device.h>
@@ -410,8 +468,8 @@ diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_sysc
  	ret = LINUX_SYSCALL1(__NR_close, fd);
  	if (ret < 0)
 diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c
---- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c	2026-12-04 09:19:56.804700956 -0300
-+++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c	2026-12-04 09:19:56.804682704 -0300
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c
 @@ -10,6 +10,7 @@
  #include <darling/emulation/xnu_syscall/bsd/helper/misc/nofile_limit.h>
  #include <darling/emulation/xnu_syscall/bsd/helper/bpf/bpf_device.h>
@@ -430,8 +488,8 @@ diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_sysc
  	}
  
 diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c
---- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c	2026-12-04 09:19:56.804643368 -0300
-+++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c	2026-12-04 09:19:56.804624459 -0300
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c
 @@ -6,6 +6,7 @@
  #include <darling/emulation/xnu_syscall/bsd/helper/misc/nofile_limit.h>
  #include <darling/emulation/xnu_syscall/bsd/helper/bpf/bpf_device.h>
@@ -449,8 +507,8 @@ diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_sysc
  	}
  
 diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/write.c b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/write.c
---- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/write.c	2026-12-04 09:19:56.804521256 -0300
-+++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/write.c	2026-12-04 09:19:56.804497681 -0300
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/write.c
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/write.c
 @@ -9,6 +9,7 @@
  #include <darling/emulation/xnu_syscall/bsd/helper/bsdthread/cancelable.h>
  #include <darling/emulation/xnu_syscall/bsd/helper/bpf/bpf_device.h>

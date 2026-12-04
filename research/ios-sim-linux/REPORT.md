@@ -9,7 +9,7 @@
 Result: PASS
 Time spent: 0.40 hours
 What I did:
-- Created an isolated iOS 26.5 (`23F77`) `iPhone 17` simulator (`research-probe`) on Eduardo's MacBook Air and booted/measured/deleted it entirely inside `~/.claude/bin/mobile-lock` with an `EXIT` cleanup trap.
+- Created an isolated iOS 26.5 (`23F77`) `iPhone 17` simulator (`research-probe`) on the Mac host and booted/measured/deleted it entirely inside `~/.claude/bin/mobile-lock` with an `EXIT` cleanup trap.
 - Enumerated simulator `launchctl list` services (`services.txt`: 384 registered services / 385 lines post-boot, 165 with active PIDs; 387 services / 170 active PIDs during the Settings run).
 - Recorded a 30-second `xctrace` `System Trace` cold launch of built-in Settings (`Preferences.app`, PID `72656`) without `sudo` or security changes, then deleted the probe simulator and verified removal.
 - Inspected all Mac-side host dylibs in `<RuntimeRoot>` via `find` and `otool -L` (`host-libs-otool.txt`: 4 dylibs) and parsed the exported `syscall` + `kdebug` tables (`parse_systrace.py` -> `step1-report.md`).
@@ -305,7 +305,7 @@ Next: A5 unblocking continues (workloops, launchd_sim bootstrap). A7 waits for A
 Result: PASS (2026-12-03)
 Time spent: approximately 4.8 hours elapsed (2026-12-03 06:06 → 10:55), including Mac build (~5 min) and Linux diagnosis + fix + verification.
 What I did:
-- Built a minimal React Native **0.88.1** + Hermes **260318099.0.5** app (`A8RNProbe.app`, bundle ID `com.research.a8rnprobe`) on Eduardo's MacBook Air (`Release`, `-sdk iphonesimulator -arch x86_64`, `UILaunchScreen` enabled, self-contained `main.jsbundle` = `1,256,223` bytes Hermes bytecode v99; centered `200×200` pt `#FF0000` `<View>` + `"A8_RN_OK"` `<Text>` on `#FFFFFF`, logging `A8_RN_DID_FINISH_LAUNCHING` and `A8_RN_MOUNTED`) and synced it to `a8/build/x86_64/A8RNProbe.app`.
+- Built a minimal React Native **0.88.1** + Hermes **260318099.0.5** app (`A8RNProbe.app`, bundle ID `com.research.a8rnprobe`) on the Mac host (`Release`, `-sdk iphonesimulator -arch x86_64`, `UILaunchScreen` enabled, self-contained `main.jsbundle` = `1,256,223` bytes Hermes bytecode v99; centered `200×200` pt `#FF0000` `<View>` + `"A8_RN_OK"` `<Text>` on `#FFFFFF`, logging `A8_RN_DID_FINISH_LAUNCHING` and `A8_RN_MOUNTED`) and synced it to `a8/build/x86_64/A8RNProbe.app`.
 - Verified static Mach-O imports and headless `dyld_sim` loading: zero missing symbols across `A8RNProbe`, `React.framework`, `ReactNativeDependencies.framework`, `hermesvm.framework`, and `UIKit`; no `MAP_JIT` or `pthread_jit_write_protect_np` imports.
 - Diagnosed and fixed the sole Darling runtime blocker for React Native (`a8/patch/sys-gettid-esrch.patch`):
   - `A8RNProbe` crashed 62 ms after launch with `SIGSEGV` (`SEGV_MAPERR`, `si_addr=0x1`) inside Darling's `___getuidgid` (`gettid.c:13`).

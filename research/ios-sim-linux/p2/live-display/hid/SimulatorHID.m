@@ -234,6 +234,10 @@ static void *SimHIDReadPipe(void *unused __attribute__((unused))) {
     }
     char *line = NULL;
     size_t cap = 0;
+    /* Torn appends: getline returns a partial line (no trailing \n) when it hits EOF mid-record.
+     * Buffer it and only parse once the newline arrives, so a split "ended"/Shift-up is never lost. */
+    char *pending = NULL;
+    size_t pending_len = 0, pending_cap = 0;
     for (;;) {
       errno = 0;
       ssize_t n = getline(&line, &cap, f);
@@ -245,8 +249,25 @@ static void *SimHIDReadPipe(void *unused __attribute__((unused))) {
         usleep(10000);
         continue;
       }
+      if (pending_len + (size_t)n > pending_cap) {
+        size_t want = pending_cap ? pending_cap : 256;
+        while (want < pending_len + (size_t)n) want *= 2;
+        char *grown = realloc(pending, want);
+        if (!grown) {
+          SimHIDLog(@"SIMHID SFB_HID_PIPE line buffer allocation failed; dropping partial line");
+          pending_len = 0;
+          continue;
+        }
+        pending = grown;
+        pending_cap = want;
+      }
+      memcpy(pending + pending_len, line, (size_t)n);
+      pending_len += (size_t)n;
+      if (pending[pending_len - 1] != '\n') continue;
+      size_t record_len = pending_len;
+      pending_len = 0;
       @autoreleasepool {
-        NSData *data = [NSData dataWithBytes:line length:(NSUInteger)n];
+        NSData *data = [NSData dataWithBytes:pending length:(NSUInteger)record_len];
         id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         if (![json isKindOfClass:NSDictionary.class]) continue;
         id type = json[@"type"];
@@ -265,6 +286,7 @@ static void *SimHIDReadPipe(void *unused __attribute__((unused))) {
       }
     }
     free(line);
+    free(pending);
   }
   return NULL;
 }

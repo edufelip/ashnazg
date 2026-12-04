@@ -97,14 +97,21 @@ static int make_listener(int *port_out)
 	socklen_t al = sizeof(a);
 	int fd = socket(AF_INET, SOCK_STREAM, 0);
 
+	if (fd < 0)
+		return -1;
 	memset(&a, 0, sizeof(a));
 	a.sin_family = AF_INET;
 	a.sin_port = 0;
 	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	if (bind(fd, (struct sockaddr *) &a, sizeof(a)) < 0 ||
 	    listen(fd, 4) < 0 ||
-	    getsockname(fd, (struct sockaddr *) &a, &al) < 0)
+	    getsockname(fd, (struct sockaddr *) &a, &al) < 0) {
+		int saved = errno;
+
+		close(fd);
+		errno = saved;
 		return -1;
+	}
 	*port_out = ntohs(a.sin_port);
 	return fd;
 }
@@ -150,8 +157,10 @@ static void scenario(const char *name, unsigned regflags)
 			check("EV_ADD on unconnected socket: no event", 1, detail);
 	}
 
-	/* No spin: repeated waits return nothing and burn no CPU. */
+	/* No spin: repeated waits return nothing and burn no CPU. Counted on
+	   their own, so a failure above is not reported twice. */
 	t_cpu0 = cpu_ms();
+	n = 0;
 	for (int i = 0; i < 5; i++)
 		n += (wait_events(kq, 100) > 0);
 	{

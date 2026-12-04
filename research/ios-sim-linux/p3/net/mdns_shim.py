@@ -134,7 +134,9 @@ class DnssdShim:
             pass
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         listener.bind(self.path)
-        os.chmod(self.path, 0o666)
+        # Owner only: under rootless Darling every simulator process runs as
+        # the same uid as this shim.
+        os.chmod(self.path, 0o600)
         listener.listen(100)
         listener.settimeout(0.5)
         self._listener = listener
@@ -266,8 +268,10 @@ class DnssdShim:
         family = _FAMILY.get(rrtype)
         records = resolve(name.rstrip("."), family) if family is not None else []
         if not records:
+            # Negative answers carry kDNSServiceFlagsAdd too: uds_daemon.c
+            # sets it from AddRecord, which is true for a new negative answer.
             self.log(f"query {name!r} type {rrtype}: no record")
-            return [frame(REPLY_QUERY, ctx, 0, ifi, ERR_NOSUCHRECORD,
+            return [frame(REPLY_QUERY, ctx, FLAG_ADD, ifi, ERR_NOSUCHRECORD,
                           rr_body(name, rrtype, rrclass, b"", 0))]
         return [
             frame(REPLY_QUERY, ctx,
@@ -284,17 +288,24 @@ class DnssdShim:
             families = [socket.AF_INET, socket.AF_INET6]
 
         host = hostname.rstrip(".") or hostname
-        records = [(family, rdata) for family in families for rdata in resolve(host, family)]
-        if not records:
-            self.log(f"addrinfo {hostname!r}: no record")
-            return [frame(REPLY_ADDRINFO, ctx, 0, ifi, ERR_NOSUCHRECORD,
-                          rr_body(hostname, _RRTYPE[family], CLASS_IN, b"", 0))
-                    for family in families]
+        # (family, rdata, error): every address found, and one NoSuchRecord
+        # answer for each requested family that has none, so a client waiting
+        # for both A and AAAA learns that the missing one will not come.
+        answers = []
+        for family in families:
+            found = resolve(host, family)
+            if found:
+                answers.extend((family, rdata, ERR_NONE) for rdata in found)
+            else:
+                self.log(f"addrinfo {hostname!r} family {family}: no record")
+                answers.append((family, b"", ERR_NOSUCHRECORD))
         return [
             frame(REPLY_ADDRINFO, ctx,
-                  FLAG_ADD | (FLAG_MORE_COMING if i + 1 < len(records) else 0),
-                  ifi, ERR_NONE, rr_body(hostname, _RRTYPE[family], CLASS_IN, rdata, TTL))
-            for i, (family, rdata) in enumerate(records)
+                  FLAG_ADD | (FLAG_MORE_COMING if i + 1 < len(answers) else 0),
+                  ifi, error,
+                  rr_body(hostname, _RRTYPE[family], CLASS_IN, rdata,
+                          TTL if error == ERR_NONE else 0))
+            for i, (family, rdata, error) in enumerate(answers)
         ]
 
     # ---- plumbing ------------------------------------------------------

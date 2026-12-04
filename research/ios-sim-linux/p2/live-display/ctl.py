@@ -46,7 +46,8 @@ def send_touch(pipe: str, phase: str, x: float, y: float, base_url: str | None =
     command = {"phase": phase, "x": x, "y": y}
     # Prefer the viewer endpoint when it is running; its handler is the same
     # append-only transport used by browser input. Fall back to the command
-    # file for headless/scripted use when no viewer is listening.
+    # file for headless/scripted use when no viewer is listening. The fallback never
+    # creates hid.pipe: run-sim.sh owns it, so a stray call after teardown fails loudly.
     if base_url:
         try:
             request_touch(base_url, phase, x, y)
@@ -55,7 +56,7 @@ def send_touch(pipe: str, phase: str, x: float, y: float, base_url: str | None =
             raise
         except URLError:
             pass
-    viewer.append_touch(pipe, command)
+    viewer.append_touch(pipe, command, create=False)
 
 
 def send_key(pipe: str, usage: int, down: bool, base_url: str | None = None):
@@ -67,7 +68,7 @@ def send_key(pipe: str, usage: int, down: bool, base_url: str | None = None):
             raise
         except URLError:
             pass
-    viewer.append_key(pipe, usage, down)
+    viewer.append_key(pipe, usage, down, create=False)
 
 
 def send_text(pipe: str, text: str, base_url: str | None = None):
@@ -79,7 +80,7 @@ def send_text(pipe: str, text: str, base_url: str | None = None):
             raise
         except URLError:
             pass
-    viewer.append_text(pipe, text)
+    viewer.append_text(pipe, text, create=False)
 
 
 def key(pipe: str, usage: int, down: bool | None = None, base_url: str | None = None):
@@ -150,6 +151,13 @@ def main():
     tx = sub.add_parser("text"); tx.add_argument("string")
     sub.add_parser("status")
     a = p.parse_args()
+    try:
+        run(a)
+    except viewer.HidPipeUnavailable as exc:
+        raise SystemExit(f"ctl.py: {exc}") from None
+
+
+def run(a):
     if a.command == "screenshot": screenshot(a.shm, a.output)
     elif a.command == "tap": tap(a.hid_pipe, a.x, a.y, a.url)
     elif a.command == "swipe": swipe(a.hid_pipe, a.x1, a.y1, a.x2, a.y2, a.ms, a.url)

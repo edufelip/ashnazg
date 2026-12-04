@@ -6,6 +6,9 @@ Run: python3 -m unittest discover -s p3/ui-test -p 'test_*.py' -v
 from __future__ import annotations
 
 import json
+import os
+import re
+import subprocess
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -434,6 +437,150 @@ class StubCliFlowTest(unittest.TestCase):
             suite = ET.parse(out / "junit.xml").getroot()
             self.assertEqual((suite.get("tests"), suite.get("failures")), ("16", "0"))
             self.assertIn("<img", (out / "report.html").read_text())
+
+
+class RobustnessTest(unittest.TestCase):
+    """Review fixes: artifacts always written, session errors in JUnit/HTML, XML-safe text."""
+
+    ARTIFACTS = ("results.json", "junit.xml", "report.html")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.tmpdir = Path(self.tmp.name)
+        self.out = self.tmpdir / "out"
+        self.flow = self.tmpdir / "flow.json"
+        self.flow.write_text(json.dumps({"name": "robust", "steps": [
+            {"action": "tap", "x": 1, "y": 2}]}))
+
+    def patch(self, obj, attr, value):
+        old = getattr(obj, attr)
+        setattr(obj, attr, value)
+        self.addCleanup(setattr, obj, attr, old)
+
+    def assert_artifacts(self):
+        for name in self.ARTIFACTS:
+            self.assertTrue((self.out / name).exists(), name)
+        return (json.loads((self.out / "results.json").read_text()),
+                ET.parse(self.out / "junit.xml").getroot(),
+                (self.out / "report.html").read_text())
+
+    def test_step_level_timeout_is_recorded_as_failed_step(self):
+        class TimeoutDriver(FakeDriver):
+            def tap(self, x, y):
+                raise subprocess.TimeoutExpired(["ctl.py", "tap"], 120)
+
+        clock = FakeClock()
+        steps = Runner({"steps": [{"action": "tap", "x": 1, "y": 2},
+                                  {"action": "tap"}]},  # missing x -> KeyError
+                       self.out, TimeoutDriver(self.out), clock=clock, sleep=clock.sleep).run()
+        self.assertEqual([s["status"] for s in steps], ["fail", "fail"])
+        self.assertTrue(steps[0]["error"].startswith("TimeoutExpired: "), steps[0]["error"])
+        self.assertTrue(steps[1]["error"].startswith("KeyError: "), steps[1]["error"])
+
+    def test_non_steperror_in_main_still_writes_all_artifacts(self):
+        def boom(self):
+            raise subprocess.TimeoutExpired(["ctl.py", "status"], 120)
+
+        self.patch(runner.Runner, "run", boom)
+        code = runner.main(["--flow", str(self.flow), "--out", str(self.out), "--attach"])
+        self.assertEqual(code, 1)
+        results, suite, report = self.assert_artifacts()
+        self.assertFalse(results["pass"])
+        self.assertTrue(results["error"].startswith("TimeoutExpired: "), results["error"])
+        self.assertEqual(suite.get("errors"), "1")
+        self.assertIn("TimeoutExpired", report)
+
+    def test_boot_failure_emits_session_error_testcase_and_html(self):
+        test = self
+
+        class FailingSession:
+            def __init__(self, *args, **kwargs):
+                self.session_dir = test.tmpdir
+
+            def start(self):
+                raise StepError("run-sim.sh exited 1 before the simulator came up")
+
+            def stop(self):
+                return 1, 0.0
+
+        self.patch(runner, "SimSession", FailingSession)
+        code = runner.main(["--flow", str(self.flow), "--out", str(self.out),
+                            "--boot", str(self.tmpdir / "X.app")])
+        self.assertEqual(code, 1)
+        results, suite, report = self.assert_artifacts()
+        self.assertEqual(results["steps"], [])
+        self.assertEqual(results["exit_code"], 1)
+        self.assertEqual(suite.get("errors"), "1")
+        self.assertEqual(suite.get("tests"), "1")
+        case = suite.find("testcase[@name='session']")
+        self.assertIsNotNone(case)
+        error = case.find("error")
+        self.assertIsNotNone(error)
+        self.assertIn("run-sim.sh exited 1", error.get("message"))
+        self.assertIn("Session error", report)
+        self.assertIn("run-sim.sh exited 1", report)
+
+    def test_zero_step_summary_and_stream_error_render(self):
+        summary = {"flow": "t", "flow_file": "f", "mode": "boot", "pass": False,
+                   "boot_s": 1.0, "teardown_s": 0.5, "exit_code": 0, "total_s": 2.0,
+                   "started_at": "2026-12-04T00:00:00+00:00", "steps": [],
+                   "stream_error": "log stream produced no output within 90s"}
+        write_artifacts(self.out, summary, [])
+        _, suite, report = self.assert_artifacts()
+        self.assertEqual(suite.get("errors"), "1")
+        self.assertIsNotNone(suite.find("testcase[@name='session']/error"))
+        self.assertIn("Log stream error", report)
+        self.assertIn("log stream produced no output", report)
+
+    def test_control_characters_are_stripped_from_junit(self):
+        steps = [{"index": 1, "name": "s\x00tep", "action": "tap", "status": "fail",
+                  "duration_s": 0.1, "seq": None, "md5": None,
+                  "error": "\x1b[31mred\x1b[0m and nul\x00 byte\x0b"}]
+        summary = {"flow": "t", "flow_file": "f", "mode": "attach", "pass": False,
+                   "boot_s": None, "teardown_s": None, "exit_code": None, "total_s": 0.1,
+                   "started_at": "2026-12-04T00:00:00+00:00", "steps": steps,
+                   "error": "session\x1b oops"}
+        write_artifacts(self.out, summary, [])
+        raw = (self.out / "junit.xml").read_bytes()
+        for bad in (b"\x1b", b"\x00", b"\x0b"):
+            self.assertNotIn(bad, raw)
+        suite = ET.fromstring(raw)  # well-formed XML 1.0
+        failure = suite.find("testcase[@name='step']/failure")
+        self.assertEqual(failure.get("message"), "[31mred[0m and nul byte")
+        self.assertEqual(suite.find("testcase[@name='session']/error").get("message"),
+                         "session oops")
+        self.assertEqual(len(re.findall(r"<\?xml", raw.decode())), 1)
+
+    def test_screenshot_name_path_traversal_is_rejected(self):
+        clock = FakeClock()
+        driver = FakeDriver(self.out)
+        steps = Runner({"steps": [{"action": "screenshot", "name": "../escape"},
+                                  {"action": "screenshot", "name": "sub/dir"}]},
+                       self.out, driver, clock=clock, sleep=clock.sleep).run()
+        self.assertEqual([s["status"] for s in steps], ["fail", "fail"])
+        self.assertIn("invalid screenshot name", steps[0]["error"])
+        self.assertFalse((self.tmpdir / "escape.png").exists())
+        self.assertEqual(driver.calls, [])
+
+    def test_img_src_is_url_encoded(self):
+        summary = {"flow": "t", "flow_file": "f", "mode": "attach", "pass": True,
+                   "boot_s": None, "teardown_s": None, "exit_code": None, "total_s": 0.1,
+                   "started_at": "x", "steps": [{"index": 1, "name": "a", "action": "tap",
+                                                "status": "pass", "duration_s": 0.0,
+                                                "error": None}]}
+        write_artifacts(self.out, summary, [{"name": "a b", "png": "a b#1.png"}])
+        self.assertIn("src='a%20b%231.png'", (self.out / "report.html").read_text())
+
+    def test_stream_regexes_are_tight(self):
+        self.assertIsNone(runner.HTTP_200.search("status 2001 bytes"))
+        self.assertIsNotNone(runner.HTTP_200.search("received response, status 200 content"))
+        self.assertIsNone(runner.METAL_NIL.search("CAMetalLayer setDrawableSize: 390x844"))
+        self.assertIsNotNone(runner.METAL_NIL.search("[CAMetalLayer nextDrawable] returning nil"))
+
+    @unittest.skipIf("IOS_SIM_RESEARCH" in os.environ, "IOS_SIM_RESEARCH overrides the default")
+    def test_research_root_defaults_to_repo_relative_path(self):
+        self.assertEqual(runner.RESEARCH.resolve(), HERE.parents[1])
 
 
 STUB_CTL = '''#!/usr/bin/env python3

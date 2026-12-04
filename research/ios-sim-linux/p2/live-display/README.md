@@ -14,7 +14,7 @@ python3 ctl.py --hid-pipe run/hid.pipe tap 201 437
 python3 ctl.py --hid-pipe run/hid.pipe swipe 201 700 201 200 400
 ```
 
-`ctl.py` writes the JSONL file directly; the browser sends the same validated JSON command to `/input/touch`. A touch line is one compact JSON object with `phase` (`began`, `moved`, `ended`) and logical point coordinates `x`/`y` in 0..402 and 0..874. This is a transport contract only; a functioning HID consumer is a follow-on deliverable.
+`ctl.py` posts to the viewer when it is listening and otherwise appends to the JSONL file directly (it never creates a missing `hid.pipe`; `run-sim.sh` owns it). The browser sends the same validated JSON command to `/input/touch`. A touch line is one compact JSON object with `phase` (`began`, `moved`, `ended`) and logical point coordinates `x`/`y` in 0..402 and 0..874; `hid/SimulatorHID.m` consumes it. `POST /input/*` requires `Content-Type: application/json` and, on a loopback bind, a loopback `Host` and same-origin (or absent) `Origin`.
 
 ## One-command launcher: `p2/run-sim.sh`
 
@@ -23,7 +23,7 @@ alive until Ctrl+C. It is the session runner; the manual `viewer.py`/`ctl.py` co
 a simulator is already booted.
 
 ```sh
-../run-sim.sh                          # boot + P2TouchProbe.app
+../run-sim.sh                          # boot + P2TouchProbe-no-dl.app
 ../run-sim.sh --no-app                 # boot to SpringBoard only
 ../run-sim.sh --label work --port 9000
 ../run-sim.sh --app /path/to/Other.app # bundle id is read from <app>/Info.plist
@@ -35,7 +35,7 @@ a simulator is already booted.
 | `--port <N>` | `8765` | Viewer HTTP port. |
 | `--host <addr>` | `127.0.0.1` | Viewer bind address. |
 | `--label <name>` | `live` | `[a-zA-Z0-9_-]+`; device `s2-<name>`, logs `session-<name>`. |
-| `--app <path.app>` | `p2/build/x86_64/P2TouchProbe.app` | App to install and launch. |
+| `--app <path.app>` | `p2/build/x86_64/P2TouchProbe-no-dl.app` | App to install and launch. |
 | `--no-app` | | Skip install/launch, leave SpringBoard up. |
 
 One session at a time: it takes `a5/darling-run.lock` with `flock -n` and refuses to start if

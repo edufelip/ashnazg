@@ -113,11 +113,9 @@ static int layer_l2(void)
 {
 	struct sockaddr_in sa;
 	struct pollfd pfd;
-	struct timeval tv;
 	socklen_t slen = sizeof(int);
 	int fd, rc, err = 0, soerr = 0, fl;
 	double t0, ms;
-	suseconds_t usec;
 
 	printf("--- L2 raw TCP IPv4 (no DNS, no TLS) ---\n");
 	fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -157,14 +155,11 @@ static int layer_l2(void)
 		}
 	}
 	ms = now_ms() - t0;
-	usec = 0;
-	(void) tv;
-	(void) usec;
 	printf("connect(1.1.1.1:80) -> rc=%d errno=%d (%s) elapsed=%.2f ms\n", rc, err,
 	    strerror(err), ms);
 	if (rc == 0) {
 		char peer[INET_ADDRSTRLEN] = "?";
-		struct sockaddr_in got;
+		struct sockaddr_in got = {0};
 		socklen_t gl = sizeof got;
 		if (getpeername(fd, (struct sockaddr *) &got, &gl) == 0)
 			inet_ntop(AF_INET, &got.sin_addr, peer, sizeof peer);
@@ -446,10 +441,13 @@ static int layer_l5(void)
 				cancel(mon);
 		}
 	}
+	/* PASS needs the reachability call to succeed AND report
+	   kSCNetworkReachabilityFlagsReachable (1 << 1), not just succeed. */
+	int reachable = ok && (flags & 0x2);
 	printf("L5 verdict: %s\n",
-	    (ok && status == 1) ? "PASS (reachable + path satisfied)" :
+	    (reachable && status == 1) ? "PASS (reachable + path satisfied)" :
 	    (ok || status >= 0) ? "PARTIAL" : "FAIL");
-	return (ok && status == 1) ? 0 : 1;
+	return (reachable && status == 1) ? 0 : 1;
 }
 
 // ---------------------------------------------------------------- fork runner

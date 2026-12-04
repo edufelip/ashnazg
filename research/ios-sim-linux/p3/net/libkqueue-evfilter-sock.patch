@@ -33,12 +33,12 @@ Verified after (n11/sockprobe, staged libsystem_kernel.dylib):
 
 --- a/src/common/private.h
 +++ b/src/common/private.h
-@@ -75,6 +75,7 @@
- #define KNFL_PASSIVE_SOCKET  (0x01)  /* Socket is in listen(2) mode */
+@@ -76,6 +76,7 @@
  #define KNFL_REGULAR_FILE    (0x02)  /* File descriptor is a regular file */
  #define KNFL_DEFER_DELETE    (0x04)  /* Defer deletion until re-enabled */
-+#define KNFL_SOCK_CONNECTED  (0x20)  /* EVFILT_SOCK: NOTE_CONNECTED already reported */
  #define KNFL_KNOTE_DELETED   (0x10)  /* The knote object is no longer valid */
++#define KNFL_SOCK_CONNECTED  (0x20)  /* EVFILT_SOCK: NOTE_CONNECTED already reported */
+ #define KNFL_HUP_EDGE        (0x40)  /* Socket: epoll switched to edge-triggered after a dropped unconnected-socket HUP */
  
  #define EVFILT_DROP 0
 --- a/src/common/filter.c
@@ -61,7 +61,7 @@ Verified after (n11/sockprobe, staged libsystem_kernel.dylib):
      rv += filter_register(kq, EVFILT_PROC, &evfilt_proc);
 --- a/src/linux/write.c
 +++ b/src/linux/write.c
-@@ -261,3 +261,121 @@
+@@ -292,3 +292,132 @@
      evfilt_socket_knote_enable,
      evfilt_socket_knote_disable,         
  };
@@ -83,12 +83,23 @@ Verified after (n11/sockprobe, staged libsystem_kernel.dylib):
 +#ifndef EVFILT_SOCK
 +#define EVFILT_SOCK         (-13)
 +#endif
-+#ifndef NOTE_CONNECTED
++/* Guarded one by one: a header may define some of these and not others. */
++#ifndef NOTE_CONNRESET
 +#define NOTE_CONNRESET      0x00000001  /* received RST */
++#endif
++#ifndef NOTE_READCLOSED
 +#define NOTE_READCLOSED     0x00000002  /* read side is shutdown */
++#endif
++#ifndef NOTE_WRITECLOSED
 +#define NOTE_WRITECLOSED    0x00000004  /* write side is shutdown */
++#endif
++#ifndef NOTE_TIMEOUT
 +#define NOTE_TIMEOUT        0x00000008  /* rexmt, keep-alive or persist */
++#endif
++#ifndef NOTE_CONNECTED
 +#define NOTE_CONNECTED      0x00000800  /* socket is connected */
++#endif
++#ifndef NOTE_DISCONNECTED
 +#define NOTE_DISCONNECTED   0x00001000  /* socket is disconnected */
 +#endif
 +

@@ -6,7 +6,7 @@
 # lock, the p2/run shm files and the s2-<label> device clone are all single-owner.
 set -u
 
-R=/home/eduwaldo/research/ios-sim-linux
+R="${R:-$(cd "$(dirname "$0")/.." && pwd)}"
 LD="$R/p2/live-display"
 OUT_ROOT="${M_OUT:-/mnt/nvme-work/ios-sim-linux-tmp/p2}"
 W="${W:-/mnt/nvme-work/ios-sim-linux-tmp/screen/session-root}"
@@ -125,7 +125,7 @@ cleanup() {
     [ -z "$exec_pid" ] || kill -TERM "$exec_pid" 2>/dev/null
     [ -z "$send_pid" ] || kill -TERM "$send_pid" 2>/dev/null
     if [ -n "$prefix" ] && [ -d "$prefix" ] && [ -n "${base+x}" ]; then
-        timeout --kill-after=3s 20s "${base[@]}" "$launcher" shutdown </dev/null > "$out/shutdown.log" 2>&1
+        timeout --foreground --kill-after=3s 20s "${base[@]}" "$launcher" shutdown </dev/null > "$out/shutdown.log" 2>&1
         printf 'darling shutdown exit=%s\n' "$?"
     fi
     signal_session TERM
@@ -181,9 +181,9 @@ fi
 [ -w "$R/a5" ] || die "cannot write under $R/a5"
 [ ! -e "$dev" ] || die "device clone already exists: $dev
   a previous run did not clean up; remove it only if no session uses it: rm -rf $dev"
-if [ -e "$fb_shm" ] || [ -e "$hid_pipe" ]; then
-    die "$run_dir/fb.shm or hid.pipe already exists (a session may still be running).
-  remove them only if no Darling session is active: rm -f $fb_shm $hid_pipe"
+if [ -e "$fb_shm" ] || [ -e "$hid_pipe" ] || [ -e "$mdns_sock" ]; then
+    die "$run_dir/fb.shm, hid.pipe or mDNSResponder already exists (a session may still be running).
+  remove them only if no Darling session is active: rm -f $fb_shm $hid_pipe $mdns_sock"
 fi
 if command -v ss >/dev/null && ss -ltnH "sport = :$port" 2>/dev/null | grep -q .; then
     die "port $port is already in use"
@@ -215,15 +215,15 @@ mkdir -p "$run_dir" "$out/dumps"
 rm -f "$out/sfb-null-calls.txt"
 : > "$hid_pipe"
 run_files_created=yes
-python3 -I - "$dev/data/var/run/launchd_bootstrap.plist" "$fb_shm" "$hid_pipe" "$out/simhid.log" "$out/sfb-null-calls.txt" "$out/dumps" "$mdns_sock" <<'PYPLIST' > "$out/plist-patch.txt" || die "cannot patch launchd_bootstrap.plist"
+python3 -I - "$dev/data/var/run/launchd_bootstrap.plist" "$fb_shm" "$hid_pipe" "$out/simhid.log" "$out/sfb-null-calls.txt" "$out/dumps" "$mdns_sock" "$LD" <<'PYPLIST' > "$out/plist-patch.txt" || die "cannot patch launchd_bootstrap.plist"
 import plistlib, sys
-plist_path, shm, pipe, simhid_log, sfb_null_log, dump_dir, mdns = sys.argv[1:]
+plist_path, shm, pipe, simhid_log, sfb_null_log, dump_dir, mdns, ld = sys.argv[1:]
 values = {
-    'SIMULATOR_FRAMEBUFFER_FRAMEWORK': '/Volumes/SystemRoot/home/eduwaldo/research/ios-sim-linux/p2/live-display/SimFramebuffer.framework/SimFramebuffer',
+    'SIMULATOR_FRAMEBUFFER_FRAMEWORK': '/Volumes/SystemRoot' + ld + '/SimFramebuffer.framework/SimFramebuffer',
     'SFB_LIVE_SHM': '/Volumes/SystemRoot' + shm,
     'SFB_NULL_LOG': '/Volumes/SystemRoot' + sfb_null_log,
     'SFB_DUMP_DIR': '/Volumes/SystemRoot' + dump_dir,
-    'SIMULATOR_HID_SYSTEM_MANAGER': '/Volumes/SystemRoot/home/eduwaldo/research/ios-sim-linux/p2/live-display/SimulatorHID.framework',
+    'SIMULATOR_HID_SYSTEM_MANAGER': '/Volumes/SystemRoot' + ld + '/SimulatorHID.framework',
     'SFB_HID_PIPE': '/Volumes/SystemRoot' + pipe,
     'SIMHID_LOG': '/Volumes/SystemRoot' + simhid_log,
     'DNSSD_UDS_PATH': '/Volumes/SystemRoot' + mdns,
@@ -281,7 +281,7 @@ printf 'mdns_shim pid=%s socket=%s\n' "$mdns_pid" "$mdns_sock" | tee "$out/mdns.
 # ---- boot: darlingserver control, launchd_sim trampoline ----
 echo "booting Darling; this takes a few minutes (progress goes to $out)..."
 printf 'prefix=%s\ndevice=%s\nservice=%s\n' "$prefix" "$device" "$svc" | tee "$out/boot.txt"
-timeout --kill-after=3s 60s "${base[@]}" "$launcher" exec "$boot_control" </dev/null > "$out/ds-stdout.txt" 2> "$out/ds-stderr.txt" 9>&- \
+timeout --foreground --kill-after=3s 60s "${base[@]}" "$launcher" exec "$boot_control" </dev/null > "$out/ds-stdout.txt" 2> "$out/ds-stderr.txt" 9>&- \
     || die "darlingserver control failed; see $out/ds-stderr.txt"
 grep -aqFx 'hello from x86_64 Mach-O' "$out/ds-stdout.txt" || die "darlingserver control output missing"
 echo "darlingserver control ok"
@@ -336,7 +336,7 @@ printf 'launchd_sim pid=%s\n' "$ls_pid" | tee "$out/live.txt"
 
 simspawn() {  # $1 = timeout seconds, rest = guest program
     local t="$1"; shift
-    timeout --kill-after=3s "${t}s" "${base[@]}" "$launcher" exec "$asuser" "/Volumes/SystemRoot$simspawn_bin" "$svc" "${envargs[@]}" -- "$@"
+    timeout --foreground --kill-after=3s "${t}s" "${base[@]}" "$launcher" exec "$asuser" "/Volumes/SystemRoot$simspawn_bin" "$svc" "${envargs[@]}" -- "$@" 9>&-
 }
 
 # ck14 bootstrap message: without it launchd_sim answers no launchctl request at all
@@ -419,7 +419,7 @@ if [ "$app_mode" = 1 ]; then
     mkdir -p "$dev/data/tmp"
     rm -f "$dev/data/tmp/p2-probe.txt"
     echo "installing and launching $bundle_id from $app..."
-    timeout --kill-after=3s "${APP_TIMEOUT}s" "${base[@]}" "$launcher" exec "$asuser" "/Volumes/SystemRoot$simspawn_bin" "$svc" "${envargs[@]}" -- \
+    timeout --foreground --kill-after=3s "${APP_TIMEOUT}s" "${base[@]}" "$launcher" exec "$asuser" "/Volumes/SystemRoot$simspawn_bin" "$svc" "${envargs[@]}" -- \
         "$lc" asuser 501 "/Volumes/SystemRoot$tool_host" "/Volumes/SystemRoot$app" "$bundle_id" \
         "/Volumes/SystemRoot$dev/data/tmp/p2-probe.txt" 1 "$guest_rt" "/Volumes/SystemRoot$dev/data" \
         </dev/null > "$out/tool.stdout" 2> "$out/tool.stderr" 9>&-

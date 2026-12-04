@@ -23,13 +23,14 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
 from PIL import Image
 
-RESEARCH = Path("/home/eduwaldo/research/ios-sim-linux")
+RESEARCH = Path(os.environ.get("IOS_SIM_RESEARCH", Path(__file__).resolve().parents[2]))
 RUN_SIM = RESEARCH / "p2" / "run-sim.sh"
 CTL = RESEARCH / "p2" / "live-display" / "ctl.py"
 SIM_ENV = RESEARCH / "a8" / "tools" / "sim-env-sv5.py"
@@ -47,7 +48,11 @@ KEY_USAGES = {
     "backspace": 42, "delete": 42, "arrowup": 82, "arrowdown": 81,
     "arrowleft": 80, "arrowright": 79,
 }
-HTTP_200 = re.compile(r"response_status=200|status 200")
+HTTP_200 = re.compile(r"response_status=200|\bstatus 200\b")
+METAL_NIL = re.compile(r"CAMetalLayer.*nil")
+SHOT_NAME = re.compile(r"^[\w.-]+$")
+# XML 1.0 forbids these code points even when escaped.
+XML_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
 class StepError(Exception):
@@ -72,7 +77,7 @@ def nonwhite_pct(path, threshold: int = 245) -> float:
 
 
 def md5_file(path) -> str:
-    return hashlib.md5(Path(path).read_bytes()).hexdigest()
+    return hashlib.md5(Path(path).read_bytes(), usedforsecurity=False).hexdigest()
 
 
 def load_flow(path):
@@ -166,6 +171,8 @@ class SimSession:
         started = time.monotonic()
         self.proc = subprocess.Popen(
             cmd, stdin=subprocess.DEVNULL, stdout=self._log, stderr=subprocess.STDOUT,
+            # Own process group so teardown signals reach every child run-sim.sh spawns.
+            start_new_session=True,
             # run-sim.sh traps SIGINT; reset it so os.kill(pid, SIGINT) is not ignored.
             preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
             **self.popen_kw)
@@ -228,7 +235,8 @@ class SimSession:
             if self.stream.poll() is not None:
                 raise StepError(f"log stream exited {self.stream.returncode} (see {self.stream_log})")
             time.sleep(0.25)
-        return self.stream_log
+        raise StepError(f"log stream produced no output within {timeout:g}s "
+                        f"(empty {self.stream_log})")
 
     def stop(self):
         """SIGINT the session and wait for its clean exit. Returns (exit_code, teardown_s)."""
@@ -239,25 +247,35 @@ class SimSession:
                 self.stream.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 self.stream.kill()
+                self.stream.wait()
         if self.stream and getattr(self, "_stream_fh", None):
             self._stream_fh.close()
         code = None
         if self.proc and self.proc.poll() is None:
-            self.proc.send_signal(signal.SIGINT)
+            self._signal_group(signal.SIGINT)
             try:
                 self.proc.wait(timeout=120)
             except subprocess.TimeoutExpired:
-                self.proc.terminate()
+                self._signal_group(signal.SIGTERM)
                 try:
                     self.proc.wait(timeout=20)
                 except subprocess.TimeoutExpired:
-                    self.proc.kill()
+                    self._signal_group(signal.SIGKILL)
                     self.proc.wait(timeout=20)
         if self.proc:
             code = self.proc.returncode
         if self._log:
             self._log.close()
         return code, time.monotonic() - started
+
+    def _signal_group(self, sig):
+        """Signal run-sim.sh's whole process group (it is a session leader)."""
+        try:
+            os.killpg(self.proc.pid, sig)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            self.proc.send_signal(sig)
 
 
 class Runner:
@@ -294,6 +312,8 @@ class Runner:
             extra = handler(step) or {}
         except StepError as exc:
             status, error, extra = "fail", str(exc), exc.extra
+        except Exception as exc:  # timeouts, bad step fields, missing files, ...
+            status, error, extra = "fail", f"{type(exc).__name__}: {exc}", {}
         record = {"index": index, "name": name, "action": action, "status": status,
                   "duration_s": round(self.clock() - started, 3),
                   "seq": extra.get("seq"), "md5": extra.get("md5"), "error": error}
@@ -375,7 +395,7 @@ class Runner:
         lines = self.stream_log.read_text(errors="replace").splitlines()
         http_200 = sum(1 for line in lines if HTTP_200.search(line))
         timeout_1001 = sum(1 for line in lines if "Code=-1001" in line)
-        metal_nil = sum(1 for line in lines if "CAMetalLayer" in line)
+        metal_nil = sum(1 for line in lines if METAL_NIL.search(line))
         counts = {"http_200": http_200, "timeout_1001": timeout_1001, "metal_nil": metal_nil}
         problems = []
         if http_200 < int(step.get("min_http_200", 0)):
@@ -390,6 +410,8 @@ class Runner:
 
     def _step_screenshot(self, step):
         name = step.get("name") or f"shot-{len(self.shots) + 1:02d}"
+        if not SHOT_NAME.match(str(name)):
+            raise StepError(f"invalid screenshot name {name!r}: use letters, digits, '_', '.', '-'")
         path = self.out / f"{name}.png"
         self.driver.screenshot(path)
         if not path.exists():
@@ -417,26 +439,41 @@ def write_artifacts(out, summary, images):
     _write_report(out / "report.html", summary, images)
 
 
+def _xml_text(text) -> str:
+    return XML_ILLEGAL.sub("", str(text))
+
+
 def _write_junit(path, summary):
+    steps = summary.get("steps") or []
+    session_error = summary.get("error")
+    if not session_error and not steps:
+        session_error = "flow produced no steps"
     suite = ET.Element("testsuite", {
-        "name": summary["flow"],
-        "tests": str(len(summary["steps"])),
-        "failures": str(sum(1 for s in summary["steps"] if s["status"] != "pass")),
-        "errors": "0",
+        "name": _xml_text(summary["flow"]),
+        "tests": str(len(steps) + (1 if session_error else 0)),
+        "failures": str(sum(1 for s in steps if s["status"] != "pass")),
+        "errors": "1" if session_error else "0",
         "skipped": "0",
         "time": f"{summary.get('total_s') or 0:.3f}",
         "timestamp": summary.get("started_at", ""),
     })
-    for step in summary["steps"]:
+    if session_error:
         case = ET.SubElement(suite, "testcase", {
-            "classname": summary["flow"], "name": step["name"],
+            "classname": _xml_text(summary["flow"]), "name": "session", "time": "0.000"})
+        message = _xml_text(session_error)
+        error = ET.SubElement(case, "error", {
+            "message": (message.splitlines() or ["error"])[0][:500]})
+        error.text = message
+    for step in steps:
+        case = ET.SubElement(suite, "testcase", {
+            "classname": _xml_text(summary["flow"]), "name": _xml_text(step["name"]),
             "time": f"{step['duration_s']:.3f}"})
         if step["status"] != "pass":
+            message = _xml_text(step["error"] or "failed")
             failure = ET.SubElement(case, "failure", {
-                "message": (step["error"] or "failed").splitlines()[0][:500]})
-            failure.text = step["error"] or ""
-    ET.ElementTree(suite).write(path, encoding="utf-8", xml_declaration=True)
-    ET.indent(suite, space="  ")  # cosmetic only; rewrite after indenting
+                "message": (message.splitlines() or ["failed"])[0][:500]})
+            failure.text = message
+    ET.indent(suite, space="  ")
     ET.ElementTree(suite).write(path, encoding="utf-8", xml_declaration=True)
 
 
@@ -450,9 +487,9 @@ def _write_report(path, summary, images):
         f"<td>{s['duration_s']:.2f}s</td><td>{esc(str(s.get('seq') or '—'))}</td>"
         f"<td>{esc(str(s.get('md5') or '—'))}</td>"
         f"<td>{esc((s['error'] or '').replace(chr(10), ' '))}</td></tr>"
-        for s in summary["steps"])
+        for s in summary.get("steps") or [])
     figures = "\n".join(
-        f"<figure><img src='{esc(image['png'])}' alt='{esc(image['name'])}'>"
+        f"<figure><img src='{esc(urllib.parse.quote(image['png']))}' alt='{esc(image['name'])}'>"
         f"<figcaption>{esc(image['name'])}</figcaption></figure>"
         for image in images)
     meta = " &middot; ".join(
@@ -462,6 +499,10 @@ def _write_report(path, summary, images):
             ("sim exit", summary.get("exit_code")),
             ("total", f"{summary.get('total_s') or 0:.1f}s"),
             ("started", summary.get("started_at"))))
+    alerts = "".join(
+        f"<div class='alert'><b>{esc(label)}:</b> <pre>{esc(str(summary[key]))}</pre></div>"
+        for key, label in (("error", "Session error"), ("stream_error", "Log stream error"))
+        if summary.get(key))
     path.write_text(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -470,7 +511,10 @@ def _write_report(path, summary, images):
  body{{font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
    margin:0;padding:32px;background:#0f1115;color:#e6e9ef}}
  h1{{font-size:24px;margin:0 0 4px}} h2{{font-size:17px;margin:36px 0 12px}}
- .meta{{color:#8b93a7;font-size:13px}} .badge{{display:inline-block;padding:4px 14px;
+ .meta{{color:#8b93a7;font-size:13px}}
+ .alert{{margin:14px 0 0;padding:10px 14px;border-radius:8px;background:#3a1414;
+   border:1px solid #7f1d1d;color:#fecaca;font-size:13px}}
+ .alert pre{{margin:6px 0 0;white-space:pre-wrap;font:12px ui-monospace,Menlo,monospace}} .badge{{display:inline-block;padding:4px 14px;
    border-radius:999px;font-weight:700;letter-spacing:.06em;font-size:13px;margin-bottom:14px}}
  .pass-badge{{background:#12351f;color:#4ade80;border:1px solid #1f6b3a}}
  .fail-badge{{background:#3a1414;color:#f87171;border:1px solid #7f1d1d}}
@@ -487,6 +531,7 @@ def _write_report(path, summary, images):
 <span class="badge {'pass-badge' if ok else 'fail-badge'}">{badge}</span>
 <h1>{esc(summary['flow'])}</h1>
 <div class="meta">{meta}</div>
+{alerts}
 <h2>Steps</h2>
 <table><thead><tr><th>#</th><th>Step</th><th>Action</th><th>Status</th><th>Duration</th>
 <th>Seq</th><th>MD5</th><th>Error</th></tr></thead>
@@ -525,7 +570,13 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    flow = load_flow(args.flow)
+    load_error = None
+    try:
+        flow = load_flow(args.flow)
+        if not isinstance(flow, dict):
+            raise ValueError(f"flow root must be an object, got {type(flow).__name__}")
+    except (Exception, SystemExit) as exc:
+        flow, load_error = {}, f"{type(exc).__name__}: {exc}"
     summary = {
         "flow": flow.get("name") or Path(args.flow).stem,
         "flow_file": str(Path(args.flow).resolve()),
@@ -534,12 +585,16 @@ def main(argv=None) -> int:
         "total_s": None, "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "steps": [],
     }
+    if load_error:
+        summary["error"] = load_error
     started = time.monotonic()
     session = None
     runner = None
     mdns_log = args.mdns_log
     stream_log = args.stream_log or str(out / "meer-stream.log")
     try:
+        if load_error:
+            raise StepError(load_error)
         if args.boot:
             session = SimSession(
                 args.boot, label=args.label, port=args.port,
@@ -550,10 +605,11 @@ def main(argv=None) -> int:
             if args.stream_process:
                 try:
                     session.start_stream(args.stream_process)
-                except StepError as exc:
+                except Exception as exc:
                     # Not fatal: the flow still runs, assert_stream then reports the gap.
                     print(f"warning: log stream not started: {exc}", file=sys.stderr)
-                    summary["stream_error"] = str(exc)
+                    summary["stream_error"] = (str(exc) if isinstance(exc, StepError)
+                                               else f"{type(exc).__name__}: {exc}")
             if not mdns_log:
                 mdns_log = str(session.session_dir / "mdns-shim.log")
         runner = Runner(flow, out, CtlDriver(port=args.port, shm=args.shm, pipe=args.hid_pipe),
@@ -561,20 +617,28 @@ def main(argv=None) -> int:
         summary["steps"] = runner.run()
     except StepError as exc:
         summary["error"] = str(exc)
-        summary["steps"] = summary["steps"] or []
+    except Exception as exc:  # never leave a run without results.json/junit.xml/report.html
+        summary["error"] = f"{type(exc).__name__}: {exc}"
     finally:
         if session:
-            summary["exit_code"], teardown_s = session.stop()
-            summary["teardown_s"] = round(teardown_s, 2)
+            try:
+                summary["exit_code"], teardown_s = session.stop()
+                summary["teardown_s"] = round(teardown_s, 2)
+            except Exception as exc:
+                summary["teardown_error"] = f"{type(exc).__name__}: {exc}"
+    if runner and not summary["steps"]:
+        summary["steps"] = runner.steps  # partial progress if run() itself raised
     summary["total_s"] = round(time.monotonic() - started, 2)
-    summary["pass"] = bool(summary["steps"]) and all(s["status"] == "pass" for s in summary["steps"])
+    summary["pass"] = not summary.get("error") and bool(summary["steps"]) and all(s["status"] == "pass" for s in summary["steps"])
     write_artifacts(out, summary, runner.images if runner else [])
+    if summary.get("error"):
+        print(f"error: {summary['error']}", file=sys.stderr)
     if summary["boot_s"] is not None:
-        print(f"boot {summary['boot_s']:.1f}s  teardown {summary['teardown_s']:.1f}s  "
+        print(f"boot {summary['boot_s']:.1f}s  teardown {summary['teardown_s'] or 0:.1f}s  "
               f"sim exit {summary['exit_code']}")
     for step in summary["steps"]:
         print(f"[{step['status'].upper():4}] {step['name']} ({step['duration_s']:.2f}s)"
-              + (f" — {step['error']}" if step["error"] else ""))
+              + (f" — {step['error']}" if step.get("error") else ""))
     print(f"{'PASS' if summary['pass'] else 'FAIL'} {summary['flow']} — {out/'report.html'}")
     return 0 if summary["pass"] else 1
 

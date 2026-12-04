@@ -15,3 +15,12 @@ build/
 backup-*/
 runs/
 tmp/
+downloads/
+*.zip
+*.deb
+core*
+*.core
+*.ips
+*.ipa
+*.dSYM/
+*.xcarchive

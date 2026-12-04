@@ -132,9 +132,12 @@ def parse_rr(body):
 
 
 def fake_getaddrinfo(host, port, family=0, *args, **kwargs):
+    # multi.test: two A records, no AAAA. v6.test: one AAAA record, no A.
     if host == "multi.test" and family == socket.AF_INET:
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 0)),
                 (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.2", 0))]
+    if host == "v6.test" and family == socket.AF_INET6:
+        return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:db8::1", 0, 0, 0))]
     raise socket.gaierror(socket.EAI_NONAME, "name not known")
 
 
@@ -269,6 +272,8 @@ class ShimTest(unittest.TestCase):
         self.assertEqual(rrtype, mdns_shim.RR_AAAA)
         self.assertEqual(rdata, b"")
         self.assertEqual(ttl, 0)
+        # uds_daemon.c sets kDNSServiceFlagsAdd on negative answers too.
+        self.assertEqual(frame["flags"], mdns_shim.FLAG_ADD)
 
     def test_addrinfo_nxdomain_is_no_such_record(self):
         client = self.connect()
@@ -277,9 +282,52 @@ class ShimTest(unittest.TestCase):
         self.assertEqual(len(frames), 1)
         self.assertEqual(frames[0]["error"], mdns_shim.ERR_NOSUCHRECORD)
         self.assertEqual(frames[0]["op"], mdns_shim.REPLY_ADDRINFO)
+        self.assertEqual(frames[0]["flags"], mdns_shim.FLAG_ADD)
         _name, rrtype, _cls, rdata, _ttl = parse_rr(frames[0]["body"])
         self.assertEqual(rrtype, mdns_shim.RR_A)
         self.assertEqual(rdata, b"")
+
+    def test_addrinfo_nxdomain_both_families_one_negative_each(self):
+        client = self.connect()
+        with mock.patch.object(mdns_shim.socket, "getaddrinfo", side_effect=fake_getaddrinfo):
+            frames = client.addrinfo("nx.test", 0)
+        self.assertEqual([parse_rr(f["body"])[1] for f in frames],
+                         [mdns_shim.RR_A, mdns_shim.RR_AAAA])
+        self.assertEqual([f["error"] for f in frames], [mdns_shim.ERR_NOSUCHRECORD] * 2)
+        self.assertEqual([f["flags"] for f in frames],
+                         [mdns_shim.FLAG_ADD | mdns_shim.FLAG_MORE_COMING, mdns_shim.FLAG_ADD])
+
+    def test_addrinfo_a_present_aaaa_absent(self):
+        client = self.connect()
+        with mock.patch.object(mdns_shim.socket, "getaddrinfo", side_effect=fake_getaddrinfo):
+            frames = client.addrinfo("multi.test", mdns_shim.PROTO_IPV4 | mdns_shim.PROTO_IPV6)
+        rrs = [parse_rr(f["body"]) for f in frames]
+        self.assertEqual([(rr[1], rr[3]) for rr in rrs],
+                         [(mdns_shim.RR_A, socket.inet_aton("192.0.2.1")),
+                          (mdns_shim.RR_A, socket.inet_aton("192.0.2.2")),
+                          (mdns_shim.RR_AAAA, b"")])
+        self.assertEqual([f["error"] for f in frames],
+                         [0, 0, mdns_shim.ERR_NOSUCHRECORD])
+        self.assertEqual([rr[4] for rr in rrs], [mdns_shim.TTL, mdns_shim.TTL, 0])
+        # Every frame is an add; MoreComing on all but the last, across families.
+        self.assertEqual([f["flags"] for f in frames],
+                         [mdns_shim.FLAG_ADD | mdns_shim.FLAG_MORE_COMING] * 2
+                         + [mdns_shim.FLAG_ADD])
+
+    def test_addrinfo_a_absent_aaaa_present(self):
+        client = self.connect()
+        with mock.patch.object(mdns_shim.socket, "getaddrinfo", side_effect=fake_getaddrinfo):
+            frames = client.addrinfo("v6.test", 0)
+        rrs = [parse_rr(f["body"]) for f in frames]
+        self.assertEqual([(rr[1], rr[3]) for rr in rrs],
+                         [(mdns_shim.RR_A, b""),
+                          (mdns_shim.RR_AAAA, socket.inet_pton(socket.AF_INET6, "2001:db8::1"))])
+        self.assertEqual([f["error"] for f in frames], [mdns_shim.ERR_NOSUCHRECORD, 0])
+        self.assertEqual([f["flags"] for f in frames],
+                         [mdns_shim.FLAG_ADD | mdns_shim.FLAG_MORE_COMING, mdns_shim.FLAG_ADD])
+
+    def test_socket_is_owner_only(self):
+        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
 
     def test_cancel_request_is_silent_and_connection_stays_usable(self):
         client = self.connect()

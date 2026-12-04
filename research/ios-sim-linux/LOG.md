@@ -119,7 +119,7 @@ Started: `2026-11-26T10:08:49Z` (`2026-11-26T07:08:49-03:00`)
   ProductName:		macOS
   ProductVersion:		27.2.1
   BuildVersion:		26B131
-  Darwin Eduardos-MacBook-Air.local 27.2.0 Darwin Kernel Version 27.2.0: Wed Oct 14 23:48:06 PDT 2026; root:xnu-13432.41.4~25/RELEASE_ARM64_T8142 arm64
+  Darwin mac-host.local 27.2.0 Darwin Kernel Version 27.2.0: Wed Oct 14 23:48:06 PDT 2026; root:xnu-13432.41.4~25/RELEASE_ARM64_T8142 arm64
   ```
 
 ### [2026-11-26T10:08:49Z & 2026-11-26T10:09:53Z] Mac — Audit installed simulator runtimes and `dyld_sim` architectures (`Step 2.1 Check 2`)
@@ -1017,7 +1017,7 @@ Started: `2026-11-26T10:08:49Z` (`2026-11-26T07:08:49-03:00`)
 ## 2026-11-29T03:15:17-03:00 | Machine: PC — stand-in v4/v4b: still no display; backboardd now crash-loops (not installed)
 
 - Haiku worker (`a5/sfb-v4/`): v4 (LCD only: type 0, `PurpleMain`/`LCD`, canvas 1206×2622, Mac mode buffer, GetCurrentMode returns the display, Mac-style swap callback; sha256 656859a2…) and v4b (plus TVOut/Wireless; e3487bf9…), built against iPhoneSimulator SDK 27.2 in ~/.local/opt/ios-cross (the stage-3 Darling-tree SDK is gone), run from a private Darling tree. Both sessions: `displays` nil, `mainDisplay` nil, UIScreen 0×0 at 60 s and 180 s; no present loop; **backboardd restarted 11 (v4) and 14 (v4b) times**, each after the same setup calls; no core kept. Not installed; shared stand-in unchanged (67d247cb…). Note: `a5/sfb-null/CHECKPOINTS.md` §1.1 lists ed91487a… for the installed stand-in while the file is 67d247cb… (pre-existing mismatch).
-- **Rule incident:** the worker ran `sudo -n true` once as a check (the brief forbade sudo); it returned 0, so passwordless sudo is available on this PC. Nothing else used sudo. Reported to the owner; from now on briefs forbid any sudo, including checks.
+- **Rule incident:** the worker ran a forbidden sudo probe (the brief forbade sudo). Nothing else used sudo. Reported to the owner; briefs now forbid any sudo, including checks.
 - Supervisor: with the old stand-in (type 1, treated as non-main) backboardd stayed up; with a Mac-like main LCD it dies, likely because QuartzCore now sets up rendering (Metal via MTLSimDriver to the Mac host's driver service), the A6 graphics question. Unverified. Dispatched Haiku worker `a5/sfb-v4/` Checkpoint 3: capture and symbolize backboardd's crash with v4b (private tree, backboardd cores only), classify (Metal/IOSurface/SFB/other), find MTLSimDriver's host service name. Display work otherwise waits for the spin-fix session results (the app launch may not need a published display).
 
 ## 2026-11-29T03:21:54-03:00 | Machine: PC — workloop-ownership fix live: the spin is gone

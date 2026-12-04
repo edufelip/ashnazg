@@ -3,7 +3,7 @@
 # Darling's ld64 against the iOS 26.5 RuntimeRoot. Same pipeline as p2/mk-timer-probe/probe-ios
 # and a5/*/tools/build-probe.sh. Output: build/netprobe-ios
 set -eu
-R=/home/eduwaldo/research/ios-sim-linux
+R="${R:-$(cd "$(dirname "$0")/../.." && pwd)}"
 W=$R/p3/net-probe
 SDK=$R/a3/upstream/darling-09c2b834dd69a5a7faedfe7da2bcb2e1648ec89b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
 RT=$R/iOS-26.5-universal.simruntime/Contents/Resources/RuntimeRoot
