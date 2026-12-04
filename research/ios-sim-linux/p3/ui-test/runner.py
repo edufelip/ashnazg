@@ -10,6 +10,8 @@ report.html. Standard library plus PIL.Image only.
     runner.py --flow flows/meer-guest-smoke.json --out /tmp/run2 --attach \
               --mdns-log /mnt/nvme-work/.../session-ui1/mdns-shim.log \
               --stream-log /tmp/run2/meer-stream.log
+    runner.py --flow flows/meer-guest-smoke.json --out /tmp/run3 --warm \
+              --warm-app /path/Meer-nomap.app --warm-reset --stream-process Meer
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ import html
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -33,6 +36,8 @@ from PIL import Image
 RESEARCH = Path(os.environ.get("IOS_SIM_RESEARCH", Path(__file__).resolve().parents[2]))
 RUN_SIM = RESEARCH / "p2" / "run-sim.sh"
 CTL = RESEARCH / "p2" / "live-display" / "ctl.py"
+SIM_CTL = RESEARCH / "p2" / "sim-ctl.sh"
+SESSION_ENV = RESEARCH / "p2" / "run" / "session.env"
 SIM_ENV = RESEARCH / "a8" / "tools" / "sim-env-sv5.py"
 LAUNCHER = RESEARCH / "a3" / "local-darling" / "bin" / "darling"
 SIMSPAWN = RESEARCH / "a5" / "launchd-sim" / "probe" / "simspawn.macos.x86_64"
@@ -41,6 +46,13 @@ DEFAULT_SESSION_ROOT = Path(os.environ.get("M_OUT", "/mnt/nvme-work/ios-sim-linu
 DEFAULT_W = Path(os.environ.get("W", "/mnt/nvme-work/ios-sim-linux-tmp/screen/session-root"))
 DEFAULT_SHM = RESEARCH / "p2" / "run" / "fb.shm"
 DEFAULT_PIPE = RESEARCH / "p2" / "run" / "hid.pipe"
+DEFAULT_INSPECTOR_PORT = 8790
+
+# Same inspector client the ctl.py CLI uses, so tree/tap-id cannot drift apart.
+CTL_DIR = CTL.parent
+if str(CTL_DIR) not in sys.path:
+    sys.path.insert(0, str(CTL_DIR))
+from ctl import fetch_tree, find_element  # noqa: E402
 
 # USB HID usage page 0x07 names accepted by the `key` step.
 KEY_USAGES = {
@@ -92,15 +104,75 @@ def load_flow(path):
     return json.loads(text)
 
 
+def read_session_env(path=None) -> dict:
+    """Parse a p2/run/session.env (bash printf %q quoting) into a dict."""
+    values = {}
+    for line in Path(path or SESSION_ENV).read_text(errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        try:
+            words = shlex.split(line)
+        except ValueError:
+            continue
+        if len(words) == 1 and "=" in words[0]:
+            key, value = words[0].split("=", 1)
+            values[key] = value
+    return values
+
+
+def guest_env(device: str) -> list[str]:
+    """Guest bootstrap environment pairs for a device, via a8/tools/sim-env-sv5.py."""
+    done = subprocess.run([sys.executable, "-I", str(SIM_ENV), device],
+                          capture_output=True, text=True, timeout=120)
+    if done.returncode != 0:
+        raise StepError(f"sim-env-sv5.py failed: {done.stderr.strip()[-400:]}")
+    return [line for line in done.stdout.splitlines() if "=" in line]
+
+
+def start_log_stream(device, prefix, service, session_root, stream_log, process,
+                     timeout: float = 90.0):
+    """Spawn `log stream` in the guest via simspawn; returns (process, file handle)."""
+    envargs = [arg for pair in guest_env(device) for arg in ("--env", pair)]
+    cmd = [str(LAUNCHER), "exec", str(Path(session_root) / "build" / "asuser501"),
+           f"/Volumes/SystemRoot{SIMSPAWN}", service, *envargs, "--",
+           f"/Volumes/SystemRoot{HOST_RT}/usr/bin/log", "stream", "--style", "compact",
+           "--level", "default", "--predicate", f'process == "{process}"']
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), "DPREFIX": prefix,
+           "DARLING_ROOTLESS": "1", "TMPDIR": str(Path(session_root) / "tmp"),
+           "DSERVER_LOG_LEVEL": "error", "DSERVER_LOG_CATEGORIES": "process"}
+    stream_log = Path(stream_log)
+    stream_log.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(stream_log, "wb")
+    proc = subprocess.Popen(
+        cmd, stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT, env=env,
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+    # The simspawn banner appears before any log line; not proof of content, just of life.
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if stream_log.exists() and stream_log.stat().st_size:
+            return proc, handle
+        if proc.poll() is not None:
+            handle.close()
+            raise StepError(f"log stream exited {proc.returncode} (see {stream_log})")
+        time.sleep(0.25)
+    proc.terminate()
+    handle.close()
+    raise StepError(f"log stream produced no output within {timeout:g}s "
+                    f"(empty {stream_log})")
+
+
 class CtlDriver:
     """Thin subprocess wrapper around p2/live-display/ctl.py."""
 
-    def __init__(self, port: int = 8765, shm=None, pipe=None, ctl=None, timeout: float = 120.0):
+    def __init__(self, port: int = 8765, shm=None, pipe=None, ctl=None, timeout: float = 120.0,
+                 inspector_port: int = DEFAULT_INSPECTOR_PORT):
         self.ctl = Path(ctl or CTL)
         self.shm = str(shm or DEFAULT_SHM)
         self.pipe = str(pipe or DEFAULT_PIPE)
         self.url = f"http://127.0.0.1:{port}"
         self.timeout = timeout
+        self.inspector_port = inspector_port
 
     def _ctl(self, *args):
         cmd = [sys.executable, str(self.ctl), "--shm", self.shm, "--hid-pipe", self.pipe,
@@ -124,6 +196,13 @@ class CtlDriver:
 
     def tap(self, x, y):
         self._ctl("tap", x, y)
+
+    def tree(self) -> list:
+        payload = fetch_tree(self.inspector_port)
+        elements = payload.get("elements")
+        if not isinstance(elements, list):
+            raise StepError(f"inspector returned no element list: {payload!r}")
+        return elements
 
     def swipe(self, x1, y1, x2, y2, duration_ms):
         self._ctl("swipe", x1, y1, x2, y2, duration_ms)
@@ -201,11 +280,7 @@ class SimSession:
         return info
 
     def guest_env(self) -> list[str]:
-        done = subprocess.run([sys.executable, "-I", str(SIM_ENV), self.boot_info().get("device", "")],
-                              capture_output=True, text=True, timeout=120)
-        if done.returncode != 0:
-            raise StepError(f"sim-env-sv5.py failed: {done.stderr.strip()[-400:]}")
-        return [line for line in done.stdout.splitlines() if "=" in line]
+        return guest_env(self.boot_info().get("device", ""))
 
     def start_stream(self, process: str, timeout: float = 90.0) -> Path:
         """Spawn `log stream` in the guest via simspawn; assert_stream reads its output."""
@@ -213,30 +288,10 @@ class SimSession:
         prefix, service = info.get("prefix"), info.get("service")
         if not prefix or not service:
             raise StepError(f"{self.session_dir / 'boot.txt'} lacks prefix/service")
-        envargs = [arg for pair in self.guest_env() for arg in ("--env", pair)]
-        cmd = [str(LAUNCHER), "exec", str(self.session_root / "build" / "asuser501"),
-               f"/Volumes/SystemRoot{SIMSPAWN}", service, *envargs, "--",
-               f"/Volumes/SystemRoot{HOST_RT}/usr/bin/log", "stream", "--style", "compact",
-               "--level", "default", "--predicate", f'process == "{process}"']
-        env = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), "DPREFIX": prefix,
-               "DARLING_ROOTLESS": "1", "TMPDIR": str(self.session_root / "tmp"),
-               "DSERVER_LOG_LEVEL": "error", "DSERVER_LOG_CATEGORIES": "process"}
-        self.stream_log.parent.mkdir(parents=True, exist_ok=True)
-        self._stream_fh = open(self.stream_log, "wb")
-        self.stream = subprocess.Popen(
-            cmd, stdin=subprocess.DEVNULL, stdout=self._stream_fh,
-            stderr=subprocess.STDOUT, env=env,
-            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
-        # The simspawn banner appears before any log line; not proof of content, just of life.
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if self.stream_log.exists() and self.stream_log.stat().st_size:
-                return self.stream_log
-            if self.stream.poll() is not None:
-                raise StepError(f"log stream exited {self.stream.returncode} (see {self.stream_log})")
-            time.sleep(0.25)
-        raise StepError(f"log stream produced no output within {timeout:g}s "
-                        f"(empty {self.stream_log})")
+        self.stream, self._stream_fh = start_log_stream(
+            info.get("device", ""), prefix, service, self.session_root, self.stream_log,
+            process, timeout)
+        return self.stream_log
 
     def stop(self):
         """SIGINT the session and wait for its clean exit. Returns (exit_code, teardown_s)."""
@@ -276,6 +331,63 @@ class SimSession:
             pass
         except PermissionError:
             self.proc.send_signal(sig)
+
+
+class WarmSession:
+    """An already booted p2/run-sim.sh session, described by p2/run/session.env.
+
+    Never boots and never tears the simulator down: stop() only stops the log stream.
+    """
+
+    def __init__(self, session_env=None, stream_log=None, session_root=None,
+                 sim_ctl=None):
+        self.env_path = Path(session_env or SESSION_ENV)
+        if not self.env_path.exists():
+            raise StepError(f"no warm session: {self.env_path} is missing "
+                            f"(start p2/run-sim.sh first)")
+        self.info = read_session_env(self.env_path)
+        for key in ("PREFIX", "SVC", "DEVICE", "PORT", "OUT"):
+            if not self.info.get(key):
+                raise StepError(f"{self.env_path} lacks {key} (stale descriptor?)")
+        root = session_root or self.info.get("SESSION_ROOT") or os.environ.get("W") or DEFAULT_W
+        self.session_root = Path(root)
+        self.session_dir = Path(self.info["OUT"])
+        self.stream_log = Path(stream_log) if stream_log else self.session_dir / "meer-stream.log"
+        self.sim_ctl = Path(sim_ctl or SIM_CTL)
+        self.stream = None
+        self._stream_fh = None
+
+    def setup_app(self, app, reset: bool = False) -> float:
+        """Install (or --warm-reset) an app into the warm session; returns elapsed seconds."""
+        command = ["reset" if reset else "install", str(Path(app).resolve())]
+        started = time.monotonic()
+        done = subprocess.run([str(self.sim_ctl), *command], capture_output=True, text=True)
+        elapsed = time.monotonic() - started
+        if done.returncode != 0:
+            detail = (done.stderr or done.stdout).strip()
+            raise StepError(f"sim-ctl.sh {' '.join(command)} exited {done.returncode}: "
+                            f"{detail[-400:]}")
+        return elapsed
+
+    def start_stream(self, process: str, timeout: float = 90.0) -> Path:
+        self.stream, self._stream_fh = start_log_stream(
+            self.info["DEVICE"], self.info["PREFIX"], self.info["SVC"], self.session_root,
+            self.stream_log, process, timeout)
+        return self.stream_log
+
+    def stop(self):
+        """Stop only the log stream; the warm simulator keeps running. Returns (None, s)."""
+        started = time.monotonic()
+        if self.stream and self.stream.poll() is None:
+            self.stream.terminate()
+            try:
+                self.stream.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.stream.kill()
+                self.stream.wait()
+        if self._stream_fh:
+            self._stream_fh.close()
+        return None, time.monotonic() - started
 
 
 class Runner:
@@ -343,6 +455,41 @@ class Runner:
     def _step_tap(self, step):
         self.driver.tap(float(step["x"]), float(step["y"]))
         return {}
+
+    def _wait_element(self, *, timeout_s, **criteria):
+        """Poll the inspector tree until the element shows up or time runs out."""
+        timeout = float(timeout_s)
+        if criteria.get("element_id") is None and criteria.get("text") is None:
+            raise StepError("element lookup needs an id or text")
+        started = self.clock()
+        while True:
+            element = find_element(self.driver.tree(), **criteria)
+            if element is not None:
+                return element
+            if self.clock() - started >= timeout:
+                label = criteria.get("element_id") or criteria.get("text")
+                raise StepError(f"{label!r} not visible after {timeout:g}s")
+            self.sleep(0.5)
+
+    def _element_extra(self, element):
+        return {"id": element.get("id"), "label": element.get("label"),
+                "cx": element["cx"], "cy": element["cy"]}
+
+    def _step_tap_id(self, step):
+        element = self._wait_element(element_id=step["id"],
+                                     timeout_s=step.get("timeout_s", 10))
+        self.driver.tap(element["cx"], element["cy"])
+        return self._element_extra(element)
+
+    def _step_tap_text(self, step):
+        element = self._wait_element(text=step["text"], timeout_s=step.get("timeout_s", 10))
+        self.driver.tap(element["cx"], element["cy"])
+        return self._element_extra(element)
+
+    def _step_assert_visible(self, step):
+        element = self._wait_element(element_id=step.get("id"), text=step.get("text"),
+                                     timeout_s=step.get("timeout_s", 10))
+        return self._element_extra(element)
 
     def _step_swipe(self, step):
         self.driver.swipe(float(step["x1"]), float(step["y1"]), float(step["x2"]),
@@ -548,11 +695,20 @@ def parse_args(argv=None):
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--flow", required=True, help="flow JSON (or YAML) file")
     p.add_argument("--out", required=True, help="output directory")
-    p.add_argument("--boot", metavar="APP", help="App bundle to boot a session with")
-    p.add_argument("--attach", action="store_true", help="use an already running session")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--boot", metavar="APP", help="App bundle to boot a session with")
+    mode.add_argument("--attach", action="store_true", help="use an already running session")
+    mode.add_argument("--warm", action="store_true",
+                      help="reuse the running session in p2/run/session.env (no boot, no teardown)")
+    p.add_argument("--warm-app", metavar="APP",
+                   help="with --warm: install this app before the flow")
+    p.add_argument("--warm-reset", action="store_true",
+                   help="with --warm-app: wipe the app's data container first")
     p.add_argument("--label", default="uitest", help="run-sim.sh session label")
-    p.add_argument("--port", type=int, default=8765, help="viewer port")
-    p.add_argument("--stream-process", help="guest process to stream logs from (boot mode)")
+    p.add_argument("--port", type=int, default=8765, help="viewer port (--warm: from session.env)")
+    p.add_argument("--inspector-port", type=int, default=None,
+                   help="SimInspector TCP port (default: 8790; --warm: session.env INSPECTOR_PORT)")
+    p.add_argument("--stream-process", help="guest process to stream logs from")
     p.add_argument("--mdns-log", help="mdns-shim.log to assert DNS against")
     p.add_argument("--stream-log", help="log stream output (boot: <out>/meer-stream.log)")
     p.add_argument("--session-dir", help="run-sim session dir (default: $M_OUT/session-<label>)")
@@ -561,8 +717,12 @@ def parse_args(argv=None):
     p.add_argument("--shm", help="framebuffer shm path")
     p.add_argument("--hid-pipe", help="HID command pipe path")
     args = p.parse_args(argv)
-    if args.attach == bool(args.boot):
-        p.error("pass exactly one of --boot APP or --attach")
+    if not (args.boot or args.attach or args.warm):
+        p.error("pass exactly one of --boot APP, --attach or --warm")
+    if (args.warm_app or args.warm_reset) and not args.warm:
+        p.error("--warm-app and --warm-reset need --warm")
+    if args.warm_reset and not args.warm_app:
+        p.error("--warm-reset needs --warm-app APP")
     return args
 
 
@@ -580,7 +740,7 @@ def main(argv=None) -> int:
     summary = {
         "flow": flow.get("name") or Path(args.flow).stem,
         "flow_file": str(Path(args.flow).resolve()),
-        "mode": "attach" if args.attach else "boot",
+        "mode": "warm" if args.warm else ("attach" if args.attach else "boot"),
         "pass": False, "boot_s": None, "teardown_s": None, "exit_code": None,
         "total_s": None, "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "steps": [],
@@ -592,6 +752,8 @@ def main(argv=None) -> int:
     runner = None
     mdns_log = args.mdns_log
     stream_log = args.stream_log or str(out / "meer-stream.log")
+    port, shm, pipe = args.port, args.shm, args.hid_pipe
+    inspector_port = args.inspector_port or DEFAULT_INSPECTOR_PORT
     try:
         if load_error:
             raise StepError(load_error)
@@ -612,7 +774,28 @@ def main(argv=None) -> int:
                                                else f"{type(exc).__name__}: {exc}")
             if not mdns_log:
                 mdns_log = str(session.session_dir / "mdns-shim.log")
-        runner = Runner(flow, out, CtlDriver(port=args.port, shm=args.shm, pipe=args.hid_pipe),
+        elif args.warm:
+            session = WarmSession(session_root=args.session_root, stream_log=stream_log)
+            info = session.info
+            port = int(info["PORT"])
+            shm = shm or info.get("FB_SHM")
+            pipe = pipe or info.get("HID_PIPE")
+            if args.inspector_port is None and info.get("INSPECTOR_PORT"):
+                inspector_port = int(info["INSPECTOR_PORT"])
+            if args.stream_process:
+                try:
+                    session.start_stream(args.stream_process)
+                except Exception as exc:
+                    print(f"warning: log stream not started: {exc}", file=sys.stderr)
+                    summary["stream_error"] = (str(exc) if isinstance(exc, StepError)
+                                               else f"{type(exc).__name__}: {exc}")
+            if not mdns_log:
+                mdns_log = info.get("MDNS_LOG")
+            if args.warm_app:
+                summary["app_setup"] = ("reset " if args.warm_reset else "install ") + str(args.warm_app)
+                summary["app_setup_s"] = round(session.setup_app(args.warm_app, args.warm_reset), 2)
+        runner = Runner(flow, out, CtlDriver(port=port, shm=shm, pipe=pipe,
+                                             inspector_port=inspector_port),
                         mdns_log=mdns_log, stream_log=stream_log)
         summary["steps"] = runner.run()
     except StepError as exc:
@@ -633,6 +816,8 @@ def main(argv=None) -> int:
     write_artifacts(out, summary, runner.images if runner else [])
     if summary.get("error"):
         print(f"error: {summary['error']}", file=sys.stderr)
+    if summary.get("app_setup_s") is not None:
+        print(f"app setup {summary['app_setup_s']:.2f}s ({summary.get('app_setup')})")
     if summary["boot_s"] is not None:
         print(f"boot {summary['boot_s']:.1f}s  teardown {summary['teardown_s'] or 0:.1f}s  "
               f"sim exit {summary['exit_code']}")

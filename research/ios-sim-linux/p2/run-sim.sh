@@ -24,6 +24,7 @@ run_dir="$R/p2/run"
 fb_shm="$run_dir/fb.shm"
 hid_pipe="$run_dir/hid.pipe"
 mdns_sock="$run_dir/mDNSResponder"
+session_env="$run_dir/session.env"
 seed_device="$R/a5/app-launch/simdevice/s2-mig1"
 SETTLE="${SETTLE:-5}"   # between the two launchctl list health checks
 REQ_TIMEOUT=25     # per simspawn health call
@@ -47,9 +48,18 @@ Options:
       --app <path>  App bundle to install and launch
                     (default $R/p2/build/x86_64/P2TouchProbe-no-dl.app).
       --no-app      Boot to SpringBoard only; install/launch nothing.
+      --inspector [port]
+                    Inject p3/inspector/SimInspector.dylib into every guest process
+                    (SIM_INSPECTOR_PORT, default 8790, or --inspector-port <N>) and
+                    record INSPECTOR_PORT in session.env. With --app it is pinned to
+                    that bundle id; without --app it attaches to any non-Apple app.
+      --inspector-port <N>
+                    Inspector port (implies --inspector).
+      --metal-guard Inject p3/metal-guard/SimMetalGuard.dylib and set SIM_METAL_GUARD=1,
+                    so the app survives a host without Metal.
 
 Ctrl+C (or SIGTERM) stops the viewer, runs 'darling shutdown', removes
-p2/run/{fb.shm,hid.pipe}, the s2-<label> device clone and the NVMe prefix. Logs stay in
+p2/run/{fb.shm,hid.pipe,session.env}, the s2-<label> device clone and the NVMe prefix. Logs stay in
 $OUT_ROOT/session-<label>.
 EOF
 }
@@ -61,19 +71,30 @@ host=127.0.0.1
 label=live
 app="$R/p2/build/x86_64/P2TouchProbe-no-dl.app"
 app_mode=1
+inspector=0
+inspector_port=8790
+metal_guard=0
 while [ "$#" -gt 0 ]; do
     if [[ "$1" == --*=* ]]; then set -- "${1%%=*}" "${1#*=}" "${@:2}"; fi
     case "$1" in
         -h|--help) usage; exit 0 ;;
-        --port|--host|--label|--app)
+        --port|--host|--label|--app|--inspector-port)
             [ "$#" -ge 2 ] || die "$1 needs a value (see --help)"
             case "$1" in
                 --port) port="$2" ;;
                 --host) host="$2" ;;
                 --label) label="$2" ;;
                 --app) app="$2" ;;
+                --inspector-port) inspector=1; inspector_port="$2" ;;
             esac
             shift 2 ;;
+        --inspector)
+            inspector=1
+            if [ "$#" -ge 2 ] && [[ "$2" != -* ]]; then
+                [[ "$2" =~ ^[0-9]+$ ]] || die "invalid inspector port '$2'"
+                inspector_port="$2"; shift 2
+            else shift; fi ;;
+        --metal-guard) metal_guard=1; shift ;;
         --no-app) app_mode=0; shift ;;
         *) usage >&2; die "unknown option: $1" ;;
     esac
@@ -82,6 +103,8 @@ done
 [[ "$label" =~ ^[a-zA-Z0-9_-]+$ ]] || die "invalid label '$label' (allowed: a-zA-Z0-9_-)"
 [[ "$port" =~ ^[0-9]+$ ]] || die "invalid port '$port'"
 [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "port out of range: $port"
+[[ "$inspector_port" =~ ^[0-9]+$ ]] || die "invalid inspector port '$inspector_port'"
+[ "$inspector_port" -ge 1 ] && [ "$inspector_port" -le 65535 ] || die "inspector port out of range: $inspector_port"
 [ -n "$host" ] || die "empty --host"
 
 out="$OUT_ROOT/session-$label"
@@ -132,7 +155,7 @@ cleanup() {
     sleep 2
     signal_session KILL
     if [ "$run_files_created" = yes ]; then
-        rm -f "$fb_shm" "$hid_pipe" "$mdns_sock"
+        rm -f "$fb_shm" "$hid_pipe" "$mdns_sock" "$session_env"
         rmdir "$run_dir" 2>/dev/null || true
     fi
     if [ -n "$prefix" ]; then
@@ -178,6 +201,28 @@ PYBUNDLE
     [ -n "$bundle_id" ] || die "cannot read CFBundleIdentifier from $app/Info.plist"
 fi
 
+# ---- optional guest injection (unset = no DYLD_INSERT_LIBRARIES at all) ----
+dyld_parts=()
+inspector_env=""
+inspector_app=""
+metal_env=""
+if [ "$inspector" = 1 ]; then
+    dylib="$R/p3/inspector/SimInspector.dylib"
+    [ -f "$dylib" ] || die "missing $dylib (run p3/inspector/build-macos.sh)"
+    dyld_parts+=("/Volumes/SystemRoot$dylib")
+    inspector_env="$inspector_port"
+    [ -z "$bundle_id" ] || inspector_app="$bundle_id"
+fi
+if [ "$metal_guard" = 1 ]; then
+    dylib="$R/p3/metal-guard/SimMetalGuard.dylib"
+    [ -f "$dylib" ] || die "missing $dylib (run p3/metal-guard/build-macos.sh)"
+    dyld_parts+=("/Volumes/SystemRoot$dylib")
+    metal_env=1
+fi
+dyld_env=""
+[ "${#dyld_parts[@]}" -eq 0 ] || dyld_env=$(IFS=:; echo "${dyld_parts[*]}")
+[ -z "$dyld_env" ] || echo "injecting: $dyld_env"
+
 [ -w "$R/a5" ] || die "cannot write under $R/a5"
 [ ! -e "$dev" ] || die "device clone already exists: $dev
   a previous run did not clean up; remove it only if no session uses it: rm -rf $dev"
@@ -215,9 +260,9 @@ mkdir -p "$run_dir" "$out/dumps"
 rm -f "$out/sfb-null-calls.txt"
 : > "$hid_pipe"
 run_files_created=yes
-python3 -I - "$dev/data/var/run/launchd_bootstrap.plist" "$fb_shm" "$hid_pipe" "$out/simhid.log" "$out/sfb-null-calls.txt" "$out/dumps" "$mdns_sock" "$LD" <<'PYPLIST' > "$out/plist-patch.txt" || die "cannot patch launchd_bootstrap.plist"
+python3 -I - "$dev/data/var/run/launchd_bootstrap.plist" "$fb_shm" "$hid_pipe" "$out/simhid.log" "$out/sfb-null-calls.txt" "$out/dumps" "$mdns_sock" "$LD" "$dyld_env" "$inspector_env" "$inspector_app" "$metal_env" <<'PYPLIST' > "$out/plist-patch.txt" || die "cannot patch launchd_bootstrap.plist"
 import plistlib, sys
-plist_path, shm, pipe, simhid_log, sfb_null_log, dump_dir, mdns, ld = sys.argv[1:]
+plist_path, shm, pipe, simhid_log, sfb_null_log, dump_dir, mdns, ld, dyld, inspector, inspector_app, metal = sys.argv[1:]
 values = {
     'SIMULATOR_FRAMEBUFFER_FRAMEWORK': '/Volumes/SystemRoot' + ld + '/SimFramebuffer.framework/SimFramebuffer',
     'SFB_LIVE_SHM': '/Volumes/SystemRoot' + shm,
@@ -228,6 +273,10 @@ values = {
     'SIMHID_LOG': '/Volumes/SystemRoot' + simhid_log,
     'DNSSD_UDS_PATH': '/Volumes/SystemRoot' + mdns,
 }
+# Only the flags that were asked for: without them the guest env is unchanged.
+for key, value in (('DYLD_INSERT_LIBRARIES', dyld), ('SIM_INSPECTOR_PORT', inspector),
+                   ('SIM_INSPECTOR_APP', inspector_app), ('SIM_METAL_GUARD', metal)):
+    if value: values[key] = value
 with open(plist_path, 'rb') as f: data = plistlib.load(f)
 def patch(obj):
     if isinstance(obj, dict):
@@ -411,6 +460,25 @@ while :; do
     sleep 1
 done
 printf 'ready: springboard pid=%s backboardd pid=%s frame_seq=%s at %s\n' "$sb" "$bb" "$seq" "$(date -Is)" | tee "$out/ready.txt"
+
+# ---- warm-session descriptor: lets p2/sim-ctl.sh and p3/ui-test --warm reuse this boot ----
+if ! ( umask 077; {
+    printf 'LABEL=%q\n' "$label"
+    printf 'PREFIX=%q\n' "$prefix"
+    printf 'DEVICE=%q\n' "$device"
+    printf 'SVC=%q\n' "$svc"
+    printf 'OUT=%q\n' "$out"
+    printf 'HOST=%q\n' "$host"
+    printf 'PORT=%q\n' "$port"
+    printf 'MDNS_LOG=%q\n' "$out/mdns-shim.log"
+    printf 'FB_SHM=%q\n' "$fb_shm"
+    printf 'HID_PIPE=%q\n' "$hid_pipe"
+    printf 'SESSION_ROOT=%q\n' "$W"
+    [ -z "$inspector_env" ] || printf 'INSPECTOR_PORT=%q\n' "$inspector_env"
+} > "$session_env" ); then
+    die "cannot write $session_env"
+fi
+echo "warm session descriptor: $session_env (p2/sim-ctl.sh status)"
 
 # ---- install + launch the app (bundle id read from <app>/Info.plist) ----
 app_line="none (SpringBoard only)"

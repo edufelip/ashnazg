@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import socket
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -16,6 +17,59 @@ import viewer
 RUN_DIR = Path(__file__).resolve().parent.parent / "run"
 DEFAULT_SHM = str(RUN_DIR / "fb.shm")
 DEFAULT_PIPE = str(RUN_DIR / "hid.pipe")
+DEFAULT_INSPECTOR_PORT = int(os.environ.get("SIM_INSPECTOR_PORT", "8790"))
+
+
+def fetch_tree(port: int, host: str = "127.0.0.1", timeout: float = 5.0) -> dict:
+    """Ask SimInspector for the view tree: one connection, one JSON line back."""
+    with socket.create_connection((host, port), timeout=timeout) as sock:
+        sock.settimeout(timeout)
+        sock.sendall(b"tree\n")
+        chunks = []
+        while True:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            if b"\n" in chunk:
+                break
+    line = b"".join(chunks).split(b"\n", 1)[0]
+    try:
+        payload = json.loads(line)
+    except json.JSONDecodeError:
+        raise RuntimeError(f"inspector returned non-JSON: {line[:200]!r}") from None
+    if not isinstance(payload, dict):
+        raise RuntimeError(f"inspector returned {type(payload).__name__}, expected an object")
+    if payload.get("error"):
+        raise RuntimeError(f"inspector error: {payload['error']}")
+    return payload
+
+
+def find_element(elements: list, *, element_id: str | None = None, text: str | None = None):
+    """Exact `id` match, or case-insensitive substring of the visible strings.
+
+    Several elements can match one label (a cell and its inner title); an
+    interactive one wins so a tap lands on the thing that handles it.
+    """
+    if element_id is not None:
+        return next((e for e in elements if e.get("id") == element_id), None)
+    if text is None:
+        return None
+    needle = text.casefold()
+    matches = [e for e in elements
+               if any(needle in str(e.get(key, "")).casefold()
+                      for key in ("label", "text", "placeholder", "id"))]
+    for element in matches:
+        if element.get("interactive"):
+            return element
+    return matches[0] if matches else None
+
+
+def inspector_tree(port: int) -> dict:
+    try:
+        return fetch_tree(port)
+    except OSError as exc:
+        raise SystemExit(f"ctl.py: inspector 127.0.0.1:{port}: {exc}") from None
 
 
 def request_touch(url: str, phase: str, x: float, y: float, timeout: float = 2.0):
@@ -115,6 +169,16 @@ def swipe(pipe: str, x1: float, y1: float, x2: float, y2: float, milliseconds: i
     send_touch(pipe, "ended", x2, y2, base_url)
 
 
+def tap_element(a, *, element_id: str | None = None, text: str | None = None):
+    """Tap the centre of the first element matching id/text, or exit non-zero."""
+    label = element_id if element_id is not None else text
+    element = find_element(inspector_tree(a.inspector_port).get("elements") or [],
+                           element_id=element_id, text=text)
+    if element is None:
+        raise SystemExit(f"ctl.py: no element matching {label!r}")
+    tap(a.hid_pipe, element["cx"], element["cy"], a.url)
+
+
 def screenshot(shm: str, output: str):
     fb = viewer.FrameBuffer(shm)
     try:
@@ -142,6 +206,8 @@ def main():
     p.add_argument("--shm", default=DEFAULT_SHM, help="shared framebuffer (default: %(default)s)")
     p.add_argument("--hid-pipe", default=DEFAULT_PIPE, help="HID command pipe (default: %(default)s)")
     p.add_argument("--url", default="http://127.0.0.1:8765")
+    p.add_argument("--inspector-port", type=int, default=DEFAULT_INSPECTOR_PORT,
+                   help="SimInspector TCP port (default: %(default)s, env SIM_INSPECTOR_PORT)")
     sub = p.add_subparsers(dest="command", required=True)
     sc = sub.add_parser("screenshot"); sc.add_argument("output")
     tp = sub.add_parser("tap"); tp.add_argument("x", type=float); tp.add_argument("y", type=float)
@@ -150,6 +216,9 @@ def main():
     edge = ky.add_mutually_exclusive_group(); edge.add_argument("--down", action="store_true"); edge.add_argument("--up", action="store_true")
     tx = sub.add_parser("text"); tx.add_argument("string")
     sub.add_parser("status")
+    sub.add_parser("tree")
+    ti = sub.add_parser("tap-id"); ti.add_argument("test_id")
+    tt = sub.add_parser("tap-text"); tt.add_argument("text")
     a = p.parse_args()
     try:
         run(a)
@@ -163,6 +232,9 @@ def run(a):
     elif a.command == "swipe": swipe(a.hid_pipe, a.x1, a.y1, a.x2, a.y2, a.ms, a.url)
     elif a.command == "key": key(a.hid_pipe, a.usage, True if a.down else False if a.up else None, a.url)
     elif a.command == "text": text(a.hid_pipe, a.string, a.url)
+    elif a.command == "tree": print(json.dumps(inspector_tree(a.inspector_port), indent=2))
+    elif a.command == "tap-id": tap_element(a, element_id=a.test_id)
+    elif a.command == "tap-text": tap_element(a, text=a.text)
     else: status(a.shm, a.hid_pipe)
 
 
