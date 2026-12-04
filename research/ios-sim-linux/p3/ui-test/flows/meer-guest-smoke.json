@@ -1,0 +1,22 @@
+{
+  "name": "meer-guest-smoke",
+  "description": "Guest browse smoke test for Meer-nomap.app: login -> guest feed -> scroll -> store detail, with DNS and log-stream assertions.",
+  "steps": [
+    {"action": "wait_nonwhite", "min_pct": 3.0, "timeout_s": 30},
+    {"action": "screenshot", "name": "01-login", "assert_changed": false},
+    {"action": "tap", "x": 201, "y": 793},
+    {"action": "wait_dns", "host": "storage.googleapis.com", "timeout_s": 25},
+    {"action": "sleep", "seconds": 5},
+    {"action": "screenshot", "name": "02-guest-feed", "assert_changed": true},
+    {"action": "swipe", "x1": 201, "y1": 650, "x2": 201, "y2": 250, "duration_ms": 400},
+    {"action": "sleep", "seconds": 3},
+    {"action": "screenshot", "name": "03-feed-scrolled", "assert_changed": true},
+    {"action": "swipe", "x1": 201, "y1": 250, "x2": 201, "y2": 650, "duration_ms": 400},
+    {"action": "sleep", "seconds": 2},
+    {"action": "tap", "x": 201, "y": 620},
+    {"action": "sleep", "seconds": 5},
+    {"action": "screenshot", "name": "04-store-detail", "assert_changed": true},
+    {"action": "assert_dns", "hosts": ["api.dev.guiabrecho.com.br", "storage.googleapis.com", "maps.googleapis.com"]},
+    {"action": "assert_stream", "min_http_200": 10, "max_timeout_1001": 0, "max_metal_nil": 0}
+  ]
+}

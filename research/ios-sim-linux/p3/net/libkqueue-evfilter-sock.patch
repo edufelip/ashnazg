@@ -1,0 +1,196 @@
+From: N10 diagnosis (EVFILT_SOCK missing in libkqueue), rearm fix by N11
+Subject: [PATCH] libkqueue: implement EVFILT_SOCK so non-blocking connect() completion is reported
+
+libnetwork detects TCP connect completion through libdispatch's
+DISPATCH_SOURCE_TYPE_SOCK, i.e. an EVFILT_SOCK (-13) kevent waiting for
+NOTE_CONNECTED (0x800). Darling's libkqueue implements READ, WRITE, SIGNAL,
+VNODE, PROC, TIMER, USER, MACHPORT, FS and MEMORYSTATUS, but not SOCK, so
+filter_lookup() answers ENOSYS and the source is never armed: connect(2)
+reaches ESTABLISHED, no NOTE_CONNECTED is ever delivered, and the HTTP request
+is never written.
+
+Minimal fix: a socket-state filter on top of the existing socket knote helpers,
+reporting the NOTE_* bits as kevent fflags (what
+DISPATCH_UNOTE_ACTION_SOURCE_OR_FFLAGS ORs into dispatch_source_get_data()).
+
+The copyout also re-arms the epoll registration when it drops an event it
+cannot report. libdispatch's socket source registers EV_DISPATCH|EV_CLEAR, i.e.
+EPOLLONESHOT|EPOLLET, and Linux reports a spurious EPOLLOUT|EPOLLHUP on a
+connecting socket before connect(2) is even called; without the re-arm that
+single edge disarms the knote for good and connect completion is missed
+(observed: L4c http://example.com -> https://example.com/ stalled before the
+TLS ClientHello). Once NOTE_CONNECTED is latched the same re-arm drops the
+EPOLLOUT interest, so a re-arm on an already-writable socket cannot fire again
+immediately and spin the event loop.
+
+Verified before the patch (n10/sockprobe under darling):
+  kevent(EV_ADD EVFILT_SOCK) -> n=1 EV_ERROR data=78 (ENOSYS)
+  DISPATCH_SOURCE_TYPE_WRITE fires on connect completion; ..._SOCK times out.
+
+Verified after (n11/sockprobe, staged libsystem_kernel.dylib):
+  kevent -> ev filter=-13 fflags=0x800; _dispatch_source_type_sock fires.
+  netprobe L4b http://example.com/ -> HTTP status=200 bytes=577.
+
+--- a/src/common/private.h
++++ b/src/common/private.h
+@@ -76,6 +76,7 @@
+ #define KNFL_REGULAR_FILE    (0x02)  /* File descriptor is a regular file */
+ #define KNFL_DEFER_DELETE    (0x04)  /* Defer deletion until re-enabled */
+ #define KNFL_KNOTE_DELETED   (0x10)  /* The knote object is no longer valid */
++#define KNFL_SOCK_CONNECTED  (0x20)  /* EVFILT_SOCK: NOTE_CONNECTED already reported */
+ #define KNFL_HUP_EDGE        (0x40)  /* Socket: epoll switched to edge-triggered after a dropped unconnected-socket HUP */
+ 
+ #define EVFILT_DROP 0
+--- a/src/common/filter.c
++++ b/src/common/filter.c
+@@ -25,6 +25,7 @@
+ 
+ extern const struct filter evfilt_read;
+ extern const struct filter evfilt_write;
++extern const struct filter evfilt_sock;
+ extern const struct filter evfilt_signal;
+ extern const struct filter evfilt_vnode;
+ extern const struct filter evfilt_proc;
+@@ -100,6 +101,7 @@
+     rv = 0;
+     rv += filter_register(kq, EVFILT_READ, &evfilt_read);
+     rv += filter_register(kq, EVFILT_WRITE, &evfilt_write);
++    rv += filter_register(kq, EVFILT_SOCK, &evfilt_sock);
+     rv += filter_register(kq, EVFILT_SIGNAL, &evfilt_signal);
+     rv += filter_register(kq, EVFILT_VNODE, &evfilt_vnode);
+     rv += filter_register(kq, EVFILT_PROC, &evfilt_proc);
+--- a/src/linux/write.c
++++ b/src/linux/write.c
+@@ -292,3 +292,132 @@
+     evfilt_socket_knote_enable,
+     evfilt_socket_knote_disable,         
+ };
++
++/*
++ * EVFILT_SOCK (-13): Darwin's socket-state filter. libdispatch builds
++ * DISPATCH_SOURCE_TYPE_SOCK on it, and libnetwork's
++ * nw_socket_handle_socket_event() waits for NOTE_CONNECTED (0x800) to learn
++ * that a non-blocking connect(2) finished (see nw_socket_connect, which calls
++ * connect(2), and on EINPROGRESS only waits for that source). It also uses
++ * NOTE_CONNRESET, NOTE_TIMEOUT and the closed/disconnected notes.
++ *
++ * Linux has no per-socket "state changed" readiness of its own. The equivalent
++ * edges are EPOLLOUT (the socket became writable: connect(2) completed) plus
++ * EPOLLERR/EPOLLHUP/EPOLLRDHUP. Report them as NOTE_* fflags, which
++ * libdispatch's DISPATCH_UNOTE_ACTION_SOURCE_OR_FFLAGS ORs into
++ * dispatch_source_get_data().
++ */
++#ifndef EVFILT_SOCK
++#define EVFILT_SOCK         (-13)
++#endif
++/* Guarded one by one: a header may define some of these and not others. */
++#ifndef NOTE_CONNRESET
++#define NOTE_CONNRESET      0x00000001  /* received RST */
++#endif
++#ifndef NOTE_READCLOSED
++#define NOTE_READCLOSED     0x00000002  /* read side is shutdown */
++#endif
++#ifndef NOTE_WRITECLOSED
++#define NOTE_WRITECLOSED    0x00000004  /* write side is shutdown */
++#endif
++#ifndef NOTE_TIMEOUT
++#define NOTE_TIMEOUT        0x00000008  /* rexmt, keep-alive or persist */
++#endif
++#ifndef NOTE_CONNECTED
++#define NOTE_CONNECTED      0x00000800  /* socket is connected */
++#endif
++#ifndef NOTE_DISCONNECTED
++#define NOTE_DISCONNECTED   0x00001000  /* socket is disconnected */
++#endif
++
++int
++evfilt_sock_copyout(struct kevent64_s *dst, struct knote *src, void *ptr)
++{
++    struct epoll_event * const ev = (struct epoll_event *) ptr;
++    uint32_t notes = 0;
++
++    epoll_event_dump(ev);
++    kevent_int_to_64(&src->kev, dst);
++
++    if (ev->events & EPOLLERR) {
++        int soerr = 0;
++        socklen_t sl = sizeof(soerr);
++
++        if (getsockopt(dst->ident, SOL_SOCKET, SO_ERROR, &soerr, &sl) == 0 &&
++                soerr != 0) {
++            if (soerr == ECONNRESET)
++                notes |= NOTE_CONNRESET;
++            else if (soerr == ETIMEDOUT)
++                notes |= NOTE_TIMEOUT;
++            else
++                notes |= NOTE_DISCONNECTED;
++        }
++    }
++
++#if defined(HAVE_EPOLLRDHUP)
++    if ((ev->events & EPOLLHUP) || (ev->events & EPOLLRDHUP)) {
++#else
++    if (ev->events & EPOLLHUP) {
++#endif
++        struct sockaddr_storage ss;
++        socklen_t sl = sizeof(ss);
++
++        /* Linux reports EPOLLHUP on a TCP socket that never connected (the
++           same trap EVFILT_READ/WRITE already discard). That is not a
++           disconnect: only report the closed notes once a connection existed
++           or the socket is connected now. */
++        if ((src->kn_flags & KNFL_SOCK_CONNECTED) ||
++                getpeername(dst->ident, (struct sockaddr *) &ss, &sl) == 0)
++            notes |= NOTE_READCLOSED | NOTE_WRITECLOSED | NOTE_DISCONNECTED;
++    }
++
++    if ((ev->events & EPOLLOUT) && !(src->kn_flags & KNFL_SOCK_CONNECTED)) {
++        struct sockaddr_storage ss;
++        socklen_t sl = sizeof(ss);
++
++        if (getpeername(dst->ident, (struct sockaddr *) &ss, &sl) == 0) {
++            notes |= NOTE_CONNECTED;
++            src->kn_flags |= KNFL_SOCK_CONNECTED;
++        }
++    }
++
++    if (notes == 0) {
++        struct epoll_event rearm;
++
++        /* Plain write space or a spurious edge: nothing to report. A one-shot
++           registration (EV_DISPATCH, what libdispatch's socket sources use) is
++           disarmed by that single edge before connect(2) has even started, so
++           re-arm it for the completion edge. Once the connection is latched,
++           EPOLLOUT stops being interesting: keeping it would make every
++           re-arm on an already-writable socket fire again immediately. */
++        if ((src->data.events & EPOLLONESHOT) ||
++                (src->kn_flags & KNFL_SOCK_CONNECTED)) {
++            memset(&rearm, 0, sizeof(rearm));
++            rearm.events = (src->data.events & ~EPOLLONESHOT) | EPOLLET;
++            if (src->kn_flags & KNFL_SOCK_CONNECTED)
++                rearm.events &= ~EPOLLOUT;
++            rearm.data.ptr = src;
++            if (epoll_ctl(src->kn_epollfd, EPOLL_CTL_MOD,
++                        src->kdata.kn_dupfd, &rearm) == 0)
++                src->data.events = rearm.events;
++        }
++        dst->filter = EVFILT_DROP;
++        return (0);
++    }
++
++    dst->fflags = notes;
++    dst->data = 0;
++    return (0);
++}
++
++const struct filter evfilt_sock = {
++    EVFILT_SOCK,
++    NULL,
++    NULL,
++    evfilt_sock_copyout,
++    evfilt_socket_knote_create,
++    evfilt_socket_knote_modify,
++    evfilt_socket_knote_delete,
++    evfilt_socket_knote_enable,
++    evfilt_socket_knote_disable,
++};
