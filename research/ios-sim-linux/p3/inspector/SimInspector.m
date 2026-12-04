@@ -59,12 +59,21 @@ static double SimDouble(id object, const char *selector) {
 }
 
 static SimRect SimRectOf(id object, const char *selector) {
+#if defined(__x86_64__)
+    return ((SimRect (*)(id, SEL))objc_msgSend_stret)(object, sel_registerName(selector));
+#else
     return ((SimRect (*)(id, SEL))objc_msgSend)(object, sel_registerName(selector));
+#endif
 }
 
 static SimRect SimConvertRect(id object, SimRect rect, id view) {
+#if defined(__x86_64__)
+    return ((SimRect (*)(id, SEL, SimRect, id))objc_msgSend_stret)(
+        object, sel_registerName("convertRect:toView:"), rect, view);
+#else
     return ((SimRect (*)(id, SEL, SimRect, id))objc_msgSend)(
         object, sel_registerName("convertRect:toView:"), rect, view);
+#endif
 }
 
 static BOOL SimIsKindOf(id object, const char *className) {
