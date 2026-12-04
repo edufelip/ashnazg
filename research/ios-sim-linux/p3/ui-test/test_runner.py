@@ -1,0 +1,468 @@
+#!/usr/bin/env python3
+"""Unit tests for runner.py — no simulator, no Darling, no subprocess.
+
+Run: python3 -m unittest discover -s p3/ui-test -p 'test_*.py' -v
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from PIL import Image
+
+import runner
+from runner import CtlDriver, Runner, StepError, load_flow, nonwhite_pct, write_artifacts
+
+HERE = Path(__file__).resolve().parent
+FLOW = HERE / "flows" / "meer-guest-smoke.json"
+
+
+class FakeClock:
+    """Deterministic monotonic clock; sleeping advances it."""
+
+    def __init__(self):
+        self.now = 0.0
+        self.sleeps = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def make_png(path, nonwhite=0.0, size=100):
+    image = Image.new("L", (size, size), 255)
+    for i in range(int(round(nonwhite / 100.0 * size * size))):
+        image.putpixel((i % size, i // size), 0)
+    image.save(path, "PNG")
+
+
+class FakeDriver:
+    """Records ctl.py-equivalent calls; queued frames for screenshot/status."""
+
+    def __init__(self, out):
+        self.out = Path(out)
+        self.calls = []
+        self.seqs = []
+        self.pngs = []
+        self.nonwhite = []
+        self.nonwhite_default = None
+        self.default_seq = 1
+
+    def screenshot(self, path):
+        self.calls.append(("screenshot", str(path)))
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if self.nonwhite or self.nonwhite_default is not None:
+            pct = self.nonwhite.pop(0) if self.nonwhite else self.nonwhite_default
+            make_png(path, pct)
+        else:
+            path.write_bytes(self.pngs.pop(0) if self.pngs else b"frame")
+
+    def status(self):
+        self.calls.append(("status",))
+        seq = self.seqs.pop(0) if self.seqs else self.default_seq
+        return {"seq": seq, "age_ms": 12}
+
+    def tap(self, x, y):
+        self.calls.append(("tap", x, y))
+
+    def swipe(self, x1, y1, x2, y2, duration_ms):
+        self.calls.append(("swipe", x1, y1, x2, y2, duration_ms))
+
+    def text(self, string):
+        self.calls.append(("text", string))
+
+    def key(self, name):
+        self.calls.append(("key", name))
+
+
+class RunnerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = Path(self.tmp.name) / "out"
+        self.out.mkdir()
+        self.clock = FakeClock()
+        self.driver = FakeDriver(self.out)
+
+    def run_flow(self, steps, **kwargs):
+        flow = kwargs.pop("flow", {"name": "t", "steps": steps})
+        runner_ = Runner(flow, self.out, self.driver, clock=self.clock,
+                         sleep=self.clock.sleep, **kwargs)
+        return runner_, runner_.run()
+
+    def test_wait_nonwhite_polls_until_threshold(self):
+        self.driver.nonwhite = [1.0, 4.5]
+        _, steps = self.run_flow([{"action": "wait_nonwhite", "min_pct": 3.0, "timeout_s": 10}])
+        self.assertEqual(steps[0]["status"], "pass", steps[0])
+        self.assertAlmostEqual(steps[0]["nonwhite_pct"], 4.5, places=1)
+        self.assertEqual(sum(1 for c in self.driver.calls if c[0] == "screenshot"), 2)
+
+    def test_wait_nonwhite_times_out(self):
+        self.driver.nonwhite_default = 0.0
+        _, steps = self.run_flow([{"action": "wait_nonwhite", "min_pct": 3.0, "timeout_s": 1.0}])
+        self.assertEqual(steps[0]["status"], "fail")
+        self.assertIn("non-white", steps[0]["error"])
+        self.assertLessEqual(self.clock.now, 1.5)
+
+    def test_tap_swipe_text_key(self):
+        _, steps = self.run_flow([
+            {"action": "tap", "x": 201, "y": 793},
+            {"action": "swipe", "x1": 201, "y1": 650, "x2": 201, "y2": 250, "duration_ms": 400},
+            {"action": "text", "text": "hello"},
+            {"action": "key", "key": "enter"},
+        ])
+        self.assertEqual([s["status"] for s in steps], ["pass"] * 4, steps)
+        self.assertEqual(self.driver.calls, [
+            ("tap", 201.0, 793.0),
+            ("swipe", 201.0, 650.0, 201.0, 250.0, 400),
+            ("text", "hello"),
+            ("key", "enter"),
+        ])
+
+    def test_sleep_uses_injected_sleep(self):
+        _, steps = self.run_flow([{"action": "sleep", "seconds": 3}])
+        self.assertEqual(steps[0]["status"], "pass")
+        self.assertEqual(self.clock.sleeps, [3.0])
+        self.assertAlmostEqual(steps[0]["duration_s"], 3.0)
+
+    def test_sleep_tolerates_float_seconds(self):
+        _, steps = self.run_flow([{"action": "sleep", "seconds": 1.5}])
+        self.assertEqual(self.clock.sleeps, [1.5])
+
+    def test_wait_dns_passes_when_host_resolves(self):
+        log = self.out / "mdns.log"
+        log.write_text("mdns_shim[1]: addrinfo_request 'storage.googleapis.com' protocols 0\n")
+        _, steps = self.run_flow([{"action": "wait_dns", "host": "storage.googleapis.com",
+                                   "timeout_s": 5}], mdns_log=log)
+        self.assertEqual(steps[0]["status"], "pass", steps[0])
+
+    def test_wait_dns_fails_on_timeout(self):
+        log = self.out / "mdns.log"
+        log.write_text("mdns_shim[1]: addrinfo_request 'other.example' protocols 0\n")
+        _, steps = self.run_flow([{"action": "wait_dns", "host": "storage.googleapis.com",
+                                   "timeout_s": 1}], mdns_log=log)
+        self.assertEqual(steps[0]["status"], "fail")
+        self.assertIn("storage.googleapis.com", steps[0]["error"])
+
+    def test_wait_dns_fails_without_log(self):
+        _, steps = self.run_flow([{"action": "wait_dns", "host": "x", "timeout_s": 1}])
+        self.assertEqual(steps[0]["status"], "fail")
+        self.assertIn("not found", steps[0]["error"])
+
+    def test_screenshot_first_needs_no_change(self):
+        self.driver.pngs = [b"one"]
+        _, steps = self.run_flow([{"action": "screenshot", "name": "01-login",
+                                   "assert_changed": False}])
+        self.assertEqual(steps[0]["status"], "pass", steps[0])
+        self.assertTrue((self.out / "01-login.png").exists())
+        self.assertEqual(steps[0]["seq"], 1)
+        self.assertEqual(steps[0]["md5"], runner.md5_file(self.out / "01-login.png"))
+
+    def test_screenshot_assert_changed_passes(self):
+        self.driver.pngs = [b"one", b"two"]
+        self.driver.seqs = [5, 9]
+        _, steps = self.run_flow([
+            {"action": "screenshot", "name": "01-login", "assert_changed": False},
+            {"action": "screenshot", "name": "02-feed", "assert_changed": True},
+        ])
+        self.assertEqual([s["status"] for s in steps], ["pass", "pass"], steps)
+
+    def test_screenshot_assert_changed_fails_when_seq_does_not_advance(self):
+        self.driver.pngs = [b"one", b"two"]
+        self.driver.seqs = [5, 5]
+        _, steps = self.run_flow([
+            {"action": "screenshot", "name": "01-login"},
+            {"action": "screenshot", "name": "02-feed", "assert_changed": True},
+        ])
+        self.assertEqual(steps[1]["status"], "fail")
+        self.assertIn("seq did not advance", steps[1]["error"])
+        self.assertEqual(steps[1]["seq"], 5)  # still reported for the report table
+
+    def test_screenshot_assert_changed_fails_when_md5_identical(self):
+        self.driver.pngs = [b"same", b"same"]
+        self.driver.seqs = [5, 9]
+        _, steps = self.run_flow([
+            {"action": "screenshot", "name": "01-login"},
+            {"action": "screenshot", "name": "02-feed", "assert_changed": True},
+        ])
+        self.assertEqual(steps[1]["status"], "fail")
+        self.assertIn("identical", steps[1]["error"])
+
+    def test_assert_dns_passes(self):
+        log = self.out / "mdns.log"
+        log.write_text("".join(f"addrinfo_request '{h}' protocols 0\n" for h in
+                               ["api.dev.guiabrecho.com.br", "storage.googleapis.com"]))
+        _, steps = self.run_flow([{"action": "assert_dns", "hosts": [
+            "api.dev.guiabrecho.com.br", "storage.googleapis.com"]}], mdns_log=log)
+        self.assertEqual(steps[0]["status"], "pass", steps[0])
+        self.assertEqual(steps[0]["hosts_ok"], 2)
+
+    def test_assert_dns_fails_on_missing_host(self):
+        log = self.out / "mdns.log"
+        log.write_text("addrinfo_request 'api.dev.guiabrecho.com.br' protocols 0\n")
+        _, steps = self.run_flow([{"action": "assert_dns", "hosts": [
+            "api.dev.guiabrecho.com.br", "maps.googleapis.com"]}], mdns_log=log)
+        self.assertEqual(steps[0]["status"], "fail")
+        self.assertIn("maps.googleapis.com", steps[0]["error"])
+        self.assertEqual(steps[0]["missing"], ["maps.googleapis.com"])
+
+    def write_stream(self, lines):
+        path = self.out / "meer-stream.log"
+        path.write_text("\n".join(lines) + "\n")
+        return path
+
+    def test_assert_stream_passes(self):
+        stream = self.write_stream(
+            ['Filtering the log data using "process == \\"Meer\\""',
+             "Task <1> summary for task success {response_status=200, connection=6}",
+             "Task <2> received response, status 200 content K"])
+        _, steps = self.run_flow([{"action": "assert_stream", "min_http_200": 2,
+                                   "max_timeout_1001": 0, "max_metal_nil": 0}],
+                                 stream_log=stream)
+        self.assertEqual(steps[0]["status"], "pass", steps[0])
+        self.assertEqual(steps[0]["http_200"], 2)
+        self.assertEqual(steps[0]["timeout_1001"], 0)
+        self.assertEqual(steps[0]["metal_nil"], 0)
+
+    def test_assert_stream_fails_on_timeout_1001(self):
+        stream = self.write_stream(
+            ["Task <1> summary for task success {response_status=200}",
+             "Task <2> finished with error Error Domain=NSURLErrorDomain Code=-1001"])
+        _, steps = self.run_flow([{"action": "assert_stream", "min_http_200": 1,
+                                   "max_timeout_1001": 0}], stream_log=stream)
+        self.assertEqual(steps[0]["status"], "fail")
+        self.assertIn("timeout_1001=1", steps[0]["error"])
+        self.assertEqual(steps[0]["timeout_1001"], 1)
+
+    def test_assert_stream_fails_on_metal_nil(self):
+        stream = self.write_stream(
+            ["Task <1> summary for task success {response_status=200}",
+             "CAMetalLayer is nil, cannot create drawable"])
+        _, steps = self.run_flow([{"action": "assert_stream", "min_http_200": 1,
+                                   "max_metal_nil": 0}], stream_log=stream)
+        self.assertEqual(steps[0]["status"], "fail")
+        self.assertIn("metal_nil=1", steps[0]["error"])
+        self.assertEqual(steps[0]["metal_nil"], 1)
+
+    def test_assert_stream_fails_when_http_200_too_low(self):
+        stream = self.write_stream(["Task <1> summary for task success {response_status=200}"])
+        _, steps = self.run_flow([{"action": "assert_stream", "min_http_200": 10}],
+                                 stream_log=stream)
+        self.assertEqual(steps[0]["status"], "fail")
+        self.assertIn("http_200=1 < 10", steps[0]["error"])
+
+    def test_assert_stream_fails_without_log(self):
+        _, steps = self.run_flow([{"action": "assert_stream", "min_http_200": 1}],
+                                 stream_log=self.out / "missing.log")
+        self.assertEqual(steps[0]["status"], "fail")
+        self.assertIn("not found", steps[0]["error"])
+
+    def test_unknown_action_fails_step(self):
+        _, steps = self.run_flow([{"action": "teleport"}])
+        self.assertEqual(steps[0]["status"], "fail")
+        self.assertIn("unknown action", steps[0]["error"])
+
+    def test_step_record_shape(self):
+        self.driver.pngs = [b"one"]
+        _, steps = self.run_flow([{"action": "screenshot", "name": "01-login"}])
+        for key in ("index", "name", "action", "status", "duration_s", "seq", "md5", "error"):
+            self.assertIn(key, steps[0])
+
+    def test_artifacts_are_written(self):
+        self.driver.pngs = [b"one", b"two"]
+        self.driver.seqs = [1, 2]
+        runner_, steps = self.run_flow([
+            {"action": "tap", "x": 1, "y": 2},
+            {"action": "screenshot", "name": "01-login"},
+            {"action": "screenshot", "name": "02-feed", "assert_changed": True},
+        ])
+        summary = {"flow": "t", "flow_file": str(FLOW), "mode": "attach", "pass": True,
+                   "boot_s": None, "teardown_s": 0.1, "exit_code": 130, "total_s": 1.5,
+                   "started_at": "2026-12-04T00:00:00+00:00", "steps": steps}
+        write_artifacts(self.out, summary, runner_.images)
+
+        results = json.loads((self.out / "results.json").read_text())
+        self.assertEqual(results["flow"], "t")
+        self.assertEqual(len(results["steps"]), 3)
+        self.assertEqual(results["steps"][1]["md5"], runner.md5_file(self.out / "01-login.png"))
+
+        tree = ET.parse(self.out / "junit.xml")
+        suite = tree.getroot()
+        self.assertEqual(suite.tag, "testsuite")
+        self.assertEqual(suite.get("tests"), "3")
+        self.assertEqual(suite.get("failures"), "0")
+        self.assertEqual([c.get("name") for c in suite.findall("testcase")],
+                         ["01-tap", "01-login", "02-feed"])
+
+        report = (self.out / "report.html").read_text()
+        self.assertIn("PASS", report)
+        self.assertIn("01-login.png", report)
+        self.assertIn("<img", report)
+
+    def test_junit_marks_failures(self):
+        _, steps = self.run_flow([{"action": "unknown"}])
+        summary = {"flow": "t", "flow_file": "f", "mode": "attach", "pass": False,
+                   "boot_s": None, "teardown_s": 0.0, "exit_code": None, "total_s": 0.1,
+                   "started_at": "2026-12-04T00:00:00+00:00", "steps": steps}
+        write_artifacts(self.out, summary, [])
+        suite = ET.parse(self.out / "junit.xml").getroot()
+        self.assertEqual(suite.get("failures"), "1")
+        failure = suite.find("testcase/failure")
+        self.assertIsNotNone(failure)
+        self.assertIn("unknown action", failure.get("message"))
+        self.assertIn("FAIL", (self.out / "report.html").read_text())
+
+    def test_chained_run_records_previous_screenshot(self):
+        self.driver.pngs = [b"a", b"b", b"c"]
+        self.driver.seqs = [1, 2, 3]
+        _, steps = self.run_flow([
+            {"action": "screenshot", "name": "s1", "assert_changed": False},
+            {"action": "screenshot", "name": "s2", "assert_changed": True},
+            {"action": "screenshot", "name": "s3", "assert_changed": True},
+        ])
+        self.assertEqual([s["status"] for s in steps], ["pass"] * 3, steps)
+
+
+class UnitTest(unittest.TestCase):
+    def test_nonwhite_pct(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.png"
+            make_png(path, 0.0)
+            self.assertAlmostEqual(nonwhite_pct(path), 0.0, places=3)
+            make_png(path, 25.0)
+            self.assertAlmostEqual(nonwhite_pct(path), 25.0, places=1)
+
+    def test_unknown_key_name_raises_before_running_ctl(self):
+        with self.assertRaises(StepError):
+            CtlDriver(port=1).key("hyperdrive")
+
+    def test_numeric_key_usage_is_accepted(self):
+        driver = CtlDriver(port=1, ctl="/nonexistent/ctl.py")
+        with self.assertRaises(StepError):
+            driver.key("40")  # reaches subprocess, which cannot run -> StepError
+
+    def test_load_flow_json(self):
+        flow = load_flow(FLOW)
+        self.assertEqual(flow["name"], "meer-guest-smoke")
+
+
+class FlowSchemaTest(unittest.TestCase):
+    def setUp(self):
+        self.flow = load_flow(FLOW)
+        self.actions = [step["action"] for step in self.flow["steps"]]
+
+    def test_name_and_step_sequence(self):
+        self.assertEqual(self.flow["name"], "meer-guest-smoke")
+        self.assertEqual(self.actions, [
+            "wait_nonwhite", "screenshot", "tap", "wait_dns", "sleep", "screenshot",
+            "swipe", "sleep", "screenshot", "swipe", "sleep", "tap", "sleep",
+            "screenshot", "assert_dns", "assert_stream"])
+
+    def test_every_action_is_implemented(self):
+        for action in self.actions:
+            self.assertTrue(hasattr(Runner, f"_step_{action}"), action)
+
+    def test_guest_entry_and_scroll_coordinates(self):
+        steps = self.flow["steps"]
+        self.assertEqual((steps[2]["x"], steps[2]["y"]), (201, 793))
+        self.assertEqual((steps[6]["x1"], steps[6]["y1"], steps[6]["x2"],
+                          steps[6]["y2"], steps[6]["duration_ms"]),
+                         (201, 650, 201, 250, 400))
+        self.assertEqual((steps[11]["x"], steps[11]["y"]), (201, 620))
+
+    def test_screenshot_names_and_change_assertions(self):
+        shots = [s for s in self.flow["steps"] if s["action"] == "screenshot"]
+        self.assertEqual([s["name"] for s in shots],
+                         ["01-login", "02-guest-feed", "03-feed-scrolled", "04-store-detail"])
+        self.assertEqual([s["assert_changed"] for s in shots], [False, True, True, True])
+
+    def test_wait_nonwhite_and_wait_dns_budgets(self):
+        wait = self.flow["steps"][0]
+        self.assertEqual((wait["min_pct"], wait["timeout_s"]), (3.0, 30))
+        dns = self.flow["steps"][3]
+        self.assertEqual((dns["host"], dns["timeout_s"]), ("storage.googleapis.com", 25))
+
+    def test_assertions(self):
+        dns = self.flow["steps"][-2]
+        self.assertEqual(dns["action"], "assert_dns")
+        self.assertEqual(dns["hosts"], ["api.dev.guiabrecho.com.br",
+                                       "storage.googleapis.com", "maps.googleapis.com"])
+        stream = self.flow["steps"][-1]
+        self.assertEqual(stream["action"], "assert_stream")
+        self.assertEqual((stream["min_http_200"], stream["max_timeout_1001"],
+                          stream["max_metal_nil"]), (10, 0, 0))
+
+
+class StubCliFlowTest(unittest.TestCase):
+    """Runs the shipped smoke flow end to end through a stub ctl.py (no simulator)."""
+
+    def test_meer_guest_smoke_flow_end_to_end(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            stub = tmp / "stub_ctl.py"
+            stub.write_text(STUB_CTL)
+            mdns = tmp / "mdns-shim.log"
+            mdns.write_text("".join(
+                f"mdns_shim[1]: addrinfo_request '{host}' protocols 0\n" for host in
+                ["storage.googleapis.com", "api.dev.guiabrecho.com.br", "maps.googleapis.com"]))
+            stream = tmp / "meer-stream.log"
+            stream.write_text("".join(
+                f"Task <{i}> summary for task success {{response_status=200}}\n"
+                for i in range(12)))
+            out = tmp / "out"
+            old_ctl, old_sleep = runner.CTL, runner.time.sleep
+            runner.CTL, runner.time.sleep = stub, lambda seconds: None
+            self.addCleanup(setattr, runner, "CTL", old_ctl)
+            self.addCleanup(setattr, runner.time, "sleep", old_sleep)
+
+            code = runner.main(["--flow", str(FLOW), "--out", str(out), "--attach",
+                                "--mdns-log", str(mdns), "--stream-log", str(stream)])
+            results = json.loads((out / "results.json").read_text())
+            self.assertEqual(code, 0, results)
+            self.assertTrue(results["pass"])
+            self.assertEqual(len(results["steps"]), 16)
+            self.assertEqual([s["status"] for s in results["steps"]], ["pass"] * 16)
+            for name in ("01-login", "02-guest-feed", "03-feed-scrolled", "04-store-detail"):
+                self.assertTrue((out / f"{name}.png").exists(), name)
+            suite = ET.parse(out / "junit.xml").getroot()
+            self.assertEqual((suite.get("tests"), suite.get("failures")), ("16", "0"))
+            self.assertIn("<img", (out / "report.html").read_text())
+
+
+STUB_CTL = '''#!/usr/bin/env python3
+"""Minimal ctl.py stand-in: real PNG frames, advancing seq, no simulator."""
+import json, pathlib, sys
+from PIL import Image
+
+args = sys.argv[1:]
+opts, i = {}, 0
+while i < len(args) and args[i].startswith("--"):
+    opts[args[i]] = args[i + 1]
+    i += 2
+cmd, rest = args[i], args[i + 1:]
+counter = pathlib.Path(__file__).with_name("counter")
+n = int(counter.read_text()) if counter.exists() else 0
+if cmd == "screenshot":
+    counter.write_text(str(n + 1))
+    image = Image.new("RGB", (120, 240), (255, 255, 255))
+    for x in range(60):
+        for y in range(240):
+            image.putpixel((x, y), (0, 0, 0))
+    image.putpixel((n % 120, 0), (128, 128, 128) if n else (0, 0, 0))
+    image.save(rest[0])
+elif cmd == "status":
+    print(json.dumps({"seq": 40 + n, "age_ms": 7}))
+else:
+    print(cmd, " ".join(rest))
+'''
+
+
+if __name__ == "__main__":
+    unittest.main()

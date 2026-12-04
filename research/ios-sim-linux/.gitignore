@@ -1,0 +1,17 @@
+# Never commit Apple runtimes, Darling builds, app bundles, or session outputs
+*.simruntime/
+*.app/
+*.framework/
+*.dylib
+*.jsbundle
+*.o
+*.shm
+*.pipe
+*.log
+*.png
+__pycache__/
+a3/
+build/
+backup-*/
+runs/
+tmp/

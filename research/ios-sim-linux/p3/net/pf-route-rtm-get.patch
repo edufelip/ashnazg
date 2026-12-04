@@ -1,0 +1,477 @@
+diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/CMakeLists.txt b/src/external/xnu/darling/src/libsystem_kernel/emulation/CMakeLists.txt
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/CMakeLists.txt	2026-12-04 09:19:56.804257803 -0300
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/CMakeLists.txt	2026-12-04 09:19:56.804199234 -0300
+@@ -140,6 +140,7 @@
+ 	src/xnu_syscall/bsd/helper/misc/sysctl_vm.c
+ 	src/xnu_syscall/bsd/helper/network/duct.c
+ 	src/xnu_syscall/bsd/helper/network/nosigpipe.c
++	src/xnu_syscall/bsd/helper/network/routesock.c
+ 
+ 	src/xnu_syscall/bsd/impl/audit/audit_addr.c
+ 	src/xnu_syscall/bsd/impl/audit/auditon.c
+diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/include/xnu_syscall/bsd/helper/network/routesock.h b/src/external/xnu/darling/src/libsystem_kernel/emulation/include/xnu_syscall/bsd/helper/network/routesock.h
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/include/xnu_syscall/bsd/helper/network/routesock.h	1969-12-31 21:00:00.000000000 -0300
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/include/xnu_syscall/bsd/helper/network/routesock.h	2026-12-04 09:19:56.804822296 -0300
+@@ -0,0 +1,22 @@
++#ifndef DARLING_EMULATION_ROUTESOCK_H
++#define DARLING_EMULATION_ROUTESOCK_H
++
++// Darwin's routing socket (PF_ROUTE). The emulated kernel has no routing table
++// to answer RTM_GET from, so a PF_ROUTE descriptor is one end of a private
++// AF_UNIX datagram pair whose requests are answered locally from the host's
++// /proc/net/route. See routesock.c.
++
++// Creates the pair and returns the descriptor the program gets, or a negative
++// Darwin errno. Only SOCK_RAW is accepted, as on Darwin.
++long routesock_create(int type, int protocol);
++
++// Handles a write() to a route socket. Returns 1 and sets *ret when fd is one
++// (the request was consumed and answered), 0 when fd is not a route socket.
++int routesock_write(int fd, const void* mem, int len, long* ret);
++
++// Descriptor bookkeeping, like nosigpipe's: close releases the hidden peer,
++// dup/dup2 copy the mapping to the new descriptor.
++void routesock_close(int fd);
++void routesock_dup(int oldfd, int newfd);
++
++#endif // DARLING_EMULATION_ROUTESOCK_H
+diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/network/routesock.c b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/network/routesock.c
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/network/routesock.c	1969-12-31 21:00:00.000000000 -0300
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/network/routesock.c	2026-12-04 09:19:56.804745791 -0300
+@@ -0,0 +1,322 @@
++// PF_ROUTE (routing socket) emulation; see routesock.h.
++//
++// On Darwin, socket(PF_ROUTE, SOCK_RAW, ...) and a write() of an RTM_GET
++// message returns a reply on the same descriptor carrying an RTA_IFP
++// sockaddr_dl with the egress interface. Network.framework's
++// _nw_route_get_ifindex uses exactly that to pick the interface for a path.
++//
++// This emulation has no routing table, so the egress interface comes from the
++// host's /proc/net/route (the same source sysctl_net.c dumps) and its index
++// from SIOCGIFINDEX. The descriptor is one end of an AF_UNIX SOCK_DGRAM pair;
++// the request written by the program is answered on the other end, so the
++// reply lands in the program's receive queue and an ordinary read() gets it.
++
++#include <darling/emulation/xnu_syscall/bsd/helper/network/routesock.h>
++
++#include <sys/errno.h>
++#include <sys/socket.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#include <net/route.h>
++#include <net/if_dl.h>
++#include <net/if_types.h>
++#include <netinet/in.h>
++
++#include <darling/emulation/common/base.h>
++#include <darling/emulation/common/string.h>
++#include <darling/emulation/conversion/errno.h>
++#include <darling/emulation/conversion/fcntl/open.h>
++#include <darling/emulation/conversion/network/duct.h>
++#include <darling/emulation/conversion/network/ifreq.h>
++#include <darling/emulation/linux_premigration/linux-syscalls/linux.h>
++#include <darling/emulation/xnu_syscall/bsd/helper/misc/readline.h>
++#include <darling/emulation/xnu_syscall/bsd/helper/network/unixdgram.h>
++#include <darling/emulation/xnu_syscall/bsd/impl/fcntl/open.h>
++#include <darling/emulation/xnu_syscall/bsd/impl/ioctl/ioctl.h>
++#include <darling/emulation/xnu_syscall/bsd/impl/network/sendto.h>
++#include <darling/emulation/xnu_syscall/bsd/impl/network/socket.h>
++#include <darling/emulation/xnu_syscall/bsd/impl/unistd/close.h>
++
++extern void* memcpy(void* destination, const void* source, size_t length);
++extern size_t strnlen(const char* string, size_t max_length);
++
++#define ROUTESOCK_MAX_FDS	65536
++
++// net/route.h only publishes the silent variant under PRIVATE.
++#ifndef RTM_GET_SILENT
++#define RTM_GET_SILENT	0x11
++#endif
++
++// Peer descriptor for fd, plus one so that zero means "not a route socket".
++static int routesock_peers[ROUTESOCK_MAX_FDS];
++
++static int routesock_peer_of(int fd)
++{
++	int slot;
++
++	if (fd < 0 || fd >= ROUTESOCK_MAX_FDS)
++		return -1;
++	slot = __atomic_load_n(&routesock_peers[fd], __ATOMIC_RELAXED);
++	return slot ? slot - 1 : -1;
++}
++
++static void routesock_name_copy(char* destination, const char* source)
++{
++	unsigned int length = 0;
++
++	while (length < LINUX_IFNAMSIZ - 1 && source[length])
++	{
++		destination[length] = source[length];
++		length++;
++	}
++	destination[length] = 0;
++}
++
++// Parses one hexadecimal field of /proc/net/route.
++static int routesock_hex(const char** input, uint32_t* value)
++{
++	const char* cursor = *input;
++	uint32_t result = 0;
++	unsigned int digits = 0;
++
++	while (*cursor == ' ' || *cursor == '\t')
++		cursor++;
++	for (;;)
++	{
++		unsigned int digit;
++
++		if (*cursor >= '0' && *cursor <= '9')
++			digit = *cursor - '0';
++		else if (*cursor >= 'a' && *cursor <= 'f')
++			digit = *cursor - 'a' + 10;
++		else if (*cursor >= 'A' && *cursor <= 'F')
++			digit = *cursor - 'A' + 10;
++		else
++			break;
++		result = result * 16 + digit;
++		cursor++;
++		digits++;
++	}
++	if (!digits)
++		return -1;
++	*input = cursor;
++	*value = result;
++	return 0;
++}
++
++// Finds the egress interface for destination (raw bytes of sin_addr, which is
++// the same little-endian order /proc/net/route prints). An exact destination
++// wins; otherwise the default route is used, as the kernel would. Returns 0
++// and the interface name, or a negative Darwin errno.
++//
++// shortcut: only IPv4 destinations are matched; an IPv6 destination gets the
++// default IPv4 route, upgrade to /proc/net/ipv6_route if v6-only paths matter.
++static long routesock_lookup(uint32_t destination, char* name)
++{
++	char fallback[LINUX_IFNAMSIZ];
++	struct rdline_buffer buffer;
++	const char* line;
++	int have_fallback = 0;
++	long result = -ENETUNREACH;
++	int fd;
++
++	fd = sys_open_nocancel("/proc/net/route", BSD_O_RDONLY, 0);
++	if (fd < 0)
++		return fd;
++
++	_readline_init(&buffer);
++	while ((line = _readline(fd, &buffer)) != NULL)
++	{
++		char ifname[LINUX_IFNAMSIZ];
++		uint32_t field[3]; // destination, gateway, flags
++		unsigned int length = 0;
++
++		while (*line == ' ' || *line == '\t')
++			line++;
++		while (*line && *line != ' ' && *line != '\t')
++		{
++			if (length < LINUX_IFNAMSIZ - 1)
++				ifname[length++] = *line;
++			line++;
++		}
++		ifname[length] = 0;
++		if (!length)
++			continue;
++		// The header line fails here: "Destination" is not hexadecimal.
++		if (routesock_hex(&line, &field[0]) < 0 ||
++		    routesock_hex(&line, &field[1]) < 0 ||
++		    routesock_hex(&line, &field[2]) < 0)
++			continue;
++
++		if (!field[0] && (field[2] & RTF_UP) && !have_fallback)
++		{
++			routesock_name_copy(fallback, ifname);
++			have_fallback = 1;
++		}
++		if (destination && field[0] == destination)
++		{
++			routesock_name_copy(name, ifname);
++			result = 0;
++			break;
++		}
++	}
++	close_internal(fd);
++
++	if (result < 0 && have_fallback)
++	{
++		routesock_name_copy(name, fallback);
++		result = 0;
++	}
++	return result;
++}
++
++static long routesock_ifindex(const char* name)
++{
++	struct linux_ifreq request;
++	long status;
++	int fd;
++
++	fd = sys_socket(AF_INET, SOCK_DGRAM, 0);
++	if (fd < 0)
++		return fd;
++
++	memset(&request, 0, sizeof(request));
++	routesock_name_copy(request.lifr_name, name);
++	status = __real_ioctl(fd, LINUX_SIOCGIFINDEX, &request);
++	close_internal(fd);
++
++	if (status < 0)
++		return status;
++	if (request.lifr_ifindex <= 0 || request.lifr_ifindex > 0xffff)
++		return -ENODEV;
++	return request.lifr_ifindex;
++}
++
++long routesock_create(int type, int protocol)
++{
++	int sockets[2];
++	long ret;
++
++	if (type != SOCK_RAW)
++		return -EPROTONOSUPPORT;
++
++#ifdef __NR_socketcall
++	ret = LINUX_SYSCALL(__NR_socketcall, LINUX_SYS_SOCKETPAIR,
++			((long[6]) { LINUX_PF_LOCAL, LINUX_SOCK_DGRAM, 0, sockets }));
++#else
++	ret = LINUX_SYSCALL(__NR_socketpair, LINUX_PF_LOCAL, LINUX_SOCK_DGRAM, 0, sockets);
++#endif
++	if (ret < 0)
++		return errno_linux_to_bsd(ret);
++
++	// A descriptor number out of the table cannot be tracked; fail rather
++	// than hand out a route socket that never answers.
++	if (sockets[0] < 0 || sockets[0] >= ROUTESOCK_MAX_FDS ||
++	    sockets[1] < 0 || sockets[1] >= ROUTESOCK_MAX_FDS)
++	{
++		close_internal(sockets[0]);
++		close_internal(sockets[1]);
++		return -EMFILE;
++	}
++
++	__atomic_store_n(&routesock_peers[sockets[0]], sockets[1] + 1, __ATOMIC_RELAXED);
++	return sockets[0];
++}
++
++int routesock_write(int fd, const void* mem, int len, long* ret)
++{
++	const struct rt_msghdr* request = mem;
++	union {
++		struct rt_msghdr header;
++		char bytes[sizeof(struct rt_msghdr) + 64];
++	} reply;
++	struct sockaddr_dl* link;
++	uint32_t destination = 0;
++	unsigned int name_length, address_length, total;
++	char name[LINUX_IFNAMSIZ];
++	long index, status, sent;
++	int peer;
++
++	peer = routesock_peer_of(fd);
++	if (peer < 0)
++		return 0;
++
++	if (len < (int)sizeof(*request) || request->rtm_version != RTM_VERSION ||
++	    (request->rtm_type != RTM_GET && request->rtm_type != RTM_GET_SILENT))
++	{
++		*ret = -EINVAL;
++		return 1;
++	}
++
++	if ((request->rtm_addrs & RTA_DST) &&
++	    len >= (int)(sizeof(*request) + sizeof(struct sockaddr)))
++	{
++		const struct sockaddr* address = (const void*)(request + 1);
++
++		if (address->sa_family == AF_INET && address->sa_len >= sizeof(struct sockaddr_in))
++			memcpy(&destination, &((const struct sockaddr_in*) address)->sin_addr,
++			       sizeof(destination));
++	}
++
++	if ((status = routesock_lookup(destination, name)) < 0)
++	{
++		*ret = status;
++		return 1;
++	}
++	if ((index = routesock_ifindex(name)) < 0)
++	{
++		*ret = index;
++		return 1;
++	}
++
++	memset(&reply, 0, sizeof(reply));
++	name_length = strnlen(name, LINUX_IFNAMSIZ);
++	address_length = sizeof(struct sockaddr_dl) +
++		(name_length > sizeof(link->sdl_data) ? name_length - sizeof(link->sdl_data) : 0);
++	total = sizeof(struct rt_msghdr) + ((address_length + 3) & ~3u);
++
++	reply.header.rtm_msglen = total;
++	reply.header.rtm_version = RTM_VERSION;
++	reply.header.rtm_type = RTM_GET;
++	reply.header.rtm_index = index;
++	reply.header.rtm_flags = RTF_UP | RTF_DONE;
++	reply.header.rtm_addrs = RTA_IFP;
++	reply.header.rtm_pid = request->rtm_pid;
++	reply.header.rtm_seq = request->rtm_seq;
++	reply.header.rtm_errno = 0;
++
++	link = (struct sockaddr_dl*)(reply.bytes + sizeof(struct rt_msghdr));
++	link->sdl_len = address_length;
++	link->sdl_family = AF_LINK;
++	link->sdl_index = index;
++	link->sdl_type = IFT_ETHER;
++	link->sdl_nlen = name_length;
++	memcpy(link->sdl_data, name, name_length);
++
++	// The reply goes to the program's descriptor, which is non-blocking in
++	// practice; a full queue is reported instead of blocking the writer.
++	sent = sys_sendto_nocancel(peer, reply.bytes, total, 0, NULL, 0);
++	*ret = sent < 0 ? sent : len;
++	return 1;
++}
++
++void routesock_close(int fd)
++{
++	int peer = routesock_peer_of(fd);
++
++	if (peer < 0)
++		return;
++	__atomic_store_n(&routesock_peers[fd], 0, __ATOMIC_RELAXED);
++	__atomic_store_n(&routesock_peers[peer], 0, __ATOMIC_RELAXED);
++	close_internal(peer);
++}
++
++void routesock_dup(int oldfd, int newfd)
++{
++	int peer = routesock_peer_of(oldfd);
++
++	if (oldfd == newfd || newfd < 0 || newfd >= ROUTESOCK_MAX_FDS)
++		return;
++	__atomic_store_n(&routesock_peers[newfd], peer < 0 ? 0 : peer + 1, __ATOMIC_RELAXED);
++}
+diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c	2026-12-04 09:19:56.804441259 -0300
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/network/socket.c	2026-12-04 09:19:56.804413363 -0300
+@@ -12,6 +12,7 @@
+ #include <darling/emulation/xnu_syscall/bsd/helper/network/duct.h>
+ #include <darling/emulation/xnu_syscall/bsd/helper/misc/nofile_limit.h>
+ #include <darling/emulation/xnu_syscall/bsd/helper/network/nosigpipe.h>
++#include <darling/emulation/xnu_syscall/bsd/helper/network/routesock.h>
+ 
+ long sys_socket(int domain, int type, int protocol)
+ {
+@@ -28,6 +29,9 @@
+ 			linux_domain = LINUX_PF_IPX; break;
+ 		case PF_INET6:
+ 			linux_domain = LINUX_PF_INET6; break;
++		case PF_ROUTE:
++			// Answered locally; see routesock.c.
++			return routesock_create(type, protocol);
+ 		default:
+ 			return -EINVAL;
+ 	}
+diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c	2026-12-04 09:19:56.804583879 -0300
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c	2026-12-04 09:19:56.804563306 -0300
+@@ -9,6 +9,7 @@
+ #include <darling/emulation/common/guarded/table.h>
+ #include <darling/emulation/xnu_syscall/bsd/helper/bpf/bpf_device.h>
+ #include <darling/emulation/xnu_syscall/bsd/helper/network/nosigpipe.h>
++#include <darling/emulation/xnu_syscall/bsd/helper/network/routesock.h>
+ #include <_libkernel_init.h>
+ 
+ extern _libkernel_functions_t _libkernel_functions;
+@@ -41,6 +42,7 @@
+ 	// another thread right after the close is not taken for the device.
+ 	bpf_device_close(fd);
+ 	nosigpipe_close(fd);
++	routesock_close(fd);
+ 
+ 	ret = LINUX_SYSCALL1(__NR_close, fd);
+ 	if (ret < 0)
+@@ -58,6 +60,7 @@
+ 	int ret;
+ 
+ 	nosigpipe_close(fd);
++	routesock_close(fd);
+ 
+ 	ret = LINUX_SYSCALL1(__NR_close, fd);
+ 	if (ret < 0)
+diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c	2026-12-04 09:19:56.804700956 -0300
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c	2026-12-04 09:19:56.804682704 -0300
+@@ -10,6 +10,7 @@
+ #include <darling/emulation/xnu_syscall/bsd/helper/misc/nofile_limit.h>
+ #include <darling/emulation/xnu_syscall/bsd/helper/bpf/bpf_device.h>
+ #include <darling/emulation/xnu_syscall/bsd/helper/network/nosigpipe.h>
++#include <darling/emulation/xnu_syscall/bsd/helper/network/routesock.h>
+ 
+ extern void kqueue_dup(int oldfd, int newfd);
+ 
+@@ -45,6 +46,8 @@
+ 			bpf_device_close(fd_to);
+ 			bpf_device_dup(fd_from, fd_to);
+ 			nosigpipe_dup(fd_from, fd_to);
++			routesock_close(fd_to);
++			routesock_dup(fd_from, fd_to);
+ 		}
+ 	}
+ 
+diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c	2026-12-04 09:19:56.804643368 -0300
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c	2026-12-04 09:19:56.804624459 -0300
+@@ -6,6 +6,7 @@
+ #include <darling/emulation/xnu_syscall/bsd/helper/misc/nofile_limit.h>
+ #include <darling/emulation/xnu_syscall/bsd/helper/bpf/bpf_device.h>
+ #include <darling/emulation/xnu_syscall/bsd/helper/network/nosigpipe.h>
++#include <darling/emulation/xnu_syscall/bsd/helper/network/routesock.h>
+ 
+ __attribute__((weak))
+ __attribute__((visibility("default")))
+@@ -24,6 +25,7 @@
+ 			kqueue_dup(fd, ret);
+ 			bpf_device_dup(fd, ret);
+ 			nosigpipe_dup(fd, ret);
++			routesock_dup(fd, ret);
+ 		}
+ 	}
+ 
+diff -urN a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/write.c b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/write.c
+--- a/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/write.c	2026-12-04 09:19:56.804521256 -0300
++++ b/src/external/xnu/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/write.c	2026-12-04 09:19:56.804497681 -0300
+@@ -9,6 +9,7 @@
+ #include <darling/emulation/xnu_syscall/bsd/helper/bsdthread/cancelable.h>
+ #include <darling/emulation/xnu_syscall/bsd/helper/bpf/bpf_device.h>
+ #include <darling/emulation/xnu_syscall/bsd/helper/network/nosigpipe.h>
++#include <darling/emulation/xnu_syscall/bsd/helper/network/routesock.h>
+ #include <darling/emulation/xnu_syscall/bsd/helper/network/unixdgram.h>
+ #include <darling/emulation/xnu_syscall/bsd/impl/network/sendto.h>
+ 
+@@ -36,10 +37,15 @@
+ {
+ 	int ret;
+ 	long bpf_ret;
++	long route_ret;
+ 
+ 	if (bpf_device_fd_count && bpf_device_write(fd, mem, len, &bpf_ret))
+ 		return bpf_ret;
+ 
++	// PF_ROUTE: the request is answered locally (routesock.c).
++	if (routesock_write(fd, mem, len, &route_ret))
++		return route_ret;
++
+ 	if (nosigpipe_get(fd))
+ 	{
+ 		// A socket with SO_NOSIGPIPE: send() is write() plus the flag that

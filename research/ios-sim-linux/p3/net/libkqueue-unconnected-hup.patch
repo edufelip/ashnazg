@@ -1,0 +1,101 @@
+--- a/src/external/libkqueue/src/linux/read.c	2026-12-04 10:13:22.387301197 -0300
++++ b/src/external/libkqueue/src/linux/read.c	2026-12-04 10:13:22.387405184 -0300
+@@ -108,6 +108,48 @@
+     dbg_printf("epoll: %s", epoll_event_dump(ev));
+     kevent_int_to_64(&src->kev, dst);
+ 
++    /*
++     * Linux reports EPOLLHUP on a TCP socket that has not been connected yet
++     * (sk_state == TCP_CLOSE). Darwin does not: such a socket is simply not
++     * readable, and a client socket waiting to connect() must not look like a
++     * peer hangup. Discard the event instead of handing up EV_EOF.
++     */
++    if ((ev->events & (EPOLLIN | EPOLLERR | EPOLLRDHUP)) == 0 &&
++            (ev->events & EPOLLHUP) != 0) {
++        struct sockaddr_storage ss;
++        socklen_t sl = sizeof(ss);
++        int acceptconn = 0;
++        socklen_t al = sizeof(acceptconn);
++
++        /* ENOTCONN from getpeername(2) means never connected or listening;
++           SO_ACCEPTCONN separates a listening socket (whose HUP is real) from
++           an unconnected client socket. */
++        if (getpeername(dst->ident, (struct sockaddr *)&ss, &sl) < 0 &&
++                errno == ENOTCONN &&
++                getsockopt(dst->ident, SOL_SOCKET, SO_ACCEPTCONN, &acceptconn, &al) == 0 &&
++                acceptconn == 0) {
++            struct epoll_event rearm;
++
++            /* Will cause the kevent to be discarded */
++            dst->filter = EVFILT_DROP;
++
++            /* Switch to edge-triggered so the still-true HUP is not
++               re-reported forever, but a later connect(), data or peer close
++               still generates an edge. EPOLLONESHOT is dropped so the
++               discarded event does not disarm the watcher. */
++            if ((src->data.events & (EPOLLET | EPOLLONESHOT)) != EPOLLET) {
++                memset(&rearm, 0, sizeof(rearm));
++                rearm.events = (src->data.events & ~EPOLLONESHOT) | EPOLLET;
++                rearm.data.ptr = src;
++                if (epoll_ctl(src->kn_epollfd, EPOLL_CTL_MOD,
++                            src->kdata.kn_dupfd, &rearm) == 0)
++                    src->data.events = rearm.events;
++            }
++
++            return (0);
++        }
++    }
++
+ #if defined(HAVE_EPOLLRDHUP)
+     if (ev->events & EPOLLRDHUP || ev->events & EPOLLHUP)
+         dst->flags |= EV_EOF;
+--- a/src/external/libkqueue/src/linux/write.c	2026-12-04 10:13:22.388639159 -0300
++++ b/src/external/libkqueue/src/linux/write.c	2026-12-04 10:13:22.388742853 -0300
+@@ -84,6 +84,47 @@
+ 
+     epoll_event_dump(ev);
+     kevent_int_to_64(&src->kev, dst);
++
++    /*
++     * Linux reports EPOLLHUP on a socket that has not been connected yet
++     * (sk_state == TCP_CLOSE), the same trap as EVFILT_READ. Such a socket is
++     * not writable and must not be handed up as EV_EOF before connect().
++     */
++    if ((ev->events & EPOLLERR) == 0 && (ev->events & EPOLLHUP) != 0) {
++        struct sockaddr_storage ss;
++        socklen_t sl = sizeof(ss);
++        int acceptconn = 0;
++        socklen_t al = sizeof(acceptconn);
++
++        /* ENOTCONN from getpeername(2) means never connected or listening;
++           SO_ACCEPTCONN separates a listening socket from an unconnected
++           client socket. */
++        if (getpeername(dst->ident, (struct sockaddr *)&ss, &sl) < 0 &&
++                errno == ENOTCONN &&
++                getsockopt(dst->ident, SOL_SOCKET, SO_ACCEPTCONN, &acceptconn, &al) == 0 &&
++                acceptconn == 0) {
++            struct epoll_event rearm;
++
++            /* Will cause the kevent to be discarded */
++            dst->filter = EVFILT_DROP;
++
++            /* Switch to edge-triggered so the still-true HUP is not
++               re-reported forever, while connect() completion still delivers
++               the first writable event. EPOLLONESHOT is dropped so the
++               discarded event does not disarm the watcher. */
++            if ((src->data.events & (EPOLLET | EPOLLONESHOT)) != EPOLLET) {
++                memset(&rearm, 0, sizeof(rearm));
++                rearm.events = (src->data.events & ~EPOLLONESHOT) | EPOLLET;
++                rearm.data.ptr = src;
++                if (epoll_ctl(src->kn_epollfd, EPOLL_CTL_MOD,
++                            src->kdata.kn_dupfd, &rearm) == 0)
++                    src->data.events = rearm.events;
++            }
++
++            return (0);
++        }
++    }
++
+ #if defined(HAVE_EPOLLRDHUP)
+     if (ev->events & EPOLLRDHUP || ev->events & EPOLLHUP)
+         dst->flags |= EV_EOF;
