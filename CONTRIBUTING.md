@@ -22,4 +22,4 @@ Use scripts/benchmark.py. Report setup separately, snapshot vs XML dump separate
 
 ## Scope
 
-v0.1 does not implement a ReDroid container, custom VSync governor, macOS microVM, boot/snapshot lifecycle, or iOS-on-Linux compatibility. Those require their own designs, tests and evidence. Preserve unsupported states explicitly rather than returning mock success.
+v0.1 does not implement a ReDroid container, custom VSync governor, macOS microVM, or boot/snapshot lifecycle. Those require their own designs, tests and evidence. Preserve unsupported states explicitly rather than returning mock success.

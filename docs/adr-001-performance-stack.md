@@ -20,7 +20,7 @@ The performance mechanism in v0.1 is keeping the process and socket alive, walki
 - A 120 ms quiet window precludes 25 ms end-to-end settled actions. Report RPC/encoding samples separately from application settling; a bounded quiet window is not proof that asynchronous network activity or all rendering has finished.
 - Streamable HTTP replaces the obsolete standalone SSE transport. Stdio remains the simplest local interface. The HTTP endpoint and guest socket bind loopback and require explicit tokens.
 - Runtime boot/RAM/idle-CPU targets and custom kernel/container work belong to later milestones. v0.1 uses an existing emulator/device and benchmarks it as such.
-- Android flow success does not validate iOS behavior. Mach-O compatibility, modern iOS ABI/framework/runtime support and Apple's redistribution constraints are unresolved research, not a solved product capability.
+- Android flow success does not validate iOS behavior. Use the dedicated macOS Simulator checks for iOS.
 - Shared hosted runners introduce noise. Raw samples, device/host metadata and percentile summaries are required; performance is not a hard threshold until a representative repeatable baseline exists.
 
 ## Evidence and references

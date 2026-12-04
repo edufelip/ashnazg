@@ -20,19 +20,3 @@ Proposed acceptance contract:
 | Performance | Retain raw setup/snapshot/screenshot/action measurements and errors separately. A warm Simulator operation is not a cold runtime boot measurement. |
 
 The prototype is complete only after these experiments have exact-source receipts and screenshots. This research phase performs no simulator operations and introduces no placeholder tools advertised as available.
-
-## Separate Mach-O-on-Linux track
-
-Darling describes itself as a Darwin/macOS environment for Linux with a Mach-O loader, userspace kernel server and framework reimplementations; its README describes GUI support as active development. That is evidence of prior art, not evidence of modern iOS/UIKit/SwiftUI compatibility. [Darling upstream](https://github.com/darlinghq/darling).
-
-Shared ARM64 instruction-set support is insufficient to establish platform ABI, executable loading, dyld dependencies, Mach IPC, application services, graphics or framework behavior. The original blueprint's labels of solved CPU/loader or working iOS syscall support overstate the evidence available to this project. Treat every layer as an independent experiment.
-
-Bounded research sequence:
-
-1. Build a project-owned minimal ARM64 Mach-O command-line fixture with a pinned toolchain; inventory its load commands, platform target, dependencies and invoked services.
-2. Demonstrate loading and one explicit syscall/ABI path on Linux with a captured source/build/runtime receipt; unsupported operations must fail visibly.
-3. Independently validate Objective-C runtime and required Foundation behavior before any UI claim. A CLI hello-world cannot stand in for an iOS app.
-4. Explore a project-owned graphics fixture only after those prerequisites. Identify the precise supported API subset and test results; do not infer Metal/UIKit support from another project's roadmap.
-5. Reassess feasibility before committing to broad compatibility. No proprietary Apple runtime extraction or redistribution is part of this research delivery.
-
-No Linux compatibility claim is established until each tested layer has reproducible evidence. The macOS Simulator track and Linux compatibility track remain separate deliverables with separate receipts.
