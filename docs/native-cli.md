@@ -44,3 +44,19 @@ python3 scripts/native_cli_acceptance.py --candidate-dir "$CANDIDATE" \
 ```
 
 Prepublication qualification uses an explicitly staged verified cache as described in [runtime acquisition](runtime-acquisition.md). Public cold acquisition later requires a fresh home without staging. Fake-process tests qualify the driver only; actual VM and public acquisition receipts are separate evidence.
+
+## Linux iOS Simulator backend (`linux-sim`)
+
+`ashnazg linux-sim` drives the [Linux/iOS Simulator research backend](../research/ios-sim-linux/REPORT.md) from a Linux/x86_64 host. Every verb is argv-only; no shell string is ever built. The host gate is strict: any other OS or architecture is refused before any script runs.
+
+The backend checkout is found at `research/ios-sim-linux` by default. Set `--root DIR` or `ASHNAZG_LINUX_IOS_ROOT` to point at another checkout; a missing `p2/run-sim.sh`, `p2/sim-ctl.sh` or `p2/live-display/ctl.py` is reported by name.
+
+- `start [--app PATH] [--no-app] [--inspector] [--metal-guard] [--label L] [--port N] [--timeout S]` boots one session, records its PID in `$XDG_STATE_HOME/ashnazg/linux-sim/session.pid`, and returns once the log reports `iOS simulator is up`. `--timeout` (default 900 s) bounds that wait; `--port` defaults to 8765. `--inspector` injects the UIKit accessibility bridge that `tree`, `tap-id` and `tap-text` need; `--metal-guard` lets an app survive a host without Metal. Without `--app` or `--no-app`, the backend's probe app is used.
+- `stop` re-reads `/proc/<pid>/cmdline`, refuses to signal a PID that is not a `run-sim.sh` session, sends `SIGINT` then `SIGTERM`, and removes the pidfile.
+- `status` prints the live session descriptor and framebuffer age.
+- `install APP` and `reset APP` act on the warm session through `p2/sim-ctl.sh`, skipping the cold boot: `install` reinstalls and relaunches, `reset` also wipes the app's data container first.
+- `screenshot PATH` writes a PNG of the current framebuffer.
+- `tap X Y`, `swipe X1 Y1 X2 Y2 [--ms N]`, `tap-id ID`, `tap-text TEXT` and `type TEXT` inject input. Points are validated against the 402x874 point screen; swipes accept 1..=60000 ms; `type` accepts printable ASCII plus `\n` and `\t`.
+- `tree` prints the guest's real UIKit accessibility tree as JSON.
+
+Unit tests cover host gating, root discovery, label and coordinate validation, argv construction and pidfile handling, so they pass on any unix host without Darling, a booted simulator or a Metal-capable GPU.

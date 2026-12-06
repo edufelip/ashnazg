@@ -4,6 +4,7 @@ import json
 import mmap
 import os
 import io
+import socket
 import tempfile
 import threading
 import time
@@ -55,6 +56,46 @@ def read_mjpeg_part(response):
     data = response.read(length)
     response.read(2)
     return data
+
+
+class MockInspector:
+    """Loopback SimInspector stand-in: one JSON line per connection."""
+
+    def __init__(self, payload):
+        self.payload = payload
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(8)
+        self.port = self.sock.getsockname()[1]
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    def _serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            with conn:
+                conn.recv(256)
+                conn.sendall(json.dumps(self.payload).encode() + b"\n")
+
+    def close(self):
+        self.sock.close()
+        self.thread.join(timeout=2)
+
+
+# An enclosing cell and the button share one label, so a text lookup has to
+# prefer the interactive element.
+INSPECTOR_ELEMENTS = [
+    {"class": "UITableViewCell", "label": "Entrar", "interactive": False,
+     "x": 0, "y": 690, "w": 402, "h": 68, "cx": 201, "cy": 724},
+    {"class": "UILabel", "label": "Bem-vindo", "text": "Bem-vindo",
+     "x": 16, "y": 100, "w": 370, "h": 24, "cx": 201, "cy": 112, "interactive": False},
+    {"class": "UIButton", "id": "btn-login", "label": "Entrar", "text": "Entrar",
+     "x": 16, "y": 700, "w": 370, "h": 48, "cx": 201, "cy": 724, "interactive": True},
+]
 
 
 class LiveDisplayTests(unittest.TestCase):
@@ -247,6 +288,72 @@ class LiveDisplayTests(unittest.TestCase):
         with patch("sys.argv", argv + ["key", "41", "--down"]):
             ctl.main()
         self.assertEqual(self.key_rows(), [{"type": "key", "usage": 41, "down": True}])
+
+    # ---- inspector client ----
+
+    def inspector(self, payload=None):
+        server = MockInspector(payload or {"ok": True, "count": len(INSPECTOR_ELEMENTS),
+                                           "elements": INSPECTOR_ELEMENTS})
+        self.addCleanup(server.close)
+        return server
+
+    def test_fetch_tree_parses_one_json_line(self):
+        tree = ctl.fetch_tree(self.inspector().port)
+        self.assertTrue(tree["ok"])
+        self.assertEqual(tree["count"], 3)
+        self.assertEqual(tree["elements"][2]["id"], "btn-login")
+
+    def test_fetch_tree_reports_inspector_error(self):
+        with self.assertRaises(RuntimeError) as caught:
+            ctl.fetch_tree(self.inspector({"error": "main_thread_timeout"}).port)
+        self.assertIn("main_thread_timeout", str(caught.exception))
+
+    def test_find_element_by_id_and_text(self):
+        elements = INSPECTOR_ELEMENTS
+        self.assertEqual(ctl.find_element(elements, element_id="btn-login")["class"], "UIButton")
+        self.assertIsNone(ctl.find_element(elements, element_id="ghost"))
+        self.assertEqual(ctl.find_element(elements, text="entrar")["id"], "btn-login")
+        self.assertEqual(ctl.find_element(elements, text="BEM-VINDO")["class"], "UILabel")
+        self.assertIsNone(ctl.find_element(elements, text="nope"))
+        self.assertIsNone(ctl.find_element(elements))
+
+    def test_cli_tree_prints_the_element_list(self):
+        capture = io.StringIO()
+        argv = ["ctl.py", "--inspector-port", str(self.inspector().port), "tree"]
+        with patch("sys.argv", argv), redirect_stdout(capture):
+            ctl.main()
+        tree = json.loads(capture.getvalue())
+        self.assertEqual(tree["count"], 3)
+        self.assertEqual(tree["elements"][2]["cx"], 201)
+
+    def tap_via_cli(self, command, target, port):
+        self.make_pipe()
+        argv = ["ctl.py", "--hid-pipe", str(self.pipe), "--url", self.base,
+                "--inspector-port", str(port), command, target]
+        with patch("sys.argv", argv), patch("ctl.time.sleep"):
+            ctl.main()
+        return [json.loads(line) for line in self.pipe.read_text().splitlines()]
+
+    def test_cli_tap_id_uses_element_centre(self):
+        rows = self.tap_via_cli("tap-id", "btn-login", self.inspector().port)
+        self.assertEqual(rows, [{"phase": "began", "x": 201, "y": 724},
+                                {"phase": "ended", "x": 201, "y": 724}])
+
+    def test_cli_tap_text_matches_visible_text(self):
+        rows = self.tap_via_cli("tap-text", "entrar", self.inspector().port)
+        self.assertEqual(rows, [{"phase": "began", "x": 201, "y": 724},
+                                {"phase": "ended", "x": 201, "y": 724}])
+
+    def test_cli_missing_element_exits_nonzero(self):
+        port = self.inspector().port
+        self.make_pipe()
+        for command, target in (("tap-id", "ghost"), ("tap-text", "zzz")):
+            argv = ["ctl.py", "--hid-pipe", str(self.pipe), "--url", self.base,
+                    "--inspector-port", str(port), command, target]
+            with patch("sys.argv", argv), self.assertRaises(SystemExit) as exited:
+                ctl.main()
+            self.assertIn("no element matching", str(exited.exception.code))
+        self.assertEqual(self.pipe.read_text(), "")
 
     # ---- review regressions ----
 

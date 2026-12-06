@@ -6,6 +6,7 @@ use futures_util::FutureExt;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
+mod linux_sim;
 mod microvm;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -62,6 +63,8 @@ enum CommandLine {
     },
     /// Start the native macOS Apple Silicon Linux VM and loopback ADB relay.
     Up(microvm::UpArgs),
+    /// Control the Linux/x86_64 iOS Simulator backend.
+    LinuxSim(linux_sim::LinuxSimArgs),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -122,6 +125,7 @@ async fn run() -> anyhow::Result<()> {
             Ok(status) => microvm::finish(status),
             Err(error) => Err(error),
         },
+        Some(CommandLine::LinuxSim(args)) => linux_sim::run(args),
     }
 }
 
@@ -440,6 +444,75 @@ mod backend_tests {
         assert!(
             message.contains("--ios-app requires macOS"),
             "Linux must refuse the app session before any manifest read, got: {message}"
+        );
+    }
+
+    #[test]
+    fn cli_parses_linux_sim_tap_coordinates() {
+        let parsed = Cli::try_parse_from(["ashnazg", "linux-sim", "tap", "201", "437"]).unwrap();
+        match parsed.command {
+            Some(CommandLine::LinuxSim(args)) => {
+                assert!(args.root.is_none());
+                match args.command {
+                    linux_sim::LinuxSimCommand::Tap { x, y } => {
+                        assert_eq!((x, y), (201.0, 437.0));
+                    }
+                    other => panic!("expected tap, got {other:?}"),
+                }
+            }
+            _ => panic!("expected the linux-sim subcommand"),
+        }
+    }
+
+    #[test]
+    fn cli_parses_linux_sim_start_flags() {
+        let parsed = Cli::try_parse_from([
+            "ashnazg",
+            "linux-sim",
+            "--root",
+            "/research/ios-sim-linux",
+            "start",
+            "--app",
+            "/tmp/Meer.app",
+            "--inspector",
+            "--metal-guard",
+            "--label",
+            "smoke",
+            "--port",
+            "9000",
+            "--timeout",
+            "60",
+        ])
+        .unwrap();
+        match parsed.command {
+            Some(CommandLine::LinuxSim(args)) => {
+                assert_eq!(args.root, Some(PathBuf::from("/research/ios-sim-linux")));
+                match args.command {
+                    linux_sim::LinuxSimCommand::Start(start) => {
+                        assert_eq!(start.app, Some(PathBuf::from("/tmp/Meer.app")));
+                        assert!(start.inspector && start.metal_guard);
+                        assert_eq!(start.label, "smoke");
+                        assert_eq!((start.port, start.timeout), (9000, 60));
+                    }
+                    other => panic!("expected start, got {other:?}"),
+                }
+            }
+            _ => panic!("expected the linux-sim subcommand"),
+        }
+    }
+
+    #[test]
+    fn cli_refuses_app_and_no_app_together() {
+        assert!(
+            Cli::try_parse_from([
+                "ashnazg",
+                "linux-sim",
+                "start",
+                "--app",
+                "/tmp/Meer.app",
+                "--no-app",
+            ])
+            .is_err()
         );
     }
 }

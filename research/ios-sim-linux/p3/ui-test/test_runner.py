@@ -8,8 +8,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import subprocess
 import tempfile
+import threading
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -56,6 +58,8 @@ class FakeDriver:
         self.nonwhite = []
         self.nonwhite_default = None
         self.default_seq = 1
+        self.trees = []
+        self.tree_default = []
 
     def screenshot(self, path):
         self.calls.append(("screenshot", str(path)))
@@ -83,6 +87,15 @@ class FakeDriver:
 
     def key(self, name):
         self.calls.append(("key", name))
+
+    def tree(self):
+        self.calls.append(("tree",))
+        return self.trees.pop(0) if self.trees else list(self.tree_default)
+
+
+LOGIN_BUTTON = {"class": "UIButton", "id": "btn-login", "label": "Entrar",
+                "text": "Entrar", "interactive": True,
+                "x": 16, "y": 700, "w": 370, "h": 48, "cx": 201, "cy": 724}
 
 
 class RunnerTest(unittest.TestCase):
@@ -128,6 +141,55 @@ class RunnerTest(unittest.TestCase):
             ("text", "hello"),
             ("key", "enter"),
         ])
+
+    def test_tap_id_polls_until_the_element_appears(self):
+        self.driver.trees = [[], [LOGIN_BUTTON]]
+        _, steps = self.run_flow([{"action": "tap_id", "id": "btn-login", "timeout_s": 10}])
+        self.assertEqual(steps[0]["status"], "pass", steps[0])
+        self.assertIn(("tap", 201, 724), self.driver.calls)
+        self.assertEqual(steps[0]["id"], "btn-login")
+        self.assertEqual(self.clock.sleeps, [0.5])
+
+    def test_tap_id_times_out_without_tapping(self):
+        self.driver.tree_default = []
+        _, steps = self.run_flow([{"action": "tap_id", "id": "ghost", "timeout_s": 1}])
+        self.assertEqual(steps[0]["status"], "fail")
+        self.assertIn("'ghost' not visible after 1s", steps[0]["error"])
+        self.assertNotIn("tap", [call[0] for call in self.driver.calls])
+        self.assertLessEqual(self.clock.now, 1.5)
+
+    def test_tap_text_matches_label_case_insensitively(self):
+        self.driver.trees = [[LOGIN_BUTTON]]
+        _, steps = self.run_flow([{"action": "tap_text", "text": "entr", "timeout_s": 5}])
+        self.assertEqual(steps[0]["status"], "pass", steps[0])
+        self.assertIn(("tap", 201, 724), self.driver.calls)
+
+    def test_tap_text_times_out(self):
+        self.driver.tree_default = [LOGIN_BUTTON]
+        _, steps = self.run_flow([{"action": "tap_text", "text": "pagar", "timeout_s": 2}])
+        self.assertEqual(steps[0]["status"], "fail")
+        self.assertIn("'pagar' not visible after 2s", steps[0]["error"])
+        self.assertNotIn("tap", [call[0] for call in self.driver.calls])
+
+    def test_assert_visible_passes_after_retry(self):
+        self.driver.trees = [[], [LOGIN_BUTTON]]
+        _, steps = self.run_flow([{"action": "assert_visible", "id": "btn-login",
+                                   "timeout_s": 5}])
+        self.assertEqual(steps[0]["status"], "pass", steps[0])
+        self.assertEqual((steps[0]["cx"], steps[0]["cy"]), (201, 724))
+        self.assertNotIn("tap", [call[0] for call in self.driver.calls])
+
+    def test_assert_visible_by_text_times_out(self):
+        self.driver.tree_default = [LOGIN_BUTTON]
+        _, steps = self.run_flow([{"action": "assert_visible", "text": "Carrinho",
+                                   "timeout_s": 1}])
+        self.assertEqual(steps[0]["status"], "fail")
+        self.assertIn("'Carrinho' not visible after 1s", steps[0]["error"])
+
+    def test_assert_visible_requires_id_or_text(self):
+        _, steps = self.run_flow([{"action": "assert_visible", "timeout_s": 1}])
+        self.assertEqual(steps[0]["status"], "fail")
+        self.assertIn("needs an id or text", steps[0]["error"])
 
     def test_sleep_uses_injected_sleep(self):
         _, steps = self.run_flow([{"action": "sleep", "seconds": 3}])
@@ -608,6 +670,251 @@ elif cmd == "status":
     print(json.dumps({"seq": 40 + n, "age_ms": 7}))
 else:
     print(cmd, " ".join(rest))
+'''
+
+
+class MockInspector:
+    """Loopback SimInspector stand-in: one JSON line per connection."""
+
+    def __init__(self, payload):
+        self.payload = payload
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(8)
+        self.port = self.sock.getsockname()[1]
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    def _serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            with conn:
+                conn.recv(256)
+                conn.sendall(json.dumps(self.payload).encode() + b"\n")
+
+    def close(self):
+        self.sock.close()
+        self.thread.join(timeout=2)
+
+
+class WarmModeTest(unittest.TestCase):
+    """--warm: session.env discovery, sim-ctl install/reset, stream teardown safety.
+
+    Nothing here boots a simulator: p2/sim-ctl.sh and ctl.py are stubs.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.out = self.root / "out"
+        # A space in these paths proves the bash %q quoting round-trips.
+        self.session_dir = self.root / "session dir"
+        self.session_dir.mkdir()
+        self.mdns = self.session_dir / "mdns-shim.log"
+        self.mdns.write_text("addrinfo_request 'warm.example' protocols 0\n")
+        self.env_path = self.root / "session.env"
+        self.env_path.write_text(
+            "LABEL=s2-warm\n"
+            f"PREFIX={self.root}/prefix.1\n"
+            "DEVICE=s2-warm\n"
+            "SVC=com.apple.CoreSimulator.SimDevice.X\n"
+            f"OUT='{self.session_dir}'\n"
+            "HOST=127.0.0.1\n"
+            "PORT=8899\n"
+            f"MDNS_LOG='{self.mdns}'\n"
+            f"FB_SHM={self.root}/fb.shm\n"
+            f"HID_PIPE={self.root}/hid.pipe\n"
+            f"SESSION_ROOT={self.root}/root\n")
+        self.flow = self.root / "flow.json"
+        self.flow.write_text(json.dumps({"name": "warm", "steps": [
+            {"action": "screenshot", "name": "01-warm"},
+            {"action": "assert_dns", "hosts": ["warm.example"]}]}))
+        self.app = self.root / "Warm.app"
+        self.app.mkdir()
+        self.ctl = self.root / "stub_ctl.py"
+        self.ctl.write_text(WARM_STUB_CTL)
+        self.ctl.chmod(0o755)
+        self.sim_ctl = self.root / "sim-ctl.sh"
+        self.sim_ctl.write_text(WARM_STUB_SIM_CTL)
+        self.sim_ctl.chmod(0o755)
+        self.patch(runner, "SESSION_ENV", self.env_path)
+        self.patch(runner, "CTL", self.ctl)
+        self.patch(runner, "SIM_CTL", self.sim_ctl)
+        self.patch(runner.time, "sleep", lambda seconds: None)
+
+    def patch(self, obj, attr, value):
+        old = getattr(obj, attr)
+        setattr(obj, attr, value)
+        self.addCleanup(setattr, obj, attr, old)
+
+    def run_warm(self, *extra):
+        return runner.main(["--flow", str(self.flow), "--out", str(self.out), "--warm", *extra])
+
+    def results(self):
+        return json.loads((self.out / "results.json").read_text())
+
+    def test_read_session_env_parses_quoted_values(self):
+        values = runner.read_session_env(self.env_path)
+        self.assertEqual(values["LABEL"], "s2-warm")
+        self.assertEqual(values["DEVICE"], "s2-warm")
+        self.assertEqual(values["OUT"], str(self.session_dir))
+        self.assertEqual(values["PORT"], "8899")
+        self.assertEqual(len(values), 11)
+
+    def test_warm_mode_discovers_session_metadata(self):
+        code = self.run_warm()
+        results = self.results()
+        self.assertEqual(code, 0, results)
+        self.assertEqual(results["mode"], "warm")
+        self.assertIsNone(results["boot_s"])
+        self.assertIsNone(results["exit_code"])  # nothing was booted or torn down
+        self.assertEqual([s["status"] for s in results["steps"]], ["pass", "pass"])
+        calls = (self.root / "ctl-calls").read_text()
+        self.assertIn("--url http://127.0.0.1:8899", calls)  # PORT from session.env
+        self.assertIn(f"--shm {self.root}/fb.shm", calls)
+        self.assertIn(f"--hid-pipe {self.root}/hid.pipe", calls)
+
+    def test_warm_reads_inspector_port_and_taps_by_id(self):
+        tree = {"ok": True, "count": 1, "elements": [{
+            "class": "UIButton", "id": "btn-login", "label": "Entrar", "interactive": True,
+            "x": 10, "y": 20, "w": 100, "h": 40, "cx": 60, "cy": 40}]}
+        server = MockInspector(tree)
+        self.addCleanup(server.close)
+        self.env_path.write_text(self.env_path.read_text() + f"INSPECTOR_PORT={server.port}\n")
+        self.flow.write_text(json.dumps({"name": "warm-tree", "steps": [
+            {"action": "tap_id", "id": "btn-login", "timeout_s": 5}]}))
+        code = self.run_warm()
+        self.assertEqual(code, 0, self.results())
+        self.assertIn("tap 60 40", (self.root / "ctl-calls").read_text())
+
+    def test_warm_app_installs_before_the_flow(self):
+        code = self.run_warm("--warm-app", str(self.app))
+        self.assertEqual(code, 0, self.results())
+        self.assertEqual((self.root / "sim-ctl-calls").read_text(),
+                         f"install {self.app.resolve()}")
+        self.assertIn("app_setup_s", self.results())
+
+    def test_warm_reset_uses_sim_ctl_reset(self):
+        code = self.run_warm("--warm-app", str(self.app), "--warm-reset")
+        self.assertEqual(code, 0, self.results())
+        self.assertEqual((self.root / "sim-ctl-calls").read_text(),
+                         f"reset {self.app.resolve()}")
+
+    def test_warm_app_setup_failure_is_a_session_error(self):
+        self.sim_ctl.write_text("#!/bin/sh\necho 'boom' >&2\nexit 3\n")
+        code = self.run_warm("--warm-app", str(self.app))
+        self.assertEqual(code, 1)
+        self.assertIn("sim-ctl.sh install", self.results()["error"])
+
+    def test_warm_without_session_env_fails_cleanly(self):
+        self.env_path.unlink()
+        code = self.run_warm()
+        self.assertEqual(code, 1)
+        results = self.results()
+        self.assertIn("session.env", results["error"])
+        self.assertEqual(results["mode"], "warm")
+        for name in ("results.json", "junit.xml", "report.html"):
+            self.assertTrue((self.out / name).exists(), name)
+
+    def test_warm_session_root_falls_back_when_absent(self):
+        self.env_path.write_text("".join(
+            line + "\n" for line in self.env_path.read_text().splitlines()
+            if not line.startswith("SESSION_ROOT=")))
+        self.assertEqual(runner.WarmSession().session_root, runner.DEFAULT_W)
+
+    def test_warm_start_stream_uses_session_descriptor(self):
+        captured = {}
+
+        def fake_start(device, prefix, service, session_root, stream_log, process,
+                       timeout=90.0):
+            captured.update(device=device, prefix=prefix, service=service,
+                            session_root=session_root, process=process)
+            return None, None
+
+        self.patch(runner, "start_log_stream", fake_start)
+        session = runner.WarmSession()
+        session.start_stream("Meer")
+        self.assertEqual(captured["device"], "s2-warm")
+        self.assertEqual(captured["prefix"], f"{self.root}/prefix.1")
+        self.assertEqual(captured["service"], "com.apple.CoreSimulator.SimDevice.X")
+        self.assertEqual(captured["session_root"], self.root / "root")
+        self.assertEqual(captured["process"], "Meer")
+
+    def test_warm_stop_never_signals_the_simulator(self):
+        class FakeProc:
+            def __init__(self):
+                self.terminated = False
+                self.returncode = None
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                self.terminated = True
+                self.returncode = 0
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+            def kill(self):
+                self.returncode = -9
+
+        class FakeHandle:
+            closed = False
+
+            def close(self):
+                self.closed = True
+
+        def forbidden(*args, **kwargs):
+            raise AssertionError("warm mode must never signal the simulator")
+
+        self.patch(runner.os, "killpg", forbidden)
+        session = runner.WarmSession()
+        session.stream = FakeProc()
+        session._stream_fh = FakeHandle()
+        code, seconds = session.stop()
+        self.assertIsNone(code)
+        self.assertGreaterEqual(seconds, 0)
+        self.assertTrue(session.stream.terminated)
+        self.assertTrue(session._stream_fh.closed)
+
+    def test_warm_flags_require_warm_mode(self):
+        with self.assertRaises(SystemExit):
+            runner.parse_args(["--flow", "f", "--out", "o", "--attach",
+                               "--warm-app", "X.app"])
+        with self.assertRaises(SystemExit):
+            runner.parse_args(["--flow", "f", "--out", "o", "--boot", "X.app", "--warm"])
+
+
+WARM_STUB_CTL = '''#!/usr/bin/env python3
+"""ctl.py stand-in for warm-mode tests: records argv, writes a frame, no simulator."""
+import json, pathlib, sys
+from PIL import Image
+
+args = sys.argv[1:]
+opts, i = {}, 0
+while i < len(args) and args[i].startswith("--"):
+    opts[args[i]] = args[i + 1]
+    i += 2
+pathlib.Path(__file__).with_name("ctl-calls").write_text(" ".join(args))
+cmd, rest = args[i], args[i + 1:]
+if cmd == "screenshot":
+    Image.new("RGB", (40, 80), (10, 20, 30)).save(rest[0])
+elif cmd == "status":
+    print(json.dumps({"seq": 7, "age_ms": 1}))
+'''
+
+WARM_STUB_SIM_CTL = '''#!/usr/bin/env python3
+"""p2/sim-ctl.sh stand-in: records the subcommand and app path, installs nothing."""
+import pathlib, sys
+
+pathlib.Path(__file__).with_name("sim-ctl-calls").write_text(" ".join(sys.argv[1:]))
+print("stub sim-ctl ok")
 '''
 
 
