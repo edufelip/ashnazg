@@ -470,7 +470,14 @@ for arg in sys.argv[1:]:
             .unwrap();
 
             assert_eq!(plan.program, OsString::from("python3"));
-            assert_eq!(plan.args[0], harness.join(script).into_os_string());
+            assert_eq!(
+                plan.args[0],
+                harness
+                    .canonicalize()
+                    .unwrap()
+                    .join(script)
+                    .into_os_string()
+            );
             assert_eq!(plan.args[1..], words(&spaced));
 
             let status = plan.command().status().unwrap();
@@ -500,7 +507,14 @@ for arg in sys.argv[1:]:
             euid,
         )
         .unwrap();
-        assert_eq!(plan.args[0], harness.join("session.py").into_os_string());
+        assert_eq!(
+            plan.args[0],
+            harness
+                .canonicalize()
+                .unwrap()
+                .join("session.py")
+                .into_os_string()
+        );
         assert_eq!(plan.args[1..], words(&argv));
 
         let status = plan.command().status().unwrap();
@@ -527,7 +541,14 @@ for arg in sys.argv[1:]:
             euid,
         )
         .unwrap();
-        assert_eq!(check.program, harness.join("engine").into_os_string());
+        assert_eq!(
+            check.program,
+            harness
+                .canonicalize()
+                .unwrap()
+                .join("engine")
+                .into_os_string()
+        );
         assert_eq!(check.args, words(&["check"]));
         assert!(check.command().status().unwrap().success());
         assert_eq!(seen(&root, "engine")["argv"], json!(["check"]));
