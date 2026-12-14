@@ -89,3 +89,7 @@ class AppProfiles(unittest.TestCase):
                 self.invoke("--profile", "housegains")
             path.write_bytes(original)
         self.assertFalse((self.root / "runs").exists())
+
+    def test_recovery_returns_via_in_content_link_clear_of_status_bar(self):
+        taps = [s["id"] for s in get_profile("mychampions")["steps"] if s["action"] == "tap_id"]
+        self.assertEqual(taps, ["auth.signIn.forgotPasswordLink", "auth.forgotPassword.backToSignInButton"])

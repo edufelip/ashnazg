@@ -13,7 +13,7 @@ _ROUTES = {
     "mychampions": (
         "com.edufelip.mychampions.dev", "auth.signIn.emailInput",
         ("auth.signIn.forgotPasswordLink", "auth.forgotPassword.emailInput"),
-        ("auth.forgotPassword.backButton", "auth.signIn.passwordInput"),
+        ("auth.forgotPassword.backToSignInButton", "auth.signIn.passwordInput"),
     ),
     "comradia": (
         "com.edufelip.comradia.dev", "welcome-cta-start",
