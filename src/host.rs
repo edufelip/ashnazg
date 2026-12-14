@@ -321,7 +321,16 @@ fn validate_component(component: &str, package: &str) -> anyhow::Result<String> 
     if component_package != package || class.is_empty() || class.contains('/') {
         bail!("launcher activity package did not match the installed package");
     }
+    // A DEV applicationIdSuffix changes the component owner, but Android
+    // keeps the fully qualified launcher class in the base Java namespace.
+    let dev_namespace = package
+        .strip_suffix(".dev")
+        .filter(|base| base.contains('.'));
     let relative_class = if let Some(relative) = class.strip_prefix(&format!("{package}.")) {
+        relative
+    } else if let Some(relative) =
+        dev_namespace.and_then(|base| class.strip_prefix(base)?.strip_prefix('.'))
+    {
         relative
     } else if let Some(relative) = class.strip_prefix('.') {
         relative
@@ -511,6 +520,27 @@ mod tests {
                 "com.example.app"
             )
             .is_ok()
+        );
+    }
+
+    #[test]
+    fn resolves_dev_flavor_launcher_in_base_namespace() {
+        let package = "com.example.app.dev";
+        let component = "com.example.app.dev/com.example.app.MainActivity";
+        assert_eq!(
+            parse_resolved_activity(component, package).unwrap(),
+            component
+        );
+        for invalid in [
+            "com.example.app/.MainActivity",
+            "com.example.app.dev/com.example.app2.MainActivity",
+            "com.example.app.dev/com.example.app..MainActivity",
+            "com.example.app.dev/com.example.app.MainActivity;id",
+        ] {
+            assert!(parse_resolved_activity(invalid, package).is_err());
+        }
+        assert!(
+            parse_resolved_activity("com.example.app/com.example.Main", "com.example.app").is_err()
         );
     }
 
