@@ -1,0 +1,32 @@
+{
+  "name": "et634-key-by-key",
+  "description": "ET-634 key-by-key proof. Same login, guest, home and search path as et627-v2 (exact id selectors), but the search text is typed one key at a time: each key is sent only after the field shows the typed prefix (case-insensitive, timeout 2 s per key). Then the full text is checked, submitted with Enter, and back navigation is checked.",
+  "steps": [
+    {"action": "assert_visible", "id": "login-guest-cta", "timeout_s": 45},
+    {"action": "screenshot", "name": "01-login", "assert_changed": false},
+    {"action": "tap_id", "id": "login-guest-cta", "timeout_s": 15},
+    {"action": "wait_dns", "host": "storage.googleapis.com", "timeout_s": 30},
+    {"action": "assert_visible", "id": "home-location-place", "timeout_s": 20},
+    {"action": "assert_visible", "id": "home-search-button", "timeout_s": 15},
+    {"action": "screenshot", "name": "02-guest-feed", "assert_changed": true},
+    {"action": "tap_id", "id": "home-search-button", "timeout_s": 15},
+    {"action": "assert_visible", "id": "search-input", "timeout_s": 20},
+    {"action": "screenshot", "name": "03-search-screen", "assert_changed": true},
+    {"action": "tap_id", "id": "search-input", "timeout_s": 15},
+    {"action": "assert_visible_any", "name": "precondition-suggestions-before-submit",
+     "ids": ["search-suggestion-Vestidos", "search-suggestion-Dresses"], "timeout_s": 10},
+    {"action": "text", "name": "type-brecho-key-by-key", "id": "search-input", "text": "brecho",
+     "pace_ms": 100, "prefix_readback": true, "prefix_timeout_s": 2.0, "timeout_s": 8},
+    {"action": "assert_text", "name": "readback-search-input-equals-brecho", "id": "search-input",
+     "equals": "brecho", "ignore_case": true, "timeout_s": 5},
+    {"action": "screenshot", "name": "04-search-typed", "assert_changed": true},
+    {"action": "key", "name": "submit-enter", "key": "enter"},
+    {"action": "assert_absent", "name": "submit-hides-chip-vestidos", "id": "search-suggestion-Vestidos", "timeout_s": 10},
+    {"action": "assert_absent", "name": "submit-hides-chip-dresses", "id": "search-suggestion-Dresses", "timeout_s": 10},
+    {"action": "screenshot", "name": "04b-search-submitted", "assert_changed": true},
+    {"action": "tap_id", "id": "search-back-button", "timeout_s": 15},
+    {"action": "assert_visible", "id": "home-location-place", "timeout_s": 15},
+    {"action": "assert_absent", "name": "back-left-search-screen", "id": "search-input", "timeout_s": 10},
+    {"action": "assert_stream", "min_http_200": 5, "max_timeout_1001": 0, "max_metal_nil": 0}
+  ]
+}

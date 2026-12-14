@@ -1,0 +1,49 @@
+#!/bin/bash
+# Run the pinned AppImage with private data. No desktop integration or system install.
+set -euo pipefail
+umask 077
+root=${X86SIM_TRIAL_ROOT:?set X86SIM_TRIAL_ROOT to the private experiment directory}
+root=$(realpath "$root")
+[[ $root != / && $root != "$HOME" && -O $root && $(stat -c %a "$root") == 700 ]] ||
+    { echo "expected an owned, mode 700 experiment directory" >&2; exit 2; }
+image=x86sim-0.13.1-x86_64.AppImage
+digest=6265556cdfb652a0ef803bad0913399bff5a14c46b630c879009668227d8e60b
+mkdir -p "$root"/{home,tmp,release,state}
+export HOME="$root/home" TMPDIR="$root/tmp"
+if [[ ${1:-} == prepare-engine ]]; then
+    cd "$root/release"
+    if [[ ! -e $image ]]; then
+        curl -fLsS --retry 3 -o "$image.part" "https://github.com/x86sim/x86sim/releases/download/v0.13.1/$image"
+        mv "$image.part" "$image"
+    fi
+    printf '%s  %s\n' "$digest" "$image" | sha256sum -c -
+    chmod 700 "$image"
+    if [[ ! -e squashfs-root ]]; then
+        "./$image" --appimage-extract >/dev/null
+    fi
+    set -- --version
+fi
+prefix=()
+if [[ ${1:-} == runtime && ${2:-} == fetch ]]; then
+    # v0.13.1 runs one ipsw dyld extractor per two available CPUs, up to six.
+    # Six exhausted the 12 GiB preparation scope on this host. Use at most two.
+    cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:4])))')
+    prefix=(taskset -c "$cpus")
+fi
+launcher="$root/release/squashfs-root/AppRun"
+if [[ ${ASHNAZG_X86SIM_DNS_CACHE:-0} == 1 ]]; then
+    launcher="$root/resolver-v1/AppRun"
+    [[ -x $launcher && -x $root/resolver-v1/x86sim ]] || {
+        echo 'Build the private DNS-enabled launcher first' >&2
+        exit 2
+    }
+fi
+exec "${prefix[@]}" env -i PATH="$HOME/.local/bin:/usr/bin:/bin" USER="$(id -un)" HOME="$HOME" TMPDIR="$TMPDIR" LANG=C.UTF-8 \
+    GOMEMLIMIT=800MiB GOMAXPROCS=2 \
+    XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:?}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
+    XDG_DATA_HOME="$root/state/data" XDG_CONFIG_HOME="$root/state/config" XDG_CACHE_HOME="$root/state/cache" \
+    X86SIM_DATA="$root/state/data/x86sim" X86SIM_CACHE="$root/state/cache/x86sim" \
+    X86SIM_MAX_DEVICES=1 X86SIM_MEM_MAX=12G X86SIM_MIN_FREE_MEM=6G X86SIM_DEVICE_SWAP=off \
+    X86SIM_LOG=info,x86sim_core::services::mdns=debug \
+    X86SIM_APP_AOT=0 X86SIM_DARLING_MODE=userns APPIMAGE="$root/release/$image" \
+    "$launcher" "$@"

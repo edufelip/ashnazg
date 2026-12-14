@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>application-identifier</key>
+    <string>AXPROBE001.org.ashnazg.x86probe</string>
+    <key>com.apple.developer.team-identifier</key>
+    <string>AXPROBE001</string>
+    <key>keychain-access-groups</key>
+    <array><string>AXPROBE001.org.ashnazg.x86probe</string></array>
+</dict>
+</plist>

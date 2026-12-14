@@ -1,0 +1,65 @@
+{
+  "name": "ios-linux-sim-guest-smoke",
+  "steps": [
+    {
+      "action": "assert_visible",
+      "id": "login-guest-cta",
+      "timeout_s": 45
+    },
+    {
+      "action": "screenshot",
+      "name": "01-login",
+      "assert_changed": false
+    },
+    {
+      "action": "tap_id",
+      "id": "login-guest-cta",
+      "timeout_s": 15
+    },
+    {
+      "action": "wait_dns",
+      "host": "storage.googleapis.com",
+      "timeout_s": 30
+    },
+    {
+      "action": "assert_visible",
+      "id": "home-location-place",
+      "timeout_s": 20
+    },
+    {
+      "action": "assert_visible",
+      "id": "tab-categories",
+      "timeout_s": 15
+    },
+    {
+      "action": "screenshot",
+      "name": "02-guest-feed",
+      "assert_changed": true
+    },
+    {
+      "action": "tap_id",
+      "id": "tab-categories",
+      "timeout_s": 15
+    },
+    {
+      "action": "assert_visible",
+      "id": "categories-list",
+      "timeout_s": 15
+    },
+    {
+      "action": "screenshot",
+      "name": "03-categories",
+      "assert_changed": true
+    },
+    {
+      "action": "assert_dns",
+      "hosts": ["api.dev.guiabrecho.com.br", "storage.googleapis.com"]
+    },
+    {
+      "action": "assert_stream",
+      "min_http_200": 5,
+      "max_timeout_1001": 0,
+      "max_metal_nil": 0
+    }
+  ]
+}

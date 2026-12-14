@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 mod linux_sim;
 mod microvm;
+mod x86sim;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum McpBackend {
@@ -65,6 +66,8 @@ enum CommandLine {
     Up(microvm::UpArgs),
     /// Control the Linux/x86_64 iOS Simulator backend.
     LinuxSim(linux_sim::LinuxSimArgs),
+    /// Run the Linux/x86_64 x86sim trial harness (see `ashnazg x86sim --help`).
+    X86sim(x86sim::X86simArgs),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -126,6 +129,7 @@ async fn run() -> anyhow::Result<()> {
             Err(error) => Err(error),
         },
         Some(CommandLine::LinuxSim(args)) => linux_sim::run(args),
+        Some(CommandLine::X86sim(args)) => x86sim::run(args),
     }
 }
 
