@@ -14,14 +14,14 @@ trap 'rm -rf -- "$temp"' EXIT
 home=$temp/share/ashnazg/x86sim
 install -Dm700 "$bin" "$temp/bin/ashnazg"
 mkdir -p "$home/flows"
-install -m700 "$src/engine" "$home/"
-install -m600 "$src"/{auth_check,journey,map_check,perf,qualify,session,trial,verify_app}.py "$home/"
+install -m700 "$src/engine" "$src/export-ios-js.sh" "$src/export-isolated.sh" "$home/"
+install -m600 "$src"/{app_profiles,auth_check,journey,map_check,perf,profile_batch,profile_ci,qualify,session,trial,verify_app}.py "$home/"
 install -m600 "$src"/flows/*.json "$home/flows/"
 printf '%s\n' "$root" > "$temp/root"
 unset ASHNAZG_X86SIM_HOME
 "$temp/bin/ashnazg" x86sim trial --help >/dev/null
 "$temp/bin/ashnazg" x86sim qualify --help | grep -q -- '--extended-guest'
 "$temp/bin/ashnazg" x86sim session --help >/dev/null
-(cd "$temp" && sha256sum bin/ashnazg share/ashnazg/x86sim/{engine,*.py,flows/*.json} > SHA256SUMS)
+(cd "$temp" && sha256sum bin/ashnazg share/ashnazg/x86sim/{engine,*.sh,*.py,flows/*.json} > SHA256SUMS)
 mv -Tn "$temp" "$prefix"
 [[ ! -e $temp ]]

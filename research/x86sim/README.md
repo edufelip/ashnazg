@@ -1,6 +1,8 @@
-# Private Meer simulator trial on x86_64 Linux
+# Private iOS simulator trial on x86_64 Linux
 
 The source-built Ashnazg CLI bundles a Python adapter for the pinned x86Sim engine. No runtime, app, download, credentials or device data belongs in this checkout. Use a host authorized for the runtime and app. Keep the evidence folder private. Device logs and screenshots may contain app data.
+
+For signed-out HouseGains, MyChampions, Comradia and EasyPolitics tests, see [app profiles](APP_PROFILES.md).
 
 See the [rollout results](ROLLOUT.md), [guest-flow qualification](GUEST_QUALIFICATION.md) and the earlier [launch results and matched workload comparison](QUALIFICATION.md) for measurements and limitations.
 
