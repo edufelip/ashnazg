@@ -15,6 +15,10 @@ This repository is public and MIT licensed. A Rust MCP host connects to a persis
 
 These describe the release scope. See CI and [validation evidence](docs/validation.md) for what has actually passed. The original proposal's global performance figures are not release guarantees; snapshots, screenshots and settled actions are measured separately.
 
+## Experimental iOS support on Linux
+
+The source build includes `ashnazg x86sim` for authorized x86_64 Linux hosts. See the [private setup and CLI guide](research/x86sim/README.md) and [rollout results](research/x86sim/ROLLOUT.md). The Apple runtime and app are supplied separately. The existing `ashnazg linux-sim` command retains its Darling backend.
+
 ## Install a packaged release
 
 Download the [macOS ARM64 package](https://github.com/edufelip/ashnazg/releases/download/v0.3.1/ashnazg-v0.3.1-macos-aarch64.zip) and follow the [release installation guide](docs/releases.md) for checksums and MCP client configuration. The released host downloads its matching runtime and owns VM/agent startup and shutdown. The helper is ad-hoc signed, without Developer ID signing or notarization.

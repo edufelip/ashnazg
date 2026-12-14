@@ -33,7 +33,7 @@ Commands:
 Options:
   -h, --help             Show this help.
 
-Environment: R (repo root), LAUNCHER_ROOT, APP_TIMEOUT, TERM_GRACE.
+Environment: R (repo root), LAUNCHER_ROOT, APP_TIMEOUT (positive integer seconds, default 300), TERM_GRACE.
 EOF
 }
 
@@ -209,6 +209,10 @@ show_status() {
 
 command="${1:-}"
 [ "$#" -gt 0 ] && shift
+# Validate before reset can stop the app or remove its data.
+if [[ "$command" == install || "$command" == reset ]]; then
+    [[ "$APP_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || die "invalid APP_TIMEOUT '$APP_TIMEOUT' (positive integer seconds)"
+fi
 case "$command" in
     -h|--help|help) usage ;;
     status) session; show_status ;;

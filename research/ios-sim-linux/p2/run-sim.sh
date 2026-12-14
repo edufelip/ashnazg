@@ -29,7 +29,7 @@ seed_device="$R/a5/app-launch/simdevice/s2-mig1"
 SETTLE="${SETTLE:-5}"   # between the two launchctl list health checks
 REQ_TIMEOUT=25     # per simspawn health call
 BOOT_WAIT=900      # SpringBoard + backboardd + first frame
-APP_TIMEOUT=300    # a5-launch-fast install + launch
+APP_TIMEOUT="${APP_TIMEOUT:-300}"   # a5-launch-fast install + launch, seconds (as in sim-ctl.sh)
 
 usage() {
     cat <<EOF
@@ -61,6 +61,9 @@ Options:
 Ctrl+C (or SIGTERM) stops the viewer, runs 'darling shutdown', removes
 p2/run/{fb.shm,hid.pipe,session.env}, the s2-<label> device clone and the NVMe prefix. Logs stay in
 $OUT_ROOT/session-<label>.
+
+Environment:
+  APP_TIMEOUT       Seconds allowed for the app install + launch (positive integer, default 300).
 EOF
 }
 
@@ -106,6 +109,7 @@ done
 [[ "$inspector_port" =~ ^[0-9]+$ ]] || die "invalid inspector port '$inspector_port'"
 [ "$inspector_port" -ge 1 ] && [ "$inspector_port" -le 65535 ] || die "inspector port out of range: $inspector_port"
 [ -n "$host" ] || die "empty --host"
+[[ "$APP_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || die "invalid APP_TIMEOUT '$APP_TIMEOUT' (positive integer seconds)"
 
 out="$OUT_ROOT/session-$label"
 device="s2-$label"
@@ -115,6 +119,8 @@ viewer_pid=""
 mdns_pid=""
 exec_pid=""
 send_pid=""
+app_timeout_pid=""   # the backgrounded app install timeout while it runs (see install_app_bundle)
+app_rc=""
 dev_cloned=no
 run_files_created=no
 bundle_id=""
@@ -132,9 +138,46 @@ signal_session() {  # $1 = signal name; only this session's processes (prefix / 
     done
 }
 
+stop_app_install() {  # terminate and reap the active app install timeout; no-op when none
+    local pid="$app_timeout_pid"
+    [ -n "$pid" ] || return 0
+    app_timeout_pid=""
+    printf 'stopping app install (timeout pid=%s)\n' "$pid"
+    kill -TERM "$pid" 2>/dev/null
+    # timeout forwards TERM to a5-launch-fast and sends KILL 3s later (--kill-after=3s), so
+    # this wait is bounded; it also reaps the child.
+    wait "$pid" 2>/dev/null
+}
+
+install_app_bundle() {  # install + launch the app; sets app_rc, launch_line and app_line
+    mkdir -p "$dev/data/tmp"
+    rm -f "$dev/data/tmp/p2-probe.txt"
+    echo "installing and launching $bundle_id from $app..."
+    # Backgrounded and waited on, not a foreground child: bash runs a trap only after a
+    # foreground child exits, which left INT deferred until the app finished. wait returns as
+    # soon as a trapped signal arrives, and the EXIT trap (cleanup) then stops this child.
+    timeout --foreground --kill-after=3s "${APP_TIMEOUT}s" "${base[@]}" "$launcher" exec "$asuser" \
+        "/Volumes/SystemRoot$simspawn_bin" "$svc" "${envargs[@]}" -- \
+        "$lc" asuser 501 "/Volumes/SystemRoot$tool_host" "/Volumes/SystemRoot$app" "$bundle_id" \
+        "/Volumes/SystemRoot$dev/data/tmp/p2-probe.txt" 1 "$guest_rt" "/Volumes/SystemRoot$dev/data" \
+        </dev/null > "$out/tool.stdout" 2> "$out/tool.stderr" 9>&- &
+    app_timeout_pid=$!
+    wait "$app_timeout_pid"
+    app_rc=$?
+    app_timeout_pid=""
+    launch_line="exit=$app_rc"
+    app_line="$bundle_id  ($app)"
+    grep -a -E 'install ok|A5_LAUNCH' "$out/tool.stdout" | tail -3 | sed 's/^/  /'
+    [ "$app_rc" -eq 0 ] || printf 'warning: app launch exited %s; see %s/tool.stdout\n' "$app_rc" "$out"
+}
+
 cleanup() {
     local rc=$?
-    trap - EXIT INT TERM HUP
+    trap - EXIT
+    # Stop signals from here on (Ctrl+C, a repeated SIGTERM from the supervisor) are ignored.
+    # Resetting TERM to default here let a second SIGTERM kill this shell halfway through.
+    trap '' INT TERM HUP
+    stop_app_install
     [ "$dev_cloned" = yes ] || exit "$rc"   # nothing was created: nothing to undo
     printf '\nshutting down (label=%s)...\n' "$label"
     if [ -n "$viewer_pid" ] && kill -0 "$viewer_pid" 2>/dev/null; then
@@ -178,6 +221,10 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+
+# Sourced rather than executed: stop here, with the functions and traps above defined. The stop
+# path test (p2/test-run-sim-stop.sh) sources this file and drives the real cleanup and install.
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
 
 # ---- preflight (no Darling contact before this point) ----
 [ -x "$launcher" ] || die "darling launcher not found: $launcher"
@@ -484,18 +531,7 @@ echo "warm session descriptor: $session_env (p2/sim-ctl.sh status)"
 app_line="none (SpringBoard only)"
 launch_line="not requested"
 if [ "$app_mode" = 1 ]; then
-    mkdir -p "$dev/data/tmp"
-    rm -f "$dev/data/tmp/p2-probe.txt"
-    echo "installing and launching $bundle_id from $app..."
-    timeout --foreground --kill-after=3s "${APP_TIMEOUT}s" "${base[@]}" "$launcher" exec "$asuser" "/Volumes/SystemRoot$simspawn_bin" "$svc" "${envargs[@]}" -- \
-        "$lc" asuser 501 "/Volumes/SystemRoot$tool_host" "/Volumes/SystemRoot$app" "$bundle_id" \
-        "/Volumes/SystemRoot$dev/data/tmp/p2-probe.txt" 1 "$guest_rt" "/Volumes/SystemRoot$dev/data" \
-        </dev/null > "$out/tool.stdout" 2> "$out/tool.stderr" 9>&-
-    app_rc=$?
-    launch_line="exit=$app_rc"
-    app_line="$bundle_id  ($app)"
-    grep -a -E 'install ok|A5_LAUNCH' "$out/tool.stdout" | tail -3 | sed 's/^/  /'
-    [ "$app_rc" -eq 0 ] || printf 'warning: app launch exited %s; see %s/tool.stdout\n' "$app_rc" "$out"
+    install_app_bundle
     seq=$(frame_seq)
 fi
 
