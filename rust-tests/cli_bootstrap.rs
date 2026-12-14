@@ -239,3 +239,44 @@ async fn native_http_rejects_listener_or_bearer_before_initialization() {
         !String::from_utf8_lossy(&result.stderr).contains("native runtime initialization failed")
     );
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn linux_sim_background_start_aborts_on_default_probe_timeout() {
+    use std::fs;
+    let root = tempfile::tempdir().unwrap();
+    let p2 = root.path().join("p2");
+    fs::create_dir_all(p2.join("live-display")).unwrap();
+    fs::write(p2.join("live-display/ctl.py"), "").unwrap();
+    fs::write(p2.join("sim-ctl.sh"), "").unwrap();
+    fs::write(
+        p2.join("run-sim.sh"),
+        r#"trap 'echo interrupted; exit 130' INT
+echo 'A5_LAUNCH install call returned; waiting for completion'
+echo 'warning: app launch exited 124; see tool.stdout'
+echo 'iOS simulator is up'
+echo '   app    : probe   (exit=124)'
+for i in {1..40}; do sleep 0.1; done
+"#,
+    )
+    .unwrap();
+    // Noninteractive shells can run background jobs with SIGINT ignored.
+    let run = std::process::Command::new("bash")
+        .args(["-c", "trap '' INT; exec \"$@\"", "fixture"])
+        .arg(env!("CARGO_BIN_EXE_ashnazg"))
+        .args(["linux-sim", "--root"])
+        .arg(root.path())
+        .arg("start")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("XDG_STATE_HOME", root.path())
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert!(!run.status.success());
+    assert!(err.contains("app install timed out (exit 124)"), "{err}");
+    let state = root.path().join("ashnazg/linux-sim");
+    assert!(!state.join("session.pid").exists());
+    let log = fs::read_to_string(state.join("session.log")).unwrap();
+    assert!(log.contains("interrupted"), "{log}");
+}

@@ -3,12 +3,12 @@ use std::{
     ffi::OsString,
     fs::{self, OpenOptions},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use clap::{Args, Subcommand, value_parser};
 
 /// Point geometry the guest reports for the simulated screen.
@@ -192,6 +192,11 @@ fn swipe_argv(root: &Path, x1: f64, y1: f64, x2: f64, y2: f64, ms: u32) -> Vec<O
     )
 }
 
+/// Whether run-sim.sh launches an app. An omitted `--app` still launches its default probe unless `--no-app`.
+fn launches_app(args: &StartArgs) -> bool {
+    !args.no_app
+}
+
 fn start_argv(root: &Path, args: &StartArgs) -> Vec<OsString> {
     let mut argv = script_argv(root, "bash", "p2/run-sim.sh", &[]);
     argv.push("--port".into());
@@ -263,8 +268,123 @@ fn validate_label(label: &str) -> Result<()> {
     Ok(())
 }
 
-fn log_reports_ready(log: &str) -> bool {
-    log.contains(READY_MARKER)
+/// What the run-sim.sh log says about the boot so far.
+#[derive(Debug, PartialEq, Eq)]
+enum Boot {
+    Pending,
+    Ready,
+    Failed(String),
+}
+
+/// Lines the script has finished writing. A line without its newline may still grow, so it is ignored.
+fn complete_lines(log: &str) -> Vec<&str> {
+    match log.rfind('\n') {
+        Some(end) => log[..=end].lines().collect(),
+        None => Vec::new(),
+    }
+}
+
+/// `warning: app launch exited N; see ...`, printed by run-sim.sh only when the app step failed.
+fn warning_exit(line: &str) -> Option<i32> {
+    let rest = line.trim().strip_prefix("warning: app launch exited ")?;
+    rest.split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// The banner's app line is `app    : <app>   (exit=N)`; it says `(not requested)` when no app was asked for.
+/// Any other line that merely begins with `app` is not the banner's app line.
+fn banner_app_exit(line: &str) -> Option<i32> {
+    let line = line.trim();
+    let rest = line.strip_prefix("app")?.trim_start();
+    if !rest.starts_with(':') {
+        return None;
+    }
+    let (_, code) = line.strip_suffix(')')?.rsplit_once("(exit=")?;
+    if code.is_empty() || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    code.parse().ok()
+}
+
+/// `A5_LAUNCH launch result=N` is the launch step's final result; intermediate attempts say `attempt=`.
+fn final_launch_result(line: &str) -> Option<i32> {
+    line.trim()
+        .strip_prefix("A5_LAUNCH launch result=")?
+        .parse()
+        .ok()
+}
+
+/// The install or launch step the tool reached, from its own markers. None when the output does not prove it.
+fn app_phase(lines: &[&str]) -> Option<&'static str> {
+    let has = |needle: &str| lines.iter().any(|line| line.contains(needle));
+    if has("A5_LAUNCH step=launch") || has("A5_LAUNCH launch ") || has("A5_LAUNCH install ok") {
+        Some("launch")
+    } else if has("A5_LAUNCH step=install") || has("A5_LAUNCH install ") {
+        Some("install")
+    } else {
+        None
+    }
+}
+
+/// Message for a nonzero app exit. Exit 3 and 4 are the tool's install and launch failure codes.
+fn app_failure(code: i32, lines: &[&str]) -> String {
+    match (code, app_phase(lines)) {
+        (3, _) => "app install failed (exit 3)".into(),
+        (4, _) => "app launch failed (exit 4)".into(),
+        (124, Some(phase)) => format!("app {phase} timed out (exit 124)"),
+        (124, None) => {
+            "app install or launch timed out (exit 124); the tool output does not show which step"
+                .into()
+        }
+        (other, _) => format!("app exited {other}"),
+    }
+}
+
+/// Ready needs the banner. An app-requested start also needs positive app exit evidence: `(exit=0)` on a
+/// complete app line after the banner. Any app failure is reported as soon as its line is complete,
+/// even when the banner has already been printed.
+fn assess_boot(log: &str, app_requested: bool) -> Boot {
+    let lines = complete_lines(log);
+    if app_requested {
+        for line in &lines {
+            if let Some(code) = warning_exit(line)
+                .or_else(|| banner_app_exit(line))
+                .filter(|code| *code != 0)
+            {
+                return Boot::Failed(app_failure(code, &lines));
+            }
+            if let Some(code) = final_launch_result(line).filter(|code| *code != 0) {
+                return Boot::Failed(format!(
+                    "app launch failed (A5_LAUNCH launch result={code})"
+                ));
+            }
+            if line.trim() == "A5_LAUNCH launch FAILED" {
+                return Boot::Failed("app launch failed (A5_LAUNCH launch FAILED)".into());
+            }
+        }
+    }
+    let Some(marker) = lines.iter().position(|line| line.contains(READY_MARKER)) else {
+        return Boot::Pending;
+    };
+    if !app_requested {
+        return Boot::Ready;
+    }
+    match lines[marker..]
+        .iter()
+        .find_map(|line| banner_app_exit(line))
+    {
+        Some(0) => Boot::Ready,
+        Some(code) => Boot::Failed(app_failure(code, &lines)),
+        None => Boot::Pending,
+    }
+}
+
+fn read_log(path: &Path) -> String {
+    fs::read(path)
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default()
 }
 
 fn cmdline_matches_session(cmdline: &[u8]) -> bool {
@@ -323,7 +443,23 @@ fn start_session(root: &Path, args: &StartArgs) -> Result<()> {
         .truncate(true)
         .open(&log_path)
         .with_context(|| format!("cannot open {}", log_path.display()))?;
-    let mut child = Command::new(program)
+    let mut session = Command::new(program);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // A background shell may pass SIG_IGN to the CLI. Bash cannot trap an
+        // interrupt ignored on entry, so stop would wait for TERM escalation.
+        // SAFETY: this only calls async-signal-safe signal(2) in the child.
+        unsafe {
+            session.pre_exec(|| {
+                if libc::signal(libc::SIGINT, libc::SIG_DFL) == libc::SIG_ERR {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    let mut child = session
         .args(rest)
         .stdin(Stdio::null())
         .stdout(Stdio::from(log.try_clone()?))
@@ -334,29 +470,45 @@ fn start_session(root: &Path, args: &StartArgs) -> Result<()> {
     fs::write(&pid_path, child.id().to_string())
         .with_context(|| format!("cannot write {}", pid_path.display()))?;
 
+    let app_requested = launches_app(args);
     let deadline = Instant::now() + Duration::from_secs(args.timeout.into());
-    loop {
-        if let Some(status) = child.try_wait()? {
+    let verdict = loop {
+        match assess_boot(&read_log(&log_path), app_requested) {
+            Boot::Ready => break accept_ready(&mut child),
+            Boot::Failed(reason) => break Verdict::Failed(reason),
+            Boot::Pending => {}
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break Verdict::Exited(status),
+            Ok(None) => {}
+            Err(error) => break Verdict::Failed(format!("cannot poll the session: {error}")),
+        }
+        if Instant::now() >= deadline {
+            break Verdict::TimedOut;
+        }
+        thread::sleep(Duration::from_millis(250));
+    };
+    match verdict {
+        Verdict::Ready => {}
+        Verdict::Exited(status) => {
             let _ = fs::remove_file(&pid_path);
             bail!(
                 "session exited before it became ready ({status}); see {}",
                 log_path.display()
             );
         }
-        if log_reports_ready(&fs::read_to_string(&log_path).unwrap_or_default()) {
-            break;
+        Verdict::Failed(reason) => {
+            return Err(abort_start(&mut child, &pid_path, &reason, &log_path));
         }
-        if Instant::now() >= deadline {
-            #[cfg(unix)]
-            signal_session_int(child.id());
-            let _ = fs::remove_file(&pid_path);
-            bail!(
-                "timed out after {}s waiting for the simulator; see {}",
-                args.timeout,
-                log_path.display()
-            );
+        Verdict::TimedOut => {
+            let waited = if app_requested {
+                "the simulator and its app launch (no app exit=0 confirmation)"
+            } else {
+                "the simulator"
+            };
+            let reason = format!("timed out after {}s waiting for {waited}", args.timeout);
+            return Err(abort_start(&mut child, &pid_path, &reason, &log_path));
         }
-        thread::sleep(Duration::from_millis(250));
     }
 
     println!(
@@ -371,6 +523,72 @@ fn start_session(root: &Path, args: &StartArgs) -> Result<()> {
 #[cfg(unix)]
 fn signal_session_int(pid: u32) {
     signal(pid, libc::SIGINT);
+}
+
+/// The outcome of waiting for a freshly started session.
+enum Verdict {
+    Ready,
+    Exited(ExitStatus),
+    Failed(String),
+    TimedOut,
+}
+
+/// A complete boot is accepted only while the child is still running. A child that exited after printing
+/// the banner did not stay up, so it is reported as exited rather than ready.
+fn accept_ready(child: &mut Child) -> Verdict {
+    match child.try_wait() {
+        Ok(None) => Verdict::Ready,
+        Ok(Some(status)) => Verdict::Exited(status),
+        Err(error) => Verdict::Failed(format!("cannot poll the session: {error}")),
+    }
+}
+
+/// Tears down a session whose start failed, then returns the error to report. The child is reaped before
+/// its pidfile goes, so a session that will not die stays recorded for `stop`.
+fn abort_start(child: &mut Child, pid_path: &Path, reason: &str, log_path: &Path) -> anyhow::Error {
+    match stop_child(child, pid_path) {
+        Ok(()) => anyhow!("{reason}; see {}", log_path.display()),
+        Err(teardown) => anyhow!("{reason}; {teardown:#}; see {}", log_path.display()),
+    }
+}
+
+#[cfg(unix)]
+fn stop_child(child: &mut Child, pid_path: &Path) -> Result<()> {
+    // The same scoped SIGINT as the timeout path; run-sim.sh's EXIT trap shuts the session down.
+    signal_session_int(child.id());
+    if !wait_child(child, Duration::from_secs(30))? {
+        signal(child.id(), libc::SIGTERM);
+        if !wait_child(child, Duration::from_secs(15))? {
+            bail!(
+                "session {} ignored SIGINT and SIGTERM during start; its pidfile is kept so `ashnazg linux-sim stop` can retry",
+                child.id()
+            );
+        }
+    }
+    let _ = fs::remove_file(pid_path);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn wait_child(child: &mut Child, limit: Duration) -> Result<bool> {
+    let deadline = Instant::now() + limit;
+    loop {
+        if child.try_wait()?.is_some() {
+            return Ok(true);
+        }
+        if Instant::now() >= deadline {
+            return Ok(false);
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+}
+
+#[cfg(not(unix))]
+fn stop_child(child: &mut Child, pid_path: &Path) -> Result<()> {
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = fs::remove_file(pid_path);
+    Ok(())
 }
 
 fn stop_session() -> Result<()> {
@@ -547,6 +765,38 @@ mod tests {
     }
 
     #[test]
+    fn omitted_app_still_launches_the_default_probe() {
+        // No --app and no --no-app: run-sim.sh installs and launches its default probe, so the start must
+        // wait for app exit evidence exactly as an explicit --app does.
+        let defaults = default_start();
+        assert!(!strings(&start_argv(&root(), &defaults)).contains(&"--app".to_string()));
+        assert!(!strings(&start_argv(&root(), &defaults)).contains(&"--no-app".to_string()));
+        assert!(launches_app(&defaults));
+        assert!(launches_app(&StartArgs {
+            app: Some(PathBuf::from("/tmp/Meer.app")),
+            ..default_start()
+        }));
+        assert!(!launches_app(&StartArgs {
+            no_app: true,
+            ..default_start()
+        }));
+    }
+
+    #[test]
+    fn omitted_app_is_not_ready_on_the_banner_alone() {
+        let requested = launches_app(&default_start());
+        assert_eq!(assess_boot(BANNER, requested), Boot::Pending);
+        let not_requested =
+            format!("{BANNER}   app    : none (SpringBoard only)   (not requested)\n");
+        assert_eq!(assess_boot(&not_requested, requested), Boot::Pending);
+        assert_eq!(assess_boot(&banner_with_app(0), requested), Boot::Ready);
+        assert_eq!(
+            assess_boot(&banner_with_app(4), requested),
+            Boot::Failed("app launch failed (exit 4)".into())
+        );
+    }
+
+    #[test]
     fn label_rejects_shell_metacharacters() {
         assert!(validate_label("live").is_ok());
         assert!(validate_label("session_1-a").is_ok());
@@ -695,15 +945,271 @@ mod tests {
         );
     }
 
+    const BANNER: &str = "  ============================================================\n   iOS simulator is up   label=live\n";
+
+    fn banner_with_app(exit: i32) -> String {
+        format!("{BANNER}   app    : com.edufelip.meer  (/p/Meer.app)   (exit={exit})\n")
+    }
+
     #[test]
     fn ready_marker_comes_only_from_a_complete_boot() {
-        assert!(log_reports_ready(
-            "booting\ntext:   iOS simulator is up   label=live\n"
+        assert_eq!(
+            assess_boot("booting\ntext:   iOS simulator is up   label=live\n", false),
+            Boot::Ready
+        );
+        assert_eq!(
+            assess_boot("booting\ntext: iOS simulator is starting\n", false),
+            Boot::Pending
+        );
+        assert_eq!(assess_boot("iOS simulator", false), Boot::Pending);
+    }
+
+    #[test]
+    fn no_app_session_is_ready_on_the_banner_alone() {
+        let log = format!("{BANNER}   app    : none (SpringBoard only)   (not requested)\n");
+        assert_eq!(assess_boot(&log, false), Boot::Ready);
+        assert_eq!(assess_boot(BANNER, false), Boot::Ready);
+    }
+
+    #[test]
+    fn app_start_needs_positive_exit_evidence() {
+        assert_eq!(assess_boot(BANNER, true), Boot::Pending);
+        let not_requested =
+            format!("{BANNER}   app    : none (SpringBoard only)   (not requested)\n");
+        assert_eq!(assess_boot(&not_requested, true), Boot::Pending);
+        assert_eq!(assess_boot(&banner_with_app(0), true), Boot::Ready);
+    }
+
+    #[test]
+    fn nonzero_app_exit_fails_even_after_the_ready_banner() {
+        let log = format!(
+            "warning: app launch exited 124; see /s/tool.stdout\n\n{}",
+            banner_with_app(124)
+        );
+        assert_eq!(
+            assess_boot(&log, true),
+            Boot::Failed(
+                "app install or launch timed out (exit 124); the tool output does not show which step".into()
+            )
+        );
+    }
+
+    #[test]
+    fn app_failure_is_reported_before_the_banner_arrives() {
+        let log = "  A5_LAUNCH install FAILED: no completion\nwarning: app launch exited 3; see /s/tool.stdout\n";
+        assert_eq!(
+            assess_boot(log, true),
+            Boot::Failed("app install failed (exit 3)".into())
+        );
+    }
+
+    #[test]
+    fn failure_followed_by_ready_banner_still_fails() {
+        let log = format!(
+            "  A5_LAUNCH launch result=4\n  A5_LAUNCH launch FAILED\nwarning: app launch exited 4; see /s/tool.stdout\n{}",
+            banner_with_app(4)
+        );
+        // The final launch result is the more specific evidence, so it names the failure.
+        assert_eq!(
+            assess_boot(&log, true),
+            Boot::Failed("app launch failed (A5_LAUNCH launch result=4)".into())
+        );
+        let warning_only = format!(
+            "warning: app launch exited 4; see /s/tool.stdout\n{}",
+            banner_with_app(4)
+        );
+        assert_eq!(
+            assess_boot(&warning_only, true),
+            Boot::Failed("app launch failed (exit 4)".into())
+        );
+    }
+
+    #[test]
+    fn final_launch_result_failure_fails_the_start() {
+        assert_eq!(
+            assess_boot("  A5_LAUNCH launch result=7\n", true),
+            Boot::Failed("app launch failed (A5_LAUNCH launch result=7)".into())
+        );
+        assert_eq!(
+            assess_boot("  A5_LAUNCH launch FAILED\n", true),
+            Boot::Failed("app launch failed (A5_LAUNCH launch FAILED)".into())
+        );
+    }
+
+    #[test]
+    fn timeouts_name_the_step_only_when_the_tool_output_proves_it() {
+        let install = "  A5_LAUNCH install call returned; waiting for completion (up to 2400 s, launch-req w2400)\nwarning: app launch exited 124; see /s/tool.stdout\n";
+        assert_eq!(
+            assess_boot(install, true),
+            Boot::Failed("app install timed out (exit 124)".into())
+        );
+        let launch = "  A5_LAUNCH install ok\n  A5_LAUNCH launch attempt=2 result=11 (timeout)\nwarning: app launch exited 124; see /s/tool.stdout\n";
+        assert_eq!(
+            assess_boot(launch, true),
+            Boot::Failed("app launch timed out (exit 124)".into())
+        );
+        let unproven = "warning: app launch exited 124; see /s/tool.stdout\n";
+        assert_eq!(
+            assess_boot(unproven, true),
+            Boot::Failed(
+                "app install or launch timed out (exit 124); the tool output does not show which step".into()
+            )
+        );
+    }
+
+    #[test]
+    fn retried_launch_attempts_do_not_fail_a_start_that_succeeds() {
+        let attempts = "  A5_LAUNCH launch attempt=1 result=11 (timeout)\n  A5_LAUNCH launch attempt=2 result=0 (unknown error)\n  A5_LAUNCH launch result=0\n  A5_LAUNCH done\n";
+        assert_eq!(assess_boot(attempts, true), Boot::Pending);
+        let log = format!("{attempts}{}", banner_with_app(0));
+        assert_eq!(assess_boot(&log, true), Boot::Ready);
+    }
+
+    #[test]
+    fn growing_log_moves_from_pending_to_ready_without_a_false_verdict() {
+        let full = format!(
+            "  A5_LAUNCH step=launch bundle=com.edufelip.meer\n  A5_LAUNCH launch result=0\n{}",
+            banner_with_app(0)
+        );
+        let mut seen = Vec::new();
+        for end in 0..=full.len() {
+            if full.is_char_boundary(end) {
+                seen.push(assess_boot(&full[..end], true));
+            }
+        }
+        assert!(seen.iter().all(|boot| !matches!(boot, Boot::Failed(_))));
+        assert_eq!(seen.last(), Some(&Boot::Ready));
+        let first_ready = seen.iter().position(|boot| *boot == Boot::Ready).unwrap();
+        assert!(seen[first_ready..].iter().all(|boot| *boot == Boot::Ready));
+    }
+
+    #[test]
+    fn partial_lines_wait_for_their_newline() {
+        assert_eq!(
+            assess_boot("warning: app launch exited 1", true),
+            Boot::Pending
+        );
+        assert_eq!(
+            assess_boot("  A5_LAUNCH launch result=1", true),
+            Boot::Pending
+        );
+        assert_eq!(
+            assess_boot("warning: app launch exited 124; see /s/tool.stdout\n", true),
+            Boot::Failed(
+                "app install or launch timed out (exit 124); the tool output does not show which step".into()
+            )
+        );
+        let partial_app_line =
+            format!("{BANNER}   app    : com.edufelip.meer  (/p/Meer.app)   (exit=0");
+        assert_eq!(assess_boot(&partial_app_line, true), Boot::Pending);
+        let complete_app_line = format!("{partial_app_line})\n");
+        assert_eq!(assess_boot(&complete_app_line, true), Boot::Ready);
+        assert_eq!(
+            assess_boot("booting\niOS simulator is up   label=live", false),
+            Boot::Pending
+        );
+        assert_eq!(assess_boot("ok\niOS simulator is", false), Boot::Pending);
+    }
+
+    #[test]
+    fn unrelated_warnings_do_not_block_an_app_start() {
+        let log = format!(
+            "warning: configd step failed (rc=1); the session continues without it. See /s/health.txt\n{}",
+            banner_with_app(0)
+        );
+        assert_eq!(assess_boot(&log, true), Boot::Ready);
+    }
+
+    #[test]
+    fn banner_app_line_must_match_the_banner_format() {
+        assert_eq!(
+            banner_app_exit("   app    : com.edufelip.meer  (/p/Meer.app)   (exit=0)"),
+            Some(0)
+        );
+        assert_eq!(
+            banner_app_exit("   app    : com.edufelip.meer  (/p/Meer.app)   (exit=124)"),
+            Some(124)
+        );
+        assert_eq!(
+            banner_app_exit("   app    : none (SpringBoard only)   (not requested)"),
+            None
+        );
+        for line in [
+            "app crashed (exit=3)",
+            "application note (exit=3)",
+            "appinfo : com.edufelip.meer (exit=3)",
+            "app    : com.edufelip.meer (exit=3) trailing",
+            "app    : com.edufelip.meer (exit=)",
+            "app    : com.edufelip.meer (exit=-1)",
+            "app    : com.edufelip.meer (exit=x)",
+            "   warning: app launch exited 3; see /s/tool.stdout",
+        ] {
+            assert_eq!(banner_app_exit(line), None, "{line:?} must not be a banner");
+        }
+    }
+
+    #[test]
+    fn stray_app_lines_do_not_fail_or_pass_a_start() {
+        let stray = format!("app crashed (exit=3)\n{}", banner_with_app(0));
+        assert_eq!(assess_boot(&stray, true), Boot::Ready);
+        let stray_only = "application note (exit=3)\n";
+        assert_eq!(assess_boot(stray_only, true), Boot::Pending);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn banner_is_ready_only_while_the_child_is_running() {
+        // The banner says Ready, but the child already exited: the start must not be accepted.
+        assert_eq!(assess_boot(&banner_with_app(0), true), Boot::Ready);
+        let mut exited = Command::new("true").spawn().unwrap();
+        exited.wait().unwrap();
+        assert!(matches!(
+            accept_ready(&mut exited),
+            Verdict::Exited(status) if status.success()
         ));
-        assert!(!log_reports_ready(
-            "booting\ntext: iOS simulator is starting\n"
-        ));
-        assert!(!log_reports_ready("iOS simulator"));
+
+        let mut running = Command::new("sleep")
+            .arg("60")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(matches!(accept_ready(&mut running), Verdict::Ready));
+        running.kill().unwrap();
+        running.wait().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_start_reaps_its_child_and_drops_the_pidfile() {
+        let temporary = tempfile::tempdir().unwrap();
+        let pid_path = temporary.path().join(PID_FILE);
+        let log_path = temporary.path().join(LOG_FILE);
+        let mut child = Command::new("sleep")
+            .arg("60")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        fs::write(&pid_path, child.id().to_string()).unwrap();
+        let error = abort_start(
+            &mut child,
+            &pid_path,
+            "app launch failed (exit 4)",
+            &log_path,
+        )
+        .to_string();
+        assert!(
+            error.starts_with("app launch failed (exit 4); see "),
+            "{error}"
+        );
+        assert!(
+            child.try_wait().unwrap().is_some(),
+            "the child must be reaped"
+        );
+        assert!(!pid_path.exists(), "no pidfile may outlive its child");
     }
 
     #[test]
