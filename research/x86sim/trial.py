@@ -184,6 +184,27 @@ def wait_for_capacity(seconds, cpus, quiet=False):
         time.sleep(min(10, remaining))
 
 
+@contextmanager
+def device_slot(root, wait, quiet):
+    """Wait outside the device lock. Never hold up a running CI job while idle."""
+    deadline = time.monotonic() + wait
+    with (root / "trial.lock").open("a") as lock:
+        while True:
+            if wait:
+                wait_for_capacity(max(0, deadline - time.monotonic()), len(os.sched_getaffinity(0)), quiet)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise
+                time.sleep(min(5, left))
+        if (root / "interactive.json").exists():
+            raise RuntimeError("stop the interactive session before running a trial")
+        yield
+
+
 def wait_for_dev_api(sample, *, config=False):
     """Warm the same resolver and DEV origin before Meer starts its five-second config request."""
     endpoint = ["https://api.dev.guiabrecho.com.br/actuator/health"]
@@ -478,7 +499,11 @@ class Trial:
         files = [boot, self.state / "lsim.out", self.state / "mtlvk.log",
                  self.state / "mdnsresponder.log",
                  self.state / "boot-failed", self.state / "oom.txt", self.state / "jetsam.log"]
-        for app in ("Meer", "KeyProbe"):
+        apps = ["Meer", "KeyProbe"]
+        executable = self.report.get("executable")
+        if isinstance(executable, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_. -]*", executable):
+            apps.append(executable)
+        for app in apps:
             files.extend((self.device / "data/var/log").glob(f"oslog.{app}.*.log"))
             files.extend((self.prefix / "private/var/tmp/x86sim-a64").glob(f"{app}.*.log"))
         for path in files:
@@ -559,7 +584,7 @@ class Trial:
                         self.report["dev_config_preflight"] = wait_for_dev_api(self.sample, config=True)
                     if flow and flow.get("name") == "et634-key-by-key":
                         self.phone("keyboard", "hardware", "connect")
-                    if flow or auth_port:
+                    if (flow or auth_port) and "profile" not in self.report:
                         self.phone("net", "capture", bundle, "on", "--limit", "0")
                     if bundle == "org.ashnazg.x86probe":
                         self.launch(bundle, "probe-written")
@@ -628,6 +653,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path)
     parser.add_argument("--flow", type=Path)
+    parser.add_argument("--profile", metavar="NAME",
+                        help="run housegains, mychampions, comradia or easypolitics on a fresh device")
     parser.add_argument("--performance", action="store_true",
                         help="measure reboot and same-device registered app reuse")
     parser.add_argument("--warm", action="store_true")
@@ -654,30 +681,42 @@ def main():
     if not args.app and (args.map or args.flow or args.mock_auth_port or args.count > 1):
         parser.error("--flow and repeated trials require an app")
     root = Path(os.environ["X86SIM_TRIAL_ROOT"]).resolve(strict=True)
+    profile = None
+    if args.profile is not None:
+        from app_profiles import get_profile, check_fixture
+        if not args.app or args.flow or args.warm or args.map or args.mock_auth_port or args.performance:
+            parser.error("--profile requires a standalone app without other flow options")
+        try:
+            profile = get_profile(args.profile)
+        except ValueError as exc:
+            parser.error(str(exc))
     bundle = None
     if args.app:
         args.app = args.app.resolve(strict=True)
         info = verify_app(args.app)
-        if not info["valid"] or info["bundle_id"] not in ("com.edufelip.meer.dev", "org.ashnazg.x86probe"):
+        if profile:
+            try:
+                check_fixture(args.app, info, profile)
+            except ValueError as exc:
+                parser.error(str(exc))
+        elif not info["valid"] or info["bundle_id"] not in ("com.edufelip.meer.dev", "org.ashnazg.x86probe"):
             parser.error(f"expected Meer DEV simulator app: {info['errors']}")
         bundle = info["bundle_id"]
         if bundle == "org.ashnazg.x86probe" and (args.performance or args.map or args.flow or args.mock_auth_port or args.count > 1):
             parser.error("keychain probe is a single separate trial")
-    flow = load_flow(args.flow) if args.flow else None
+    flow = load_flow(args.flow) if args.flow else profile
     os.umask(0o077)
-    with (root / "trial.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if (root / "interactive.json").exists():
-            raise RuntimeError("stop the interactive session before running a trial")
-        for _ in range(args.count):
-            if args.wait_for_host:
-                wait_for_capacity(args.wait_for_host, len(os.sched_getaffinity(0)), args.quiet_host)
+    for _ in range(args.count):
+        with device_slot(root, args.wait_for_host, args.quiet_host):
             trial = Trial(root)
             if args.app:
                 trial.report["sha256"] = {
                     p.name: digest(p)
                     for p in [args.app / info["executable"]["path"], args.app / "main.jsbundle"] if p.is_file()}
-            trial.run(args.app, bundle, flow, warm=args.warm, map_test=args.map, auth_port=args.mock_auth_port,
+            if profile:
+                trial.report.update(profile=profile["name"], bundle=bundle, executable=info["executable"]["path"])
+            trial.run(args.app, bundle, flow, target=profile["target"] if profile else "login-guest-cta",
+                      warm=args.warm, map_test=args.map, auth_port=args.mock_auth_port,
                       performance=args.performance)
             if trial.report["result"] != "pass":
                 raise SystemExit(2)

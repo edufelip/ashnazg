@@ -4,6 +4,11 @@
 Usage:
   python3 qualify.py BATCH.log --count N [--guest] [--extended-guest] [--expect-meer-sha256 HEX] [--expect-hermes-sha256 HEX]
 
+  python3 qualify.py BATCH.log --count N --profile NAME --expect-app-sha256 HEX --expect-hermes-sha256 HEX
+
+Profile qualification checks the registered app and its complete visibility and tap journey.
+Both hashes are required, and the trial must have no network or screenshot commands.
+
 Read-only and stdlib-only. Every trial block in BATCH.log is checked in run order, including
 failed, incomplete and retried attempts. The batch qualifies only when it lists exactly N trials
 and each one is a clean, distinct pass. Prints JSON. The output never contains receipt contents,
@@ -203,7 +208,7 @@ def parse_log(text):
     return blocks, stray
 
 
-def check_result(result, name, logged, problems, order=STAGES):
+def check_result(result, name, logged, problems, order=STAGES, app_profile=None):
     """Check the result receipt against the log. Returns (Meer, Hermes) hashes, or None."""
     if result.get("result") != "pass":
         problems.append("trial did not pass")
@@ -215,6 +220,8 @@ def check_result(result, name, logged, problems, order=STAGES):
     stages = result.get("stages")
     numeric = isinstance(stages, dict) and all(
         isinstance(t, (int, float)) and not isinstance(t, bool) for t in stages.values())
+    if app_profile and numeric and not all(_seconds(t) for t in stages.values()):
+        numeric = False
     if not numeric or tuple(stages) != order:
         problems.append("receipt stages are not one clean trial")
     else:
@@ -223,31 +230,44 @@ def check_result(result, name, logged, problems, order=STAGES):
             problems.append("receipt timestamps out of order")
         if dict(logged) != {s: float(stages[s]) for s in order}:
             problems.append("log timestamps disagree with receipt")
+    hash_keys = HASH_KEYS
+    target = LOGIN
+    if app_profile:
+        target = app_profile["target"]
+        executable = result.get("executable")
+        if result.get("profile") != app_profile["name"] or result.get("bundle") != app_profile["bundle"]:
+            problems.append("receipt profile or bundle does not match")
+        if (not isinstance(executable, str) or not executable or executable in (".", "..", "main.jsbundle")
+                or "/" in executable or "\x00" in executable):
+            problems.append("receipt executable filename is invalid")
+            return None
+        hash_keys = (executable, "main.jsbundle")
     hashes = result.get("sha256")
-    if not isinstance(hashes, dict) or set(hashes) != set(HASH_KEYS) or not all(
+    if not isinstance(hashes, dict) or set(hashes) != set(hash_keys) or not all(
             isinstance(h, str) and SHA256.fullmatch(h) for h in hashes.values()):
         problems.append("binary hashes missing or malformed")
         hashes = None
     seen = result.get("last_visible_ids")
-    if result.get("visible_targets") != [LOGIN] or not isinstance(seen, list) or LOGIN not in seen:
-        problems.append("no login evidence: guest login button was not the verified target")
-    return tuple(hashes[k] for k in HASH_KEYS) if hashes else None
+    if result.get("visible_targets") != [target] or not isinstance(seen, list) or target not in seen:
+        problems.append("profile target was not verified" if app_profile else
+                        "no login evidence: guest login button was not the verified target")
+    return tuple(hashes[k] for k in hash_keys) if hashes else None
 
 
-def foreground(doc, name):
+def foreground(doc, name, bundle=BUNDLE):
     if not isinstance(doc, dict) or doc.get("phone") != name or doc.get("locked") is True:
         return False
     apps = doc.get("apps")
     for app in apps if isinstance(apps, list) else []:
         procs = app.get("processes") if isinstance(app, dict) else None
-        if (isinstance(app, dict) and app.get("bundle_id") == BUNDLE and app.get("installed") is True
+        if (isinstance(app, dict) and app.get("bundle_id") == bundle and app.get("installed") is True
                 and app.get("running") is True and isinstance(procs, list)
                 and any(isinstance(p, dict) and p.get("state") == "foreground" for p in procs)):
             return True
     return False
 
 
-def check_commands(rows, name, problems):
+def check_commands(rows, name, problems, bundle=BUNDLE):
     """Check exit statuses, single lifecycle, cleanup order and that one device was targeted."""
     verbs, failed, targets = [], set(), set()
     for row in rows:
@@ -267,7 +287,7 @@ def check_commands(rows, name, problems):
                 problems.append("unexpected device model or creation options")
         elif verb(args) == "device delete":
             targets.add(args[2] if len(args) > 2 else None)
-        if verb(args) == "launch" and args != ["--phone", name, "launch", "--oslog", BUNDLE]:
+        if verb(args) == "launch" and args != ["--phone", name, "launch", "--oslog", bundle]:
             problems.append("unexpected launch target")
     if verbs[:1] != ["check"] or verbs.count("check") != 1:
         problems.append("expected one initial host check")
@@ -307,7 +327,7 @@ def check_metrics(rows, problems):
 
 
 def _seconds(value):
-    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+    return type(value) in (int, float) and 0 <= value <= sys.float_info.max
 
 
 def _count(value, least):
@@ -497,14 +517,10 @@ def _arg(args, index):
     return value if isinstance(value, str) else None
 
 
-def check_guest_commands(rows, name, steps, problems, profile):
-    """The device commands must show the journey's taps, screenshots and network reads, between launch and stop."""
-    if not all(isinstance(r, dict) and isinstance(r.get("args"), list) for r in rows):
-        return  # already reported by check_commands
-    calls = [r["args"] for r in rows]
-    # A tap step whose details are malformed has no ref, so it cannot match any command.
+def check_taps(calls, name, steps, problems):
     taps = [a for a in calls if verb(a) == "tap"]
     indices = [i for i, step in enumerate(steps) if step["action"] == "tap_id"]
+
     def matches_tap(args, i):
         details = steps[i]["details"]
         ref = details.get("ref") if isinstance(details, dict) else None
@@ -515,6 +531,14 @@ def check_guest_commands(rows, name, steps, problems, profile):
 
     if len(taps) != len(indices) or not all(matches_tap(a, i) for a, i in zip(taps, indices)):
         problems.append("tap commands do not match the journey")
+
+
+def check_guest_commands(rows, name, steps, problems, profile):
+    """The device commands must show the journey's taps, screenshots and network reads, between launch and stop."""
+    if not all(isinstance(r, dict) and isinstance(r.get("args"), list) for r in rows):
+        return  # already reported by check_commands
+    calls = [r["args"] for r in rows]
+    check_taps(calls, name, steps, problems)
     shots = sum(1 for g in profile.journey if g[0] == "screenshot")
     if sum(1 for a in calls if verb(a) == "screenshot") != shots:
         problems.append("screenshot commands do not match the journey")
@@ -550,6 +574,77 @@ def check_guest_commands(rows, name, steps, problems, profile):
                   if verb(a) in ("tap", "screenshot") or a == reads]
         if any(not start < i < end for i in inside):
             problems.append("flow commands run outside the launched session")
+
+
+def check_profile_commands(rows, name, bundle, steps, problems):
+    """Require launch and cleanup evidence and a fresh snapshot for each journey step."""
+    if not all(isinstance(r, dict) and isinstance(r.get("args"), list) and r["args"]
+               and all(isinstance(a, str) for a in r["args"]) for r in rows):
+        return  # already reported by check_commands
+    calls = [r["args"] for r in rows]
+    names = [verb(a) for a in calls]
+    phone = ["--phone", name]
+    snapshot = phone + ["snapshot", "--json"]
+    state = phone + ["app-state", bundle, "--json"]
+    delete = ["device", "delete", name, "--stop"]
+    listing = ["device", "list", "--json"]
+    if calls[-3:] != [["stop", name], delete, listing]:
+        problems.append("profile cleanup commands are incomplete or out of order")
+    if any(v in ("net", "screenshot") for v in names):
+        problems.append("profile runs network or screenshot commands")
+    allowed = set(VERBS) - {"terminate"} | {"tap", "ax-inspect"}
+    if set(names) - allowed:
+        problems.append("profile runs unexpected commands")
+    if not all(_seconds(r.get("seconds")) for r in rows):
+        problems.append("profile command timing is missing or invalid")
+    fixed = {
+        "check": ["check", "--json"],
+        "start": ["start", name],
+        "device list": listing,
+        "wait": phone + ["wait", "home", "300"],
+        "gpu": phone + ["gpu", "--json"],
+        "listapps": phone + ["listapps", "--json"],
+    }
+    if any(args != fixed[v] for args, v in zip(calls, names) if v in fixed) or any(
+            len(args) != 4 or args[:3] != phone + ["install"] or not args[3]
+            for args, v in zip(calls, names) if v == "install"):
+        problems.append("profile lifecycle command arguments are invalid")
+    if steps is None:
+        return
+    check_taps(calls, name, steps, problems)
+    if "launch" not in names or "stop" not in names:
+        return  # already reported by check_commands
+    start, end = names.index("launch"), names.index("stop")
+    if any(v in ("app-state", "snapshot", "tap", "ax-inspect") and not start < i < end
+           for i, v in enumerate(names)):
+        problems.append("flow commands run outside the launched session")
+    session = calls[start + 1:end]
+    if (not session or session[0] != state
+            or any(verb(a) not in ("app-state", "snapshot", "tap", "ax-inspect") for a in session)
+            or any(verb(a) == "app-state" and a != state for a in calls)
+            or any(verb(a) == "snapshot" and a != snapshot for a in calls)):
+        problems.append("profile foreground or snapshot commands are invalid")
+
+    # Each assertion and tap starts with a snapshot. Polling can add snapshots, so check
+    # the minimum in each interval bounded by taps, including the initial readiness check.
+    needed, observed = 1, 0
+    required = []
+    for step in steps:
+        needed += 1
+        if step["action"] == "tap_id":
+            required.append(needed)
+            needed = 0
+    required.append(needed)
+    actual = []
+    for args in session:
+        if args == snapshot:
+            observed += 1
+        elif verb(args) == "tap":
+            actual.append(observed)
+            observed = 0
+    actual.append(observed)
+    if len(actual) != len(required) or any(a < r for a, r in zip(actual, required)):
+        problems.append("snapshot commands do not support the complete journey")
 
 
 def measure(stages, commands, samples, journey=None, health=None):
@@ -593,7 +688,7 @@ def describe(rows):
     return out
 
 
-def check_trial(block, profile=None, require_dev_ready=False):
+def check_trial(block, profile=None, require_dev_ready=False, app_profile=None):
     """Return device name, hashes, violations and measurements for a single attempt."""
     run = Path(block["path"])
     name = run.name
@@ -628,30 +723,55 @@ def check_trial(block, profile=None, require_dev_ready=False):
     if not isinstance(result, dict):
         problems.append("result receipt is not an object")
         return name, None, problems, None
-    pair = check_result(result, name, logged, problems, order)
-    if not foreground(app_state, name):
-        problems.append("Meer was not foreground at launch for this device")
-    check_commands(rows, name, problems)
+    bundle = app_profile["bundle"] if app_profile else BUNDLE
+    pair = check_result(result, name, logged, problems, order, app_profile)
+    if pair and app_profile:
+        pair += (result["executable"],)
+    if not foreground(app_state, name, bundle):
+        problems.append("profile app was not foreground at launch for this device" if app_profile else
+                        "Meer was not foreground at launch for this device")
+    check_commands(rows, name, problems, bundle)
     check_metrics(metrics, problems)
     journey = None
     if profile:
         journey = check_guest_flow(result, evidence, run, problems, profile, require_dev_ready)
-        if journey is not None:
+        if app_profile:
+            check_profile_commands(rows, name, bundle, journey, problems)
+        elif journey is not None:
             check_guest_commands(rows, name, journey, problems, profile)
-    values = None if problems else measure(result["stages"], rows, metrics, journey, result.get("dev_health"))
+    health = None if app_profile else result.get("dev_health")
+    values = None if problems else measure(result["stages"], rows, metrics, journey, health)
+    if values and app_profile:
+        values["launch_to_target_s"] = values.pop("launch_to_login_s")
+        values["created_to_target_s"] = values.pop("created_to_login_s")
     return name, pair, problems, values
 
 
-def qualify(text, count, expected=None, guest=False, require_dev_ready=False, extended=False):
+def qualify(text, count, expected=None, guest=False, require_dev_ready=False, extended=False, *, app_profile=None):
     """Qualify a batch log. expected is an optional (Meer, Hermes) SHA-256 pair.
 
     guest requires every trial to be a passing ci-guest-smoke run; extended requires a passing
-    ci-guest-extended run and implies guest and require_dev_ready. See the module docstring.
+    ci-guest-extended run and implies guest and require_dev_ready.
+    app_profile is a registered profile and requires an explicit (app, Hermes) SHA-256 pair.
     """
     if extended:
         guest = require_dev_ready = True
     guest = guest or require_dev_ready
     profile = EXTENDED_PROFILE if extended else GUEST_PROFILE if guest else None
+    hash_labels = HASH_KEYS
+    executable = None
+    if app_profile:
+        if guest or not expected or len(expected) != 2 or not all(
+                isinstance(h, str) and SHA256.fullmatch(h) for h in expected):
+            raise ValueError("profile qualification requires two hashes and excludes Meer options")
+        journey = tuple((step["action"], f"{step['action']}:{step['id']}", (step["id"],))
+                        for step in app_profile["steps"])
+        if (not journey or journey[0] != ("assert_visible", f"assert_visible:{app_profile['target']}",
+                                          (app_profile["target"],))
+                or any(action not in ("assert_visible", "tap_id") for action, _, _ in journey)):
+            raise ValueError("invalid profile journey")
+        profile = Profile(app_profile["name"], journey, ("journey-evidence.json",), False)
+        hash_labels = ("app", "main.jsbundle")
     blocks, stray = parse_log(text)
     batch = []
     if stray:
@@ -662,17 +782,22 @@ def qualify(text, count, expected=None, guest=False, require_dev_ready=False, ex
     trials, first_attempt, passing = [], {}, set()
     measured = []
     for number, block in enumerate(blocks, 1):
-        name, pair, problems, values = check_trial(block, profile, require_dev_ready)
+        name, pair, problems, values = check_trial(block, profile, require_dev_ready, app_profile)
         if name in first_attempt:
             problems.append(f"device repeated from attempt {first_attempt[name]}")
         else:
             first_attempt[name] = number
         if pair:
-            for index, value in enumerate(pair):
+            if app_profile:
+                if executable is None:
+                    executable = pair[2]
+                elif pair[2] != executable:
+                    problems.append("executable filename differs from the batch reference")
+            for index, value in enumerate(pair[:2]):
                 if reference[index] is None:
                     reference[index] = value
                 elif value != reference[index]:
-                    problems.append(f"{HASH_KEYS[index]} hash differs from the batch reference")
+                    problems.append(f"{hash_labels[index]} hash differs from the batch reference")
         if not problems:
             passing.add(name)
             measured.append(values)
@@ -685,12 +810,13 @@ def qualify(text, count, expected=None, guest=False, require_dev_ready=False, ex
         "listed_trials": len(blocks),
         "passed_trials": passed,
         "distinct_passing_devices": len(passing),
-        "reference_sha256": dict(zip(HASH_KEYS, reference)) if all(reference) else None,
+        "reference_sha256": dict(zip(hash_labels, reference)) if all(reference) else None,
         "qualified": qualified,
         "measurements": describe(measured) if qualified else None,
         "batch_violations": batch,
         "trials": trials,
         **({"flow": profile.label} if profile else {}),
+        **({"profile": app_profile["name"]} if app_profile else {}),
         **({"require_dev_ready": True} if require_dev_ready else {}),
     }
 
@@ -706,6 +832,8 @@ def main(argv=None):
     parser.add_argument("log", type=Path, help="batch log written by trial.py")
     parser.add_argument("--count", type=int, required=True, choices=range(1, 301), metavar="N",
                         help="required number of distinct passing trials (1-300)")
+    parser.add_argument("--profile", metavar="NAME", help="require each trial to pass the named app profile")
+    parser.add_argument("--expect-app-sha256", type=sha256_arg, help="required profile executable SHA-256")
     parser.add_argument("--expect-meer-sha256", type=sha256_arg,
                         help="required Meer executable SHA-256 (default: first trial's)")
     parser.add_argument("--expect-hermes-sha256", type=sha256_arg,
@@ -718,6 +846,20 @@ def main(argv=None):
                         help="require each trial to be a passing flows/ci-guest-extended.json run, "
                              "with ordered device commands (implies --guest --require-dev-ready)")
     args = parser.parse_args(argv)
+    app_profile = None
+    if args.profile is not None:
+        if args.guest or args.extended_guest or args.require_dev_ready or args.expect_meer_sha256:
+            parser.error("--profile cannot be combined with Meer options")
+        if not args.expect_app_sha256 or not args.expect_hermes_sha256:
+            parser.error("--profile requires --expect-app-sha256 and --expect-hermes-sha256")
+        from app_profiles import get_profile
+
+        try:
+            app_profile = get_profile(args.profile)
+        except ValueError:
+            parser.error("unknown app profile")
+    elif args.expect_app_sha256:
+        parser.error("--expect-app-sha256 requires --profile")
     try:
         text = args.log.read_bytes().decode("utf-8", errors="replace")
     except OSError as exc:
@@ -728,8 +870,9 @@ def main(argv=None):
                   "trials": []}
     else:
         report = qualify(text, args.count,
-                         (args.expect_meer_sha256, args.expect_hermes_sha256), guest=args.guest,
-                         require_dev_ready=args.require_dev_ready, extended=args.extended_guest)
+                         (args.expect_app_sha256 or args.expect_meer_sha256, args.expect_hermes_sha256), guest=args.guest,
+                         require_dev_ready=args.require_dev_ready, extended=args.extended_guest,
+                         app_profile=app_profile)
         report["log"] = args.log.name
     print(json.dumps(report, indent=2))
     return 0 if report["qualified"] else 1
