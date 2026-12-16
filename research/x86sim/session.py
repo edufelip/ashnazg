@@ -107,7 +107,7 @@ def start(root, app):
     if os.path.lexists(marker):
         raise RuntimeError("session already recorded")
     t = Trial(root)
-    check_host(json.loads(t.command("check", "--json", timeout=90)))
+    check_host(json.loads(t.command("check", "--json", timeout=90, accept=(0, 1))))
     if any(os.path.lexists(p) for p in (t.device, t.state, t.prefix)):
         raise RuntimeError("device name collision")
     try:
