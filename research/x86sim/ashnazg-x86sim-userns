@@ -1,0 +1,7 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+# Only the fixed-function, statically linked x86Sim helper installed by root.
+profile ashnazg-x86sim-userns /usr/local/libexec/ashnazg-x86sim/unshare flags=(unconfined) {
+  userns,
+}

@@ -10,6 +10,34 @@ image=x86sim-0.13.1-x86_64.AppImage
 digest=6265556cdfb652a0ef803bad0913399bff5a14c46b630c879009668227d8e60b
 mkdir -p "$root"/{home,tmp,release,state}
 export HOME="$root/home" TMPDIR="$root/tmp"
+engine_path="$HOME/.local/bin:/usr/bin:/bin"
+helper_dir=/usr/local/libexec/ashnazg-x86sim
+darling_id_file="$root/release/squashfs-root/usr/share/x86sim/DARLING_ID"
+if [[ -f $helper_dir/unshare && -x $helper_dir/unshare && -f $darling_id_file && -r $darling_id_file ]] &&
+    darling_id=$(cat -- "$darling_id_file") &&
+    [[ $darling_id =~ ^[0-9a-f]{16}$ ]] &&
+    "$helper_dir/unshare" --matches "$root/state/cache/x86sim" "$darling_id" >/dev/null 2>&1; then
+    engine_path="$helper_dir:$engine_path"
+fi
+
+namespace_probe() {
+    {
+        /usr/bin/env -i PATH="$engine_path" HOME="$HOME" TMPDIR="$TMPDIR" \
+            /usr/bin/timeout --kill-after=1s 5s unshare "$@" true
+    } >/dev/null 2>&1
+}
+
+if [[ ${1:-} == check ]] &&
+    ! { [[ -d /opt ]] && namespace_probe -r -m &&
+        namespace_probe -r -m -p -f --mount-proc; }; then
+    if [[ ${2:-} == --json ]]; then
+        printf '%s\n' '{"schema":1,"ready":false,"checks":[{"name":"Darling user namespace","level":"fail"}]}'
+    else
+        printf '%s\n' 'Darling user namespace preflight failed' >&2
+    fi
+    exit 1
+fi
+
 if [[ ${1:-} == prepare-engine ]]; then
     cd "$root/release"
     if [[ ! -e $image ]]; then
@@ -38,7 +66,7 @@ if [[ ${ASHNAZG_X86SIM_DNS_CACHE:-0} == 1 ]]; then
         exit 2
     }
 fi
-exec "${prefix[@]}" env -i PATH="$HOME/.local/bin:/usr/bin:/bin" USER="$(id -un)" HOME="$HOME" TMPDIR="$TMPDIR" LANG=C.UTF-8 \
+exec "${prefix[@]}" env -i PATH="$engine_path" USER="$(id -un)" HOME="$HOME" TMPDIR="$TMPDIR" LANG=C.UTF-8 \
     GOMEMLIMIT=800MiB GOMAXPROCS=2 \
     XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:?}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
     XDG_DATA_HOME="$root/state/data" XDG_CONFIG_HOME="$root/state/config" XDG_CACHE_HOME="$root/state/cache" \

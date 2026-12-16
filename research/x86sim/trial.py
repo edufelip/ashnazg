@@ -129,8 +129,10 @@ def helper_processes(state):
 
 def check_host(report):
     if report.get("schema") != 1 or report.get("ready") is not True:
-        raise RuntimeError("host check failed: " + ", ".join(
-            c["name"] for c in report.get("checks", []) if c["level"] == "fail"))
+        failed = [c["name"] for c in report.get("checks", []) if c["level"] == "fail"]
+        if "Darling user namespace" in failed:
+            raise RuntimeError("Darling user namespace preflight failed")
+        raise RuntimeError("host check failed: " + ", ".join(failed))
     status = report["limits"]
     limits = status["limits"]
     if not status["can_boot"] or limits["max_devices"] != 1 or limits["min_free_mb"] < 6144:

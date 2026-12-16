@@ -45,6 +45,31 @@ cp "$X86SIM_TRIAL_ROOT"/map-export/_expo/static/js/ios/*.hbc "$copy/main.jsbundl
 
 The export must use compatible Hermes bytecode and the same native resources. The tested revision uses bytecode version 96. This procedure does not build native libraries or replace assets. Run the next commands from this directory.
 
+## Darling namespace preflight on Linux
+
+The engine pins Darling to user namespace mode. Before a trial or session creates a device, `check` verifies that the runner can create private user and mount namespaces, then create a PID namespace and mount a private proc filesystem. Either failure stops startup with `Darling user namespace preflight failed`. Run the check as the runner account in its normal service context. A desktop shell may have a different AppArmor profile.
+
+### Optional Ubuntu runner helper for x86Sim 0.13.1
+
+Use this only on a runner whose AppArmor policy blocks the stock probes. The application profile targets one root-owned, statically linked program. It runs without setuid or file capabilities. The system unshare binary and the host's global policy stay unchanged.
+
+Build from this directory as the intended runner account after preparing the AppImage. The binary embeds the account UID, canonical cache path and Darling build ID. Keep the build artifact private. For a fresh installation, review the helper and profile before installing them as an administrator.
+
+```sh
+stage=$(mktemp -d)
+./build-userns.sh "$stage/unshare"
+dest=/usr/local/libexec/ashnazg-x86sim
+sudo install -d -o root -g root -m 0755 "$dest"
+sudo install -o root -g "$(id -g)" -m 0750 "$stage/unshare" "$dest/unshare"
+sudo install -o root -g root -m 0644 ashnazg-x86sim-userns /etc/apparmor.d/ashnazg-x86sim-userns
+sudo apparmor_parser -a -T /etc/apparmor.d/ashnazg-x86sim-userns
+./engine check --json
+```
+
+The engine selects the helper only for a matching account, root and build. Other installations use their usual PATH and must pass the same probes. The helper handles only the two probes and the per-build holder used by Darling. It ignores the supplied shell program and runs no external commands. The holder binds the prepared Darling tree over `/opt` in its private mount namespace, publishes its PID and waits for termination. The upstream launcher reuses the holder across trials. No device is created by either probe.
+
+Repeat the compatibility check after upgrading Darling. To retire this helper, first drain the associated sessions, then unload its profile using `sudo apparmor_parser -R /etc/apparmor.d/ashnazg-x86sim-userns` and remove only the two files installed above.
+
 ## Install the CLI
 
 After preparing the root, run these commands at the Ashnazg repository root with the pinned Rust toolchain. Install into a new directory. The installer refuses to overwrite a previous version. The default location is `$HOME/.local/opt/ashnazg-x86sim`. The root file is for the canary script. Set the environment variable or supply `--root` to the CLI itself.

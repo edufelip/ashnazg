@@ -1,20 +1,27 @@
 use std::{
     env,
     ffi::OsString,
-    fs::{self, OpenOptions},
+    fs::{self, File, OpenOptions, TryLockError},
+    io::{ErrorKind, Write},
     path::{Path, PathBuf},
-    process::{Child, Command, ExitStatus, Stdio},
+    process::Command,
     thread,
     time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Args, Subcommand, value_parser};
+use serde::{Deserialize, Serialize};
+
+mod scratch;
+mod unit;
+use unit::{Status, Unit};
 
 /// Point geometry the guest reports for the simulated screen.
 const SCREEN_WIDTH: f64 = 402.0;
 const SCREEN_HEIGHT: f64 = 874.0;
 const READY_MARKER: &str = "iOS simulator is up";
+const SESSION_FILE: &str = "session.json";
 const PID_FILE: &str = "session.pid";
 const LOG_FILE: &str = "session.log";
 
@@ -89,42 +96,55 @@ pub struct StartArgs {
 
 pub fn run(args: LinuxSimArgs) -> Result<()> {
     ensure_supported(env::consts::OS, env::consts::ARCH)?;
-    let root = resolve_root(args.root)?;
+    let root = resolve_root(args.root)?
+        .canonicalize()
+        .context("cannot resolve the simulator backend root")?;
     match args.command {
         LinuxSimCommand::Start(start) => start_session(&root, &start),
-        LinuxSimCommand::Stop => stop_session(),
-        LinuxSimCommand::Status => forward("status", &ctl_argv(&root, &["status".into()])),
+        LinuxSimCommand::Stop => stop_session(&root),
+        LinuxSimCommand::Status => forward(&root, "status", &ctl_argv(&root, &["status".into()])),
         LinuxSimCommand::Install { app } => forward(
+            &root,
             "install",
             &sim_ctl_argv(&root, &["install".into(), app.into()]),
         ),
-        LinuxSimCommand::Reset { app } => {
-            forward("reset", &sim_ctl_argv(&root, &["reset".into(), app.into()]))
-        }
+        LinuxSimCommand::Reset { app } => forward(
+            &root,
+            "reset",
+            &sim_ctl_argv(&root, &["reset".into(), app.into()]),
+        ),
         LinuxSimCommand::Screenshot { path } => forward(
+            &root,
             "screenshot",
             &ctl_argv(&root, &["screenshot".into(), path.into()]),
         ),
         LinuxSimCommand::Tap { x, y } => {
             check_point(x, y)?;
-            forward("tap", &tap_argv(&root, x, y))
+            forward(&root, "tap", &tap_argv(&root, x, y))
         }
-        LinuxSimCommand::TapId { id } => {
-            forward("tap-id", &ctl_argv(&root, &["tap-id".into(), id.into()]))
-        }
+        LinuxSimCommand::TapId { id } => forward(
+            &root,
+            "tap-id",
+            &ctl_argv(&root, &["tap-id".into(), id.into()]),
+        ),
         LinuxSimCommand::TapText { text } => forward(
+            &root,
             "tap-text",
             &ctl_argv(&root, &["tap-text".into(), text.into()]),
         ),
         LinuxSimCommand::Swipe { x1, y1, x2, y2, ms } => {
             check_swipe(x1, y1, x2, y2, ms)?;
-            forward("swipe", &swipe_argv(&root, x1, y1, x2, y2, ms))
+            forward(&root, "swipe", &swipe_argv(&root, x1, y1, x2, y2, ms))
         }
         LinuxSimCommand::Type { text } => {
             check_text(&text)?;
-            forward("type", &ctl_argv(&root, &["text".into(), text.into()]))
+            forward(
+                &root,
+                "type",
+                &ctl_argv(&root, &["text".into(), text.into()]),
+            )
         }
-        LinuxSimCommand::Tree => forward("tree", &ctl_argv(&root, &["tree".into()])),
+        LinuxSimCommand::Tree => forward(&root, "tree", &ctl_argv(&root, &["tree".into()])),
     }
 }
 
@@ -219,9 +239,10 @@ fn start_argv(root: &Path, args: &StartArgs) -> Vec<OsString> {
     argv
 }
 
-fn forward(what: &str, argv: &[OsString]) -> Result<()> {
+fn forward(root: &Path, what: &str, argv: &[OsString]) -> Result<()> {
     let (program, rest) = argv.split_first().context("empty command")?;
     let status = Command::new(program)
+        .env("R", root)
         .args(rest)
         .status()
         .with_context(|| format!("failed to run {what}"))?;
@@ -387,12 +408,6 @@ fn read_log(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn cmdline_matches_session(cmdline: &[u8]) -> bool {
-    cmdline
-        .split(|byte| *byte == 0)
-        .any(|arg| arg.ends_with(b"run-sim.sh"))
-}
-
 fn state_dir_in(xdg_state_home: Option<OsString>, home: Option<OsString>) -> PathBuf {
     let base = xdg_state_home
         .map(PathBuf::from)
@@ -405,246 +420,243 @@ fn state_dir() -> PathBuf {
     state_dir_in(env::var_os("XDG_STATE_HOME"), env::var_os("HOME"))
 }
 
-fn read_pid(path: &Path) -> Result<Option<u32>> {
-    match fs::read_to_string(path) {
-        Ok(text) => {
-            let pid = text
-                .trim()
-                .parse()
-                .with_context(|| format!("{} does not hold a PID", path.display()))?;
-            Ok(Some(pid))
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).with_context(|| format!("cannot read {}", path.display())),
     }
 }
 
-#[cfg(unix)]
-fn signal(pid: u32, signal: i32) -> bool {
-    // SAFETY: `pid` is read from our own pidfile and verified against /proc before signalling.
-    unsafe { libc::kill(pid as libc::pid_t, signal) == 0 }
+fn read_pid(path: &Path) -> Result<Option<u32>> {
+    let Some(bytes) = read_optional(path)? else {
+        return Ok(None);
+    };
+    let pid = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|text| text.trim().parse::<i32>().ok())
+        .filter(|pid| *pid > 0)
+        .with_context(|| format!("{} does not hold a valid PID", path.display()))?;
+    Ok(Some(pid as u32))
 }
 
-fn start_session(root: &Path, args: &StartArgs) -> Result<()> {
-    validate_label(&args.label)?;
-    let state = state_dir();
-    fs::create_dir_all(&state).with_context(|| format!("cannot create {}", state.display()))?;
-    let pid_path = state.join(PID_FILE);
-    let log_path = state.join(LOG_FILE);
-    if let Some(pid) = read_pid(&pid_path)? {
-        bail!("a session is already recorded (pid {pid}); run `ashnazg linux-sim stop` first");
-    }
-
-    let argv = start_argv(root, args);
-    let (program, rest) = argv.split_first().context("empty command")?;
-    let log = OpenOptions::new()
+fn lock_state(state: &Path) -> Result<File> {
+    let lock = OpenOptions::new()
         .create(true)
+        .truncate(false)
         .write(true)
-        .truncate(true)
-        .open(&log_path)
-        .with_context(|| format!("cannot open {}", log_path.display()))?;
-    let mut session = Command::new(program);
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        // A background shell may pass SIG_IGN to the CLI. Bash cannot trap an
-        // interrupt ignored on entry, so stop would wait for TERM escalation.
-        // SAFETY: this only calls async-signal-safe signal(2) in the child.
-        unsafe {
-            session.pre_exec(|| {
-                if libc::signal(libc::SIGINT, libc::SIG_DFL) == libc::SIG_ERR {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
+        .open(state.join("session.lock"))
+        .context("cannot open the simulator session lock")?;
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(TryLockError::WouldBlock) => bail!("another simulator start or stop is in progress"),
+        Err(error) => Err(error).context("cannot lock simulator session state"),
     }
-    let mut child = session
-        .args(rest)
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(log.try_clone()?))
-        .stderr(Stdio::from(log))
-        .spawn()
-        .with_context(|| format!("failed to start {}", root.join("p2/run-sim.sh").display()))?;
+}
 
-    fs::write(&pid_path, child.id().to_string())
-        .with_context(|| format!("cannot write {}", pid_path.display()))?;
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SessionRecord {
+    root: PathBuf,
+    unit: String,
+    ready: bool,
+}
 
-    let app_requested = launches_app(args);
-    let deadline = Instant::now() + Duration::from_secs(args.timeout.into());
-    let verdict = loop {
-        match assess_boot(&read_log(&log_path), app_requested) {
-            Boot::Ready => break accept_ready(&mut child),
-            Boot::Failed(reason) => break Verdict::Failed(reason),
-            Boot::Pending => {}
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => break Verdict::Exited(status),
-            Ok(None) => {}
-            Err(error) => break Verdict::Failed(format!("cannot poll the session: {error}")),
-        }
-        if Instant::now() >= deadline {
-            break Verdict::TimedOut;
-        }
-        thread::sleep(Duration::from_millis(250));
-    };
-    match verdict {
-        Verdict::Ready => {}
-        Verdict::Exited(status) => {
-            let _ = fs::remove_file(&pid_path);
+impl SessionRecord {
+    fn load(state: &Path, root: &Path) -> Result<Option<(Self, Unit)>> {
+        let Some(bytes) = read_optional(&state.join(SESSION_FILE))? else {
+            return Ok(None);
+        };
+        let record: Self = serde_json::from_slice(&bytes).map_err(|_| {
+            anyhow!("invalid simulator session.json; inspect the recorded state before retrying")
+        })?;
+        if record.root != root {
             bail!(
-                "session exited before it became ready ({status}); see {}",
-                log_path.display()
+                "the recorded simulator session belongs to a different backend root; retry with its original `--root`"
             );
         }
-        Verdict::Failed(reason) => {
-            return Err(abort_start(&mut child, &pid_path, &reason, &log_path));
+        let unit = Unit::parse(&record.unit)
+            .map_err(|_| anyhow!("invalid unit name in simulator session.json; inspect the recorded state before retrying"))?;
+        Ok(Some((record, unit)))
+    }
+
+    fn save(&self, state: &Path) -> Result<()> {
+        let bytes = serde_json::to_vec(self).context("cannot encode simulator session state")?;
+        write_atomic(state, SESSION_FILE, &bytes)
+    }
+}
+
+fn remove_optional(path: &Path) -> Result<bool> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error).with_context(|| format!("cannot remove {}", path.display())),
+    }
+}
+
+fn write_atomic(state: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+    // The session lock serializes writers, including recovery of an interrupted write.
+    let pending = state.join(format!("{name}.tmp"));
+    remove_optional(&pending)?;
+    let write = || -> std::io::Result<()> {
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&pending)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&pending, state.join(name))?;
+        File::open(state)?.sync_all()
+    };
+    write().with_context(|| format!("cannot persist simulator {name}"))
+}
+
+fn clean_session(
+    state: &Path,
+    root: &Path,
+    unit: &Unit,
+    stop: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    stop().context(
+        "simulator service cleanup could not be verified; retry `ashnazg linux-sim stop`",
+    )?;
+    scratch::reclaim(root, unit).with_context(|| {
+        format!(
+            "cannot recover simulator scratch in {}; resolve the conflict and retry `ashnazg linux-sim stop`",
+            root.display()
+        )
+    })?;
+    // Keep the authoritative record until the compatibility PID file is gone.
+    remove_optional(&state.join(PID_FILE))?;
+    remove_optional(&state.join(SESSION_FILE))?;
+    Ok(())
+}
+
+fn refuses_restart(ready: bool, status: impl FnOnce() -> Result<Status>) -> Result<bool> {
+    Ok(ready && matches!(status()?, Status::Running(_)))
+}
+
+fn check_legacy_session(state: &Path, root: &Path) -> Result<bool> {
+    let pid_path = state.join(PID_FILE);
+    if let Some(pid) = read_pid(&pid_path)? {
+        match fs::metadata(format!("/proc/{pid}")) {
+            Ok(_) => bail!(
+                "legacy simulator PID {pid} is still in use; verify and stop the original session before retrying"
+            ),
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error).context("cannot verify the legacy simulator PID"),
         }
-        Verdict::TimedOut => {
+    }
+    // The backend also refuses these paths. Without our record, neither an
+    // old descriptor nor a missing launcher proves who owns the guest.
+    scratch::check_unrecorded(root)?;
+    remove_optional(&pid_path)
+}
+
+fn wait_ready(
+    state: &Path,
+    log_path: &Path,
+    args: &StartArgs,
+    mut status: impl FnMut() -> Result<Status>,
+) -> Result<u32> {
+    let app_requested = launches_app(args);
+    let deadline = Instant::now() + Duration::from_secs(args.timeout.into());
+    let mut recorded_pid = None;
+    loop {
+        let boot = assess_boot(&read_log(log_path), app_requested);
+        if let Boot::Failed(reason) = boot {
+            bail!("{reason}");
+        }
+        let pid = match status().context("cannot poll the simulator service")? {
+            Status::Running(pid) => pid,
+            Status::Gone | Status::Draining => bail!("session exited before it became ready"),
+        };
+        if recorded_pid != Some(pid) {
+            write_atomic(state, PID_FILE, pid.to_string().as_bytes())?;
+            recorded_pid = Some(pid);
+        }
+        if boot == Boot::Ready {
+            return Ok(pid);
+        }
+        if Instant::now() >= deadline {
             let waited = if app_requested {
                 "the simulator and its app launch (no app exit=0 confirmation)"
             } else {
                 "the simulator"
             };
-            let reason = format!("timed out after {}s waiting for {waited}", args.timeout);
-            return Err(abort_start(&mut child, &pid_path, &reason, &log_path));
+            bail!("timed out after {}s waiting for {waited}", args.timeout);
         }
+        thread::sleep(Duration::from_millis(250));
     }
+}
+
+fn start_session(root: &Path, args: &StartArgs) -> Result<()> {
+    validate_label(&args.label)?;
+    let state = state_dir();
+    fs::create_dir_all(&state).context("cannot create the simulator state directory")?;
+    let state = state
+        .canonicalize()
+        .context("cannot resolve the simulator state directory")?;
+    let _lock = lock_state(&state)?;
+
+    if let Some((record, unit)) = SessionRecord::load(&state, root)? {
+        if refuses_restart(record.ready, || unit.status())? {
+            bail!("a session is already recorded and running; run `ashnazg linux-sim stop` first");
+        }
+        clean_session(&state, root, &unit, || unit.stop())?;
+    }
+    check_legacy_session(&state, root)?;
+
+    let log_path = state.join(LOG_FILE);
+    let unit = Unit::new()?;
+    let mut record = SessionRecord {
+        root: root.to_owned(),
+        unit: unit.name().to_owned(),
+        ready: false,
+    };
+    record.save(&state)?;
+    let started = (|| -> Result<u32> {
+        write_atomic(&state, LOG_FILE, b"").context("cannot truncate the simulator log")?;
+        unit.launch(&record.root, args, &log_path)
+            .map_err(|_| anyhow!("cannot launch the simulator service; check that systemd-run and the user systemd manager are available"))?;
+        let pid = wait_ready(&state, &log_path, args, || unit.status())?;
+        record.ready = true;
+        record.save(&state)?;
+        Ok(pid)
+    })();
+    let pid = match started {
+        Ok(pid) => pid,
+        Err(error) => {
+            if let Err(cleanup) = clean_session(&state, &record.root, &unit, || unit.stop()) {
+                bail!("{error:#}; {cleanup:#}; see {}", log_path.display());
+            }
+            bail!("{error:#}; see {}", log_path.display());
+        }
+    };
 
     println!(
         "linux iOS simulator ready  label={}  pid={}  log={}",
         args.label,
-        child.id(),
+        pid,
         log_path.display()
     );
     Ok(())
 }
 
-#[cfg(unix)]
-fn signal_session_int(pid: u32) {
-    signal(pid, libc::SIGINT);
-}
+fn stop_session(root: &Path) -> Result<()> {
+    let state = state_dir();
+    fs::create_dir_all(&state).context("cannot create the simulator state directory")?;
+    let _lock = lock_state(&state)?;
 
-/// The outcome of waiting for a freshly started session.
-enum Verdict {
-    Ready,
-    Exited(ExitStatus),
-    Failed(String),
-    TimedOut,
-}
-
-/// A complete boot is accepted only while the child is still running. A child that exited after printing
-/// the banner did not stay up, so it is reported as exited rather than ready.
-fn accept_ready(child: &mut Child) -> Verdict {
-    match child.try_wait() {
-        Ok(None) => Verdict::Ready,
-        Ok(Some(status)) => Verdict::Exited(status),
-        Err(error) => Verdict::Failed(format!("cannot poll the session: {error}")),
-    }
-}
-
-/// Tears down a session whose start failed, then returns the error to report. The child is reaped before
-/// its pidfile goes, so a session that will not die stays recorded for `stop`.
-fn abort_start(child: &mut Child, pid_path: &Path, reason: &str, log_path: &Path) -> anyhow::Error {
-    match stop_child(child, pid_path) {
-        Ok(()) => anyhow!("{reason}; see {}", log_path.display()),
-        Err(teardown) => anyhow!("{reason}; {teardown:#}; see {}", log_path.display()),
-    }
-}
-
-#[cfg(unix)]
-fn stop_child(child: &mut Child, pid_path: &Path) -> Result<()> {
-    // The same scoped SIGINT as the timeout path; run-sim.sh's EXIT trap shuts the session down.
-    signal_session_int(child.id());
-    if !wait_child(child, Duration::from_secs(30))? {
-        signal(child.id(), libc::SIGTERM);
-        if !wait_child(child, Duration::from_secs(15))? {
-            bail!(
-                "session {} ignored SIGINT and SIGTERM during start; its pidfile is kept so `ashnazg linux-sim stop` can retry",
-                child.id()
-            );
-        }
-    }
-    let _ = fs::remove_file(pid_path);
-    Ok(())
-}
-
-#[cfg(unix)]
-fn wait_child(child: &mut Child, limit: Duration) -> Result<bool> {
-    let deadline = Instant::now() + limit;
-    loop {
-        if child.try_wait()?.is_some() {
-            return Ok(true);
-        }
-        if Instant::now() >= deadline {
-            return Ok(false);
-        }
-        thread::sleep(Duration::from_millis(200));
-    }
-}
-
-#[cfg(not(unix))]
-fn stop_child(child: &mut Child, pid_path: &Path) -> Result<()> {
-    let _ = child.kill();
-    let _ = child.wait();
-    let _ = fs::remove_file(pid_path);
-    Ok(())
-}
-
-fn stop_session() -> Result<()> {
-    let pid_path = state_dir().join(PID_FILE);
-    let Some(pid) = read_pid(&pid_path)? else {
+    if let Some((_, unit)) = SessionRecord::load(&state, root)? {
+        clean_session(&state, root, &unit, || unit.stop())?;
+        println!("stopped simulator session");
+    } else if check_legacy_session(&state, root)? {
+        println!("removed the stale simulator pidfile");
+    } else {
         println!("no recorded simulator session");
-        return Ok(());
-    };
-    match fs::read(format!("/proc/{pid}/cmdline")) {
-        Ok(cmdline) if cmdline_matches_session(&cmdline) => {
-            terminate(pid)?;
-            let _ = fs::remove_file(&pid_path);
-            println!("stopped simulator session {pid}");
-            Ok(())
-        }
-        Ok(_) => {
-            let _ = fs::remove_file(&pid_path);
-            bail!("pid {pid} is not a run-sim.sh session; removed the stale pidfile")
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let _ = fs::remove_file(&pid_path);
-            println!("simulator session {pid} is not running; removed the stale pidfile");
-            Ok(())
-        }
-        Err(error) => Err(error).with_context(|| format!("cannot read /proc/{pid}/cmdline")),
     }
-}
-
-#[cfg(unix)]
-fn terminate(pid: u32) -> Result<()> {
-    signal(pid, libc::SIGINT);
-    if wait_gone(pid, Duration::from_secs(15)) {
-        return Ok(());
-    }
-    signal(pid, libc::SIGTERM);
-    if wait_gone(pid, Duration::from_secs(15)) {
-        return Ok(());
-    }
-    bail!("session {pid} ignored SIGINT and SIGTERM; it is still running")
-}
-
-#[cfg(unix)]
-fn wait_gone(pid: u32, limit: Duration) -> bool {
-    let deadline = Instant::now() + limit;
-    while Instant::now() < deadline {
-        if !signal(pid, 0) {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(200));
-    }
-    !signal(pid, 0)
-}
-
-#[cfg(not(unix))]
-fn terminate(_pid: u32) -> Result<()> {
-    bail!("stopping a session requires a unix host")
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1156,72 +1168,133 @@ mod tests {
         assert_eq!(assess_boot(stray_only, true), Boot::Pending);
     }
 
-    #[cfg(unix)]
     #[test]
-    fn banner_is_ready_only_while_the_child_is_running() {
-        // The banner says Ready, but the child already exited: the start must not be accepted.
-        assert_eq!(assess_boot(&banner_with_app(0), true), Boot::Ready);
-        let mut exited = Command::new("true").spawn().unwrap();
-        exited.wait().unwrap();
-        assert!(matches!(
-            accept_ready(&mut exited),
-            Verdict::Exited(status) if status.success()
-        ));
+    fn boot_banner_requires_a_running_service_and_records_its_main_pid() {
+        let state = tempfile::tempdir().unwrap();
+        let log = state.path().join(LOG_FILE);
+        fs::write(&log, banner_with_app(0)).unwrap();
 
-        let mut running = Command::new("sleep")
-            .arg("60")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        assert!(matches!(accept_ready(&mut running), Verdict::Ready));
-        running.kill().unwrap();
-        running.wait().unwrap();
-    }
+        let exited: [fn() -> Status; 2] = [|| Status::Gone, || Status::Draining];
+        for status in exited {
+            let error =
+                wait_ready(state.path(), &log, &default_start(), || Ok(status())).unwrap_err();
+            assert!(error.to_string().contains("exited before it became ready"));
+            assert_eq!(read_pid(&state.path().join(PID_FILE)).unwrap(), None);
+        }
 
-    #[cfg(unix)]
-    #[test]
-    fn failed_start_reaps_its_child_and_drops_the_pidfile() {
-        let temporary = tempfile::tempdir().unwrap();
-        let pid_path = temporary.path().join(PID_FILE);
-        let log_path = temporary.path().join(LOG_FILE);
-        let mut child = Command::new("sleep")
-            .arg("60")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        fs::write(&pid_path, child.id().to_string()).unwrap();
-        let error = abort_start(
-            &mut child,
-            &pid_path,
-            "app launch failed (exit 4)",
-            &log_path,
-        )
-        .to_string();
-        assert!(
-            error.starts_with("app launch failed (exit 4); see "),
-            "{error}"
-        );
-        assert!(
-            child.try_wait().unwrap().is_some(),
-            "the child must be reaped"
-        );
-        assert!(!pid_path.exists(), "no pidfile may outlive its child");
+        let pid = wait_ready(state.path(), &log, &default_start(), || {
+            Ok(Status::Running(4242))
+        })
+        .unwrap();
+        assert_eq!(pid, 4242);
+        assert_eq!(read_pid(&state.path().join(PID_FILE)).unwrap(), Some(pid));
     }
 
     #[test]
-    fn session_ownership_requires_run_sim_in_the_cmdline() {
-        let mut cmdline = b"bash\0/research/ios-sim-linux/p2/run-sim.sh\0--port\0".to_vec();
-        cmdline.extend(b"8765\0");
-        assert!(cmdline_matches_session(&cmdline));
-        assert!(!cmdline_matches_session(
-            b"bash\0/research/ios-sim-linux/p2/sim-ctl.sh\0status\0"
-        ));
-        assert!(!cmdline_matches_session(b""));
-        assert!(!cmdline_matches_session(b"run-sim.sh-marker\0"));
+    fn recovery_preserves_a_ready_running_service() {
+        assert!(refuses_restart(true, || Ok(Status::Running(4242))).unwrap());
+        assert!(!refuses_restart(true, || Ok(Status::Gone)).unwrap());
+        assert!(!refuses_restart(true, || Ok(Status::Draining)).unwrap());
+        assert!(
+            !refuses_restart(false, || panic!(
+                "interrupted starts go straight to verified stop"
+            ))
+            .unwrap()
+        );
+        assert!(refuses_restart(true, || bail!("status unavailable")).is_err());
+    }
+
+    #[test]
+    fn cleanup_keeps_state_until_service_stop_is_verified() {
+        let state = tempfile::tempdir().unwrap();
+        let session_path = state.path().join(SESSION_FILE);
+        let pid_path = state.path().join(PID_FILE);
+        fs::write(&session_path, "{}").unwrap();
+        fs::write(&pid_path, "4242").unwrap();
+
+        let unit =
+            Unit::parse("ashnazg-linux-sim-0123456789abcdef0123456789abcdef.service").unwrap();
+        assert!(
+            clean_session(state.path(), state.path(), &unit, || bail!(
+                "cgroup remains populated"
+            ))
+            .is_err()
+        );
+        assert!(session_path.exists());
+        assert!(pid_path.exists());
+
+        clean_session(state.path(), state.path(), &unit, || Ok(())).unwrap();
+        assert!(!session_path.exists());
+        assert!(!pid_path.exists());
+    }
+
+    #[test]
+    fn session_record_validates_root_and_unit_name() {
+        let state = tempfile::tempdir().unwrap();
+        let unit =
+            Unit::parse("ashnazg-linux-sim-0123456789abcdef0123456789abcdef.service").unwrap();
+        let mut record = SessionRecord {
+            root: root(),
+            unit: unit.name().to_owned(),
+            ready: false,
+        };
+        record.save(state.path()).unwrap();
+        let (loaded, _) = SessionRecord::load(state.path(), &root()).unwrap().unwrap();
+        assert!(!loaded.ready);
+        assert!(SessionRecord::load(state.path(), Path::new("/elsewhere")).is_err());
+
+        record.ready = true;
+        record.save(state.path()).unwrap();
+        let (loaded, _) = SessionRecord::load(state.path(), &root()).unwrap().unwrap();
+        assert!(loaded.ready);
+
+        record.unit = "unrelated.service".into();
+        record.save(state.path()).unwrap();
+        assert!(SessionRecord::load(state.path(), &root()).is_err());
+    }
+
+    #[test]
+    fn session_lock_excludes_other_transitions_until_released() {
+        let state = tempfile::tempdir().unwrap();
+        let lock = lock_state(state.path()).unwrap();
+        assert!(lock_state(state.path()).is_err());
+        drop(lock);
+        assert!(lock_state(state.path()).is_ok());
+    }
+
+    #[test]
+    fn unrecorded_scratch_blocks_start_without_touching_the_guest() {
+        let state = tempfile::tempdir().unwrap();
+        let run = state.path().join("p2/run");
+        fs::create_dir_all(&run).unwrap();
+        for name in [
+            "session.env",
+            "fb.shm",
+            "hid.pipe",
+            "mDNSResponder",
+            ".ashnazg-owner",
+        ] {
+            let path = run.join(name);
+            fs::write(&path, "previous owner").unwrap();
+            let err = check_legacy_session(state.path(), state.path()).unwrap_err();
+            assert!(err.to_string().contains(name), "{err}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), "previous owner");
+            fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn legacy_pid_in_use_is_preserved_and_absent_pid_is_removed() {
+        let state = tempfile::tempdir().unwrap();
+        let pid_path = state.path().join(PID_FILE);
+        fs::write(&pid_path, std::process::id().to_string()).unwrap();
+        assert!(check_legacy_session(state.path(), state.path()).is_err());
+        assert!(pid_path.exists());
+
+        fs::write(&pid_path, i32::MAX.to_string()).unwrap();
+        assert!(check_legacy_session(state.path(), state.path()).unwrap());
+        assert!(!pid_path.exists());
     }
 
     #[test]

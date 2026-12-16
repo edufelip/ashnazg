@@ -25,6 +25,7 @@ fb_shm="$run_dir/fb.shm"
 hid_pipe="$run_dir/hid.pipe"
 mdns_sock="$run_dir/mDNSResponder"
 session_env="$run_dir/session.env"
+owner_marker="$run_dir/.ashnazg-owner"
 seed_device="$R/a5/app-launch/simdevice/s2-mig1"
 SETTLE="${SETTLE:-5}"   # between the two launchctl list health checks
 REQ_TIMEOUT=25     # per simspawn health call
@@ -123,7 +124,87 @@ app_timeout_pid=""   # the backgrounded app install timeout while it runs (see i
 app_rc=""
 dev_cloned=no
 run_files_created=no
+owner_published=no
+session_env_tmp=""
 bundle_id=""
+
+check_run_slots() {
+    local slot
+    for slot in "$dev" "$session_env" "$fb_shm" "$hid_pipe" "$mdns_sock" "$owner_marker"; do
+        if [ -e "$slot" ] || [ -L "$slot" ]; then
+            die "session path already exists: $slot"
+        fi
+    done
+}
+
+# Called with the run lock held. stdin is the unified cgroup membership listing.
+prepare_run_slots() {
+    local line service="" marker_tmp
+    while IFS= read -r line; do
+        [[ "$line" == 0::/* ]] || continue
+        line=${line##*/}
+        if [[ "$line" =~ ^ashnazg-linux-sim-[0-9a-f]{32}\.service$ ]]; then
+            service=$line
+        fi
+        break
+    done
+    if [ -n "$service" ] && [ "$label" = mig1 ]; then
+        die "managed sessions cannot use the seed label: $label"
+    fi
+    check_run_slots
+    [ -n "$service" ] || return 0
+    mkdir -p "$run_dir" || die "cannot create $run_dir"
+    # Stage beside run/ so an interrupted publication cannot leave debris in it.
+    marker_tmp=$(mktemp "$run_dir.owner.XXXXXX") || die "cannot stage owner marker"
+    if ! printf '%s\n%s\n' "$service" "$label" > "$marker_tmp" ||
+        ! ln -T -- "$marker_tmp" "$owner_marker"; then
+        rm -f -- "$marker_tmp"
+        die "cannot publish owner marker: $owner_marker"
+    fi
+    rm -f -- "$marker_tmp"
+    owner_published=yes
+}
+
+finish_run_slots() {
+    local slot
+    if [ "$owner_published" = yes ]; then
+        for slot in "$dev" "$session_env" "$session_env_tmp" "$fb_shm" "$hid_pipe" "$mdns_sock"; do
+            if [ -e "$slot" ] || [ -L "$slot" ]; then
+                return
+            fi
+        done
+        if [ -n "$prefix" ] && { [ -e "$prefix" ] || [ -L "$prefix" ] ||
+            [ -e "$prefix.workdir" ] || [ -L "$prefix.workdir" ]; }; then
+            return
+        fi
+        rm -f -- "$owner_marker"
+    fi
+    if [ "$run_files_created" = yes ] || [ "$owner_published" = yes ]; then
+        rmdir "$run_dir" 2>/dev/null || true
+    fi
+}
+
+publish_session_env() {
+    session_env_tmp=$(mktemp -- "$session_env.XXXXXX") || return 1
+    if {
+        printf 'LABEL=%q\n' "$label" &&
+        printf 'PREFIX=%q\n' "$prefix" &&
+        printf 'DEVICE=%q\n' "$device" &&
+        printf 'SVC=%q\n' "$svc" &&
+        printf 'OUT=%q\n' "$out" &&
+        printf 'HOST=%q\n' "$host" &&
+        printf 'PORT=%q\n' "$port" &&
+        printf 'MDNS_LOG=%q\n' "$out/mdns-shim.log" &&
+        printf 'FB_SHM=%q\n' "$fb_shm" &&
+        printf 'HID_PIPE=%q\n' "$hid_pipe" &&
+        printf 'SESSION_ROOT=%q\n' "$W" &&
+        { [ -z "$inspector_env" ] || printf 'INSPECTOR_PORT=%q\n' "$inspector_env"; }
+    } > "$session_env_tmp" && mv -T -- "$session_env_tmp" "$session_env"; then
+        session_env_tmp=""
+        return 0
+    fi
+    return 1
+}
 
 signal_session() {  # $1 = signal name; only this session's processes (prefix / device match)
     local sig="$1" p c
@@ -178,7 +259,10 @@ cleanup() {
     # Resetting TERM to default here let a second SIGTERM kill this shell halfway through.
     trap '' INT TERM HUP
     stop_app_install
-    [ "$dev_cloned" = yes ] || exit "$rc"   # nothing was created: nothing to undo
+    if [ "$dev_cloned" != yes ]; then
+        finish_run_slots
+        exit "$rc"
+    fi
     printf '\nshutting down (label=%s)...\n' "$label"
     if [ -n "$viewer_pid" ] && kill -0 "$viewer_pid" 2>/dev/null; then
         kill -TERM "$viewer_pid" 2>/dev/null
@@ -194,12 +278,15 @@ cleanup() {
         timeout --foreground --kill-after=3s 20s "${base[@]}" "$launcher" shutdown </dev/null > "$out/shutdown.log" 2>&1
         printf 'darling shutdown exit=%s\n' "$?"
     fi
-    signal_session TERM
-    sleep 2
-    signal_session KILL
+    # systemd handles any remaining processes in a managed session's cgroup.
+    if [ "$owner_published" != yes ]; then
+        signal_session TERM
+        sleep 2
+        signal_session KILL
+    fi
+    [ -z "$session_env_tmp" ] || rm -f -- "$session_env_tmp"
     if [ "$run_files_created" = yes ]; then
         rm -f "$fb_shm" "$hid_pipe" "$mdns_sock" "$session_env"
-        rmdir "$run_dir" 2>/dev/null || true
     fi
     if [ -n "$prefix" ]; then
         rm -rf "$prefix" "$prefix.workdir" 2>/dev/null
@@ -214,6 +301,7 @@ cleanup() {
         rm -rf "$dev" 2>/dev/null
         [ -e "$dev" ] && printf 'device clone not removed: %s\n' "$dev"
     fi
+    finish_run_slots
     printf 'cleaned up; logs kept in %s\n' "$out"
     exit "$rc"
 }
@@ -271,12 +359,7 @@ dyld_env=""
 [ -z "$dyld_env" ] || echo "injecting: $dyld_env"
 
 [ -w "$R/a5" ] || die "cannot write under $R/a5"
-[ ! -e "$dev" ] || die "device clone already exists: $dev
-  a previous run did not clean up; remove it only if no session uses it: rm -rf $dev"
-if [ -e "$fb_shm" ] || [ -e "$hid_pipe" ] || [ -e "$mdns_sock" ]; then
-    die "$run_dir/fb.shm, hid.pipe or mDNSResponder already exists (a session may still be running).
-  remove them only if no Darling session is active: rm -f $fb_shm $hid_pipe $mdns_sock"
-fi
+check_run_slots
 if command -v ss >/dev/null && ss -ltnH "sport = :$port" 2>/dev/null | grep -q .; then
     die "port $port is already in use"
 fi
@@ -290,6 +373,7 @@ free_gb=$(df -BG --output=avail "$R" | tail -1 | tr -dc '0-9')
 # ---- one Darling session at a time ----
 exec 9>"$lock" || die "cannot open run lock: $lock"
 flock -n 9 || die "another Darling session holds $lock; wait for it to finish"
+prepare_run_slots < /proc/self/cgroup || die "cannot prepare session paths"
 ulimit -c 0 || die "cannot disable core dumps"
 mkdir -p "$out" "$out/dumps" "$W/tmp"
 command -v zstd >/dev/null || printf 'note: zstd missing, skipping compressed logs\n'
@@ -343,8 +427,8 @@ svc="com.apple.CoreSimulator.SimDevice.$(python3 -I -c "import uuid,sys; print(s
 mapfile -t simenv < <(python3 -I "$R/a8/tools/sim-env-sv5.py" "$device")
 for i in "${!simenv[@]}"; do
     case "${simenv[$i]}" in
-        SFB_DUMP_DIR=*) simenv[$i]="SFB_DUMP_DIR=/Volumes/SystemRoot$out/dumps" ;;
-        SFB_NULL_LOG=*) simenv[$i]="SFB_NULL_LOG=/Volumes/SystemRoot$out/sfb-null-calls.txt" ;;
+        SFB_DUMP_DIR=*) simenv[i]="SFB_DUMP_DIR=/Volumes/SystemRoot$out/dumps" ;;
+        SFB_NULL_LOG=*) simenv[i]="SFB_NULL_LOG=/Volumes/SystemRoot$out/sfb-null-calls.txt" ;;
     esac
 done
 envargs=(); for e in "${simenv[@]}"; do envargs+=(--env "$e"); done
@@ -383,10 +467,11 @@ grep -aqFx 'hello from x86_64 Mach-O' "$out/ds-stdout.txt" || die "darlingserver
 echo "darlingserver control ok"
 
 # $prefix now exists: point both guest paths libsystem_dnssd probes at the host shim socket.
-mkdir -p "$prefix/var/run" "$prefix/private/var/run" \
-    && ln -sf "/Volumes/SystemRoot$mdns_sock" "$prefix/var/run/mDNSResponder" \
-    && ln -sf "/Volumes/SystemRoot$mdns_sock" "$prefix/private/var/run/mDNSResponder" \
-    || die "cannot link mDNSResponder socket into $prefix"
+if ! mkdir -p "$prefix/var/run" "$prefix/private/var/run" ||
+    ! ln -sf "/Volumes/SystemRoot$mdns_sock" "$prefix/var/run/mDNSResponder" ||
+    ! ln -sf "/Volumes/SystemRoot$mdns_sock" "$prefix/private/var/run/mDNSResponder"; then
+    die "cannot link mDNSResponder socket into $prefix"
+fi
 
 # SCDynamicStoreCopyProxiesWithOptions reads its "Proxies" value from this managed plist first
 # (SystemConfiguration _SCDynamicStoreCopyProxiesWithOptions 0x2db84) and only falls back to
@@ -509,22 +594,7 @@ done
 printf 'ready: springboard pid=%s backboardd pid=%s frame_seq=%s at %s\n' "$sb" "$bb" "$seq" "$(date -Is)" | tee "$out/ready.txt"
 
 # ---- warm-session descriptor: lets p2/sim-ctl.sh and p3/ui-test --warm reuse this boot ----
-if ! ( umask 077; {
-    printf 'LABEL=%q\n' "$label"
-    printf 'PREFIX=%q\n' "$prefix"
-    printf 'DEVICE=%q\n' "$device"
-    printf 'SVC=%q\n' "$svc"
-    printf 'OUT=%q\n' "$out"
-    printf 'HOST=%q\n' "$host"
-    printf 'PORT=%q\n' "$port"
-    printf 'MDNS_LOG=%q\n' "$out/mdns-shim.log"
-    printf 'FB_SHM=%q\n' "$fb_shm"
-    printf 'HID_PIPE=%q\n' "$hid_pipe"
-    printf 'SESSION_ROOT=%q\n' "$W"
-    [ -z "$inspector_env" ] || printf 'INSPECTOR_PORT=%q\n' "$inspector_env"
-} > "$session_env" ); then
-    die "cannot write $session_env"
-fi
+publish_session_env || die "cannot write $session_env"
 echo "warm session descriptor: $session_env (p2/sim-ctl.sh status)"
 
 # ---- install + launch the app (bundle id read from <app>/Info.plist) ----
