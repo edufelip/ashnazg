@@ -4,7 +4,7 @@
 # Sources the real run-sim.sh (it returns right after defining cleanup and install_app_bundle,
 # so the real traps are installed) and drives its real install step and cleanup against
 # harmless stand-ins: a fake darling that sleeps, exits or ignores TERM. No Darling, no device,
-# no run lock; everything lives under one mktemp directory.
+# all run paths and locks live under one mktemp directory.
 #
 # Cases: normal exit; app timeout (124); a Ctrl+C (whole process group) during the install wait,
 # then TERM during cleanup; a supervisor's signal to the script only during the wait, then TERM
@@ -66,6 +66,8 @@ exit 0
 STUB
 chmod +x "$T/launcher/bin/darling"
 
+export TEST_UNIT=ashnazg-linux-sim-0123456789abcdef0123456789abcdef.service
+
 # ---- driver: sources the real script, sets up the install-step state, then exits normally ----
 cat > "$T/harness.sh" <<'DRIVER'
 #!/usr/bin/env bash
@@ -74,11 +76,57 @@ source "$RUN_SIM_SCRIPT"          # real traps, cleanup and install_app_bundle; 
 # The real prefix shape (env -i ...): it just execs the stand-in, passing on what it needs.
 # An empty array would make cleanup skip 'darling shutdown' (${base+x} tests element 0).
 base=(env -i PATH=/usr/bin:/bin "STUB_DIR=$STUB_DIR" "STUB_MODE=${STUB_MODE:-fast}")
+# Feed the real fallback matcher a synthetic match and intercept its signals.
+# Explicit child cleanup still uses the real kill builtin.
+tr() {
+    : > "$STUB_DIR/fallback-scan"
+    printf 'darlingserver %s fixture' "$prefix"
+}
+kill() {
+    if [ "${FUNCNAME[1]:-}" = signal_session ]; then
+        printf '%s\n' "$1" >> "$STUB_DIR/fallback-signals"
+        return 0
+    fi
+    builtin kill "$@"
+}
+sleep() {
+    if [ "${FUNCNAME[1]:-}" = cleanup ] && [ "$1" = 2 ]; then
+        : > "$STUB_DIR/fallback-sleep"
+        return 0
+    fi
+    command sleep "$@"
+}
+mkdir -p "$R/a5"
+exec 9>"$lock"
+flock -n 9 || exit 1
+if [ "${TEST_UNMANAGED:-0}" = 1 ]; then
+    prepare_run_slots <<< '0::/user.slice/unmanaged.scope'
+else
+    prepare_run_slots <<< "0::/user.slice/$TEST_UNIT"
+    printf '%s\n%s\n' "$TEST_UNIT" "$label" | cmp - "$owner_marker" || exit 1
+fi
 svc=stub-svc; envargs=(); lc=/stub/lc; bundle_id=com.example.stub
-mkdir -p "$dev" "$run_dir" "$out" && : > "$fb_shm" && : > "$session_env"
+mkdir -p "$dev" "$run_dir" "$out" && : > "$fb_shm" || exit 1
 prefix=$(mktemp -d "$out/prefix.XXXX")
 run_files_created=yes
 dev_cloned=yes
+inspector_env=12345
+mv() {
+    # At the rename boundary, only the staging file should exist and it should be complete.
+    [ "$3" = "$session_env_tmp" ] && [ "$4" = "$session_env" ] || return 1
+    [[ "$3" == "$session_env".* ]] && [ ! -e "$session_env" ] || return 1
+    cmp "$3" <(printf 'LABEL=%q\nPREFIX=%q\nDEVICE=%q\nSVC=%q\nOUT=%q\nHOST=%q\nPORT=%q\nMDNS_LOG=%q\nFB_SHM=%q\nHID_PIPE=%q\nSESSION_ROOT=%q\nINSPECTOR_PORT=%q\n' \
+        "$label" "$prefix" "$device" "$svc" "$out" "$host" "$port" "$out/mdns-shim.log" \
+        "$fb_shm" "$hid_pipe" "$W" "$inspector_env") || return 1
+    if [ "${TEST_FAIL_RENAME:-0}" = 1 ]; then
+        : > "$STUB_DIR/rename-rejected"
+        return 1
+    fi
+    command mv "$@" || return 1
+    : > "$STUB_DIR/descriptor-renamed"
+}
+publish_session_env || exit 1
+[ -s "$session_env" ] || exit 1
 install_app_bundle
 echo "harness: $launch_line"
 exit 0
@@ -88,17 +136,17 @@ DRIVER
 new_case() {  # $1 = name: fresh R, logs and stub state for one case
     CASE_DIR="$T/$1"
     export R="$CASE_DIR/R" M_OUT="$CASE_DIR/logs" STUB_DIR="$CASE_DIR/stub" LAUNCHER_ROOT="$T/launcher"
-    export RUN_SIM_SCRIPT="$script" T_APP="$CASE_DIR/Stub.app"
+    export RUN_SIM_SCRIPT="$script" T_APP="$CASE_DIR/Stub.app" W="$CASE_DIR/work"
     mkdir -p "$R" "$M_OUT" "$STUB_DIR" "$T_APP"
 }
 
 start_harness() {  # $@ = VAR=value settings; the harness gets its own process group
-    local i pgrp
+    local attempt pgrp
     env -u APP_TIMEOUT "$@" bash "$T/harness.sh" > "$CASE_DIR/harness.out" 2>&1 &
     HPID=$!
     # With job control the job leads its own process group, so the harness pid is also the
     # group that a terminal Ctrl+C would signal.
-    for i in $(seq 1 50); do
+    for (( attempt=0; attempt<50; attempt++ )); do
         pgrp=$(awk '{print $5}' "/proc/$HPID/stat" 2>/dev/null)
         [ "$pgrp" = "$HPID" ] && return 0
         sleep 0.1
@@ -107,14 +155,14 @@ start_harness() {  # $@ = VAR=value settings; the harness gets its own process g
 }
 
 wait_for() {  # $1 = file to appear; 20s at most
-    local i
-    for i in $(seq 1 200); do [ -e "$1" ] && return 0; sleep 0.1; done
+    local attempt
+    for (( attempt=0; attempt<200; attempt++ )); do [ -e "$1" ] && return 0; sleep 0.1; done
     return 1
 }
 
 finish_harness() {  # wait for the harness to exit; SIGKILL it after 30s; sets RC
-    local i
-    for i in $(seq 1 300); do alive "$HPID" || break; sleep 0.1; done
+    local attempt
+    for (( attempt=0; attempt<300; attempt++ )); do alive "$HPID" || break; sleep 0.1; done
     alive "$HPID" && kill -KILL "$HPID" 2>/dev/null
     wait "$HPID"; RC=$?
 }
@@ -160,6 +208,7 @@ interrupt_case() {
     check "cleanup printed its final line" logged "cleaned up"
     check "no device clone, NVMe prefix or run files left behind" no_leftovers
     check "no stand-in process survived (orphan check)" stubs_gone
+    check "interrupted cleanup releases the marker and run directory" [ ! -e "$R/p2/run" ]
 }
 
 echo "stop handling"
@@ -175,6 +224,31 @@ check "no stop path ran for a finished install" not_logged "stopping app install
 check "cleanup printed its final line" logged "cleaned up"
 check "no device clone, NVMe prefix or run files left behind" no_leftovers
 check "no stand-in process survived (orphan check)" stubs_gone
+
+check "normal cleanup removes the marker and run directory" [ ! -e "$R/p2/run" ]
+
+check "session.env first appears at rename with the complete descriptor" [ -e "$STUB_DIR/descriptor-renamed" ]
+check "managed cleanup skips the fallback scan" [ ! -e "$STUB_DIR/fallback-scan" ]
+check "managed cleanup skips the fallback signals" [ ! -e "$STUB_DIR/fallback-signals" ]
+check "managed cleanup skips the fallback delay" [ ! -e "$STUB_DIR/fallback-sleep" ]
+
+echo "case: descriptor rename fails"
+new_case rename-failure
+start_harness TEST_FAIL_RENAME=1
+finish_harness
+check "the complete staged descriptor reached the failing rename" [ -e "$STUB_DIR/rename-rejected" ]
+check "descriptor publication failure exits with status 1 (got $RC)" [ "$RC" -eq 1 ]
+check "failed publication leaves no staged descriptor or marker" [ ! -e "$R/p2/run" ]
+
+echo "case: unmanaged fallback"
+new_case unmanaged
+start_harness TEST_UNMANAGED=1
+finish_harness
+check "unmanaged harness exits successfully (got $RC)" [ "$RC" -eq 0 ]
+check "unmanaged cleanup runs the TERM match" grep -qxF -- -TERM "$STUB_DIR/fallback-signals"
+check "unmanaged cleanup runs the fallback delay" [ -e "$STUB_DIR/fallback-sleep" ]
+check "unmanaged cleanup runs the KILL match" grep -qxF -- -KILL "$STUB_DIR/fallback-signals"
+check "unmanaged cleanup removes the run directory" [ ! -e "$R/p2/run" ]
 
 echo "case: app timeout (124)"
 new_case timeout124
@@ -192,6 +266,60 @@ STUB_MODE=hang interrupt_case supervisor-int-then-term pid INT TERM 130
 STUB_MODE=hang interrupt_case supervisor-term-then-int pid TERM INT 143
 STUB_MODE=stubborn interrupt_case stubborn-launch-kill-after pid INT INT 130
 
+echo "owner marker"
+new_case owner
+cat > "$T/owner.sh" <<'DRIVER'
+#!/usr/bin/env bash
+membership=$1 slot=${2:-} test_label=${3:-stoptest}
+set -- --label "$test_label"
+source "$RUN_SIM_SCRIPT"
+mkdir -p "$R/a5"
+exec 9>"$lock"
+flock -n 9 || exit 1
+if [ -n "$slot" ]; then
+    mkdir -p "$run_dir" "${dev%/*}"
+    ln -s "$R/missing" "${!slot}"
+fi
+prepare_run_slots <<< "$membership"
+DRIVER
+for slot in dev session_env fb_shm hid_pipe mdns_sock owner_marker; do
+    new_case "occupied-$slot"
+    bash "$T/owner.sh" "0::/user.slice/$TEST_UNIT" "$slot" > "$CASE_DIR/harness.out" 2>&1
+    check "managed startup rejects a broken symlink at $slot" logged "session path already exists"
+done
+
+new_case unmanaged-owner
+mkdir -p "$R/p2/run"
+printf 'existing marker\n' > "$R/p2/run/.ashnazg-owner"
+bash "$T/owner.sh" '0::/user.slice/unmanaged.scope' > "$CASE_DIR/harness.out" 2>&1
+check "unmanaged startup refuses an existing marker" logged "session path already exists"
+check "existing marker content is preserved" cmp "$R/p2/run/.ashnazg-owner" <(printf 'existing marker\n')
+
+new_case seed-label
+bash "$T/owner.sh" "0::/user.slice/$TEST_UNIT" '' mig1 > "$CASE_DIR/harness.out" 2>&1
+check "managed startup rejects the seed label" logged "managed sessions cannot use the seed label"
+check "seed rejection publishes no marker" [ ! -e "$R/p2/run" ]
+
+new_case nested-cgroup
+check "nested cgroup under the service is unmanaged" bash "$T/owner.sh" "0::/user.slice/$TEST_UNIT/child"
+check "unmanaged startup publishes no marker" [ ! -e "$R/p2/run" ]
+
+new_case incomplete
+check "cleanup retains the marker while a marked slot remains" bash -s <<'DRIVER'
+    source "$RUN_SIM_SCRIPT"
+    mkdir -p "$R/a5" || exit 1
+    exec 9>"$lock"
+    flock -n 9 || exit 1
+    prepare_run_slots <<< "0::/user.slice/$TEST_UNIT"
+    ln -s "$R/missing" "$session_env" || exit 1
+    finish_run_slots
+    [ -f "$owner_marker" ] || exit 1
+    rm "$session_env" || exit 1
+    mkdir -p "$dev" || exit 1
+    finish_run_slots
+    [ -f "$owner_marker" ]
+DRIVER
+
 echo "APP_TIMEOUT"
 new_case validate
 for v in 0 -5 abc 1.5 10s; do
@@ -206,9 +334,14 @@ for v in 0 -5 abc 1.5 10s; do
         fail=$((fail + 1)); echo "  FAIL  APP_TIMEOUT=$v rejected (exit 1, got $rc)"
     fi
 done
-got=$(APP_TIMEOUT=600 bash -c 'source "$RUN_SIM_SCRIPT"; echo "$APP_TIMEOUT"' 2>/dev/null)
+timeout_probe=$(cat <<'DRIVER'
+source "$RUN_SIM_SCRIPT"
+echo "$APP_TIMEOUT"
+DRIVER
+)
+got=$(APP_TIMEOUT=600 bash -c "$timeout_probe" 2>/dev/null)
 check "APP_TIMEOUT=600 is accepted (got '$got')" [ "$got" = 600 ]
-got=$(env -u APP_TIMEOUT bash -c 'source "$RUN_SIM_SCRIPT"; echo "$APP_TIMEOUT"' 2>/dev/null)
+got=$(env -u APP_TIMEOUT bash -c "$timeout_probe" 2>/dev/null)
 check "APP_TIMEOUT unset gives the 300s default (got '$got')" [ "$got" = 300 ]
 
 echo "direct execution"
