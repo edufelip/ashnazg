@@ -174,4 +174,3 @@ class FlowSpecTests(unittest.TestCase):
         self.assertNotIn("backend", result.stdout.lower())
         self.assertTrue(any(line.startswith("ios ") for line in result.stdout.splitlines()))
         self.assertTrue(any(line.startswith("android ") for line in result.stdout.splitlines()))
-

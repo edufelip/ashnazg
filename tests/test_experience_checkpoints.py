@@ -106,4 +106,3 @@ class CheckpointTests(unittest.TestCase):
                 encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "credential"):
                 branch_from_seed(seed, root / "branch", branch="x", seed_value=1)
-

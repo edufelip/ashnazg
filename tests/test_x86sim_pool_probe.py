@@ -299,4 +299,3 @@ class X86SimPoolProbeTests(unittest.TestCase):
                         "down_delete": ["pool", "down", "--delete"],
                     },
                 )
-

@@ -276,4 +276,3 @@ def watch_runner_grid(root: str | Path, *, iterations: int = 1, interval: float 
         if index + 1 < iterations and interval:
             sleep(interval)
     return snapshots
-

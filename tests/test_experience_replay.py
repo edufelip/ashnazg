@@ -170,4 +170,3 @@ class ReplayTests(unittest.TestCase):
             persist(root / "manifest.json", encode({"schema": 1, "run_id": "live", "entries": []}))
             with self.assertRaisesRegex(ValueError, "evidence"):
                 load_frozen_flow(root)
-

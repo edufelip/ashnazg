@@ -155,4 +155,3 @@ def minimize_case(case: dict[str, Any], *, predicate: Callable[[dict[str, Any]],
     if len(encoded) > max_output_bytes:
         raise ValueError("minimized case exceeds output size limit")
     return candidate
-

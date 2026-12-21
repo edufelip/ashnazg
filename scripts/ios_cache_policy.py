@@ -250,4 +250,3 @@ def stage_read_only_cache(shared: Path, private: Path, expected: Mapping[str, An
         "shared_read_only": True,
         "private_sha256": digest.hexdigest(),
     }
-

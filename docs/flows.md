@@ -161,4 +161,3 @@ logged-in state.
 result cannot enter the fresh-device denominator.  Missing readiness, reserve,
 cleanup, screenshot, or network evidence is `unknown`/`inconclusive`; it is not
 converted to zero or a pass.
-

@@ -58,4 +58,3 @@ class ExperienceContractsTests(unittest.TestCase):
             path.write_text("{", encoding="utf-8")
             with self.assertRaises(ValueError):
                 read_json(path)
-

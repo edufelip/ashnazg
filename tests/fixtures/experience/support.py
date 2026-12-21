@@ -156,4 +156,3 @@ def fixture_predicate(case: dict[str, Any]) -> bool:
     steps = flow["steps"]
     ids = [step.get("id") for step in steps if isinstance(step, dict)]
     return "submit" in ids and "original-failure" in ids and ids[-1] == "original-failure"
-

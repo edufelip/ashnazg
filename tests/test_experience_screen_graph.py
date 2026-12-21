@@ -37,4 +37,3 @@ class GraphTests(unittest.TestCase):
                                                         "enabled": True, "clickable": True}]})
         with self.assertRaisesRegex(ValueError, "status"):
             graph.transition("home", "tap:button", "home", status="invented")
-

@@ -68,4 +68,3 @@ and 300-consecutive-fresh gate authoritative.
 The [recorded Linux trial](evidence/2026-12-21-waves/ios-pool-attempts.json)
 passed host admission but failed the isolated Darling namespace preflight.
 The two-member test uses a simulated engine and has no live qualification.
-

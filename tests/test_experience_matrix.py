@@ -15,4 +15,3 @@ class MatrixTests(unittest.TestCase):
             expand_profiles({"locale": ["en-US"], "font_scale": [1], "theme": ["light"]})
         with self.assertRaisesRegex(ValueError, "duplicate"):
             expand_profiles({"locale": ["en-US", "en-US"], "font_scale": [1], "theme": ["light"], "viewport": [[1, 2]]})
-

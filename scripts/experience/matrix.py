@@ -44,4 +44,3 @@ def expand_profiles(matrix: Mapping[str, Any]) -> list[dict[str, Any]]:
         rows.append({"id": profile_id, "locale": locale, "font_scale": scale,
                      "theme": theme, "viewport": [width, height]})
     return rows
-

@@ -88,4 +88,3 @@ def run_parallel(cases: Iterable[Scenario], *, workers: int, transport_factory: 
         futures = [executor.submit(_run_one, case, transport_factory) for case in cases]
         rows = [future.result() for future in futures]
     return sorted(rows, key=lambda row: (row["case_id"], row["replica"]))
-

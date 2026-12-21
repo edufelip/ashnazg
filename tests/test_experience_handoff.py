@@ -148,4 +148,3 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "symlink"):
                 request_handoff(alias / "handoff.json", handoff_id="h1", reason="Approve",
                                 expected_input="yes", expires_at=20)
-

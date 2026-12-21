@@ -23,4 +23,3 @@ A cache hit never bypasses host admission, Darling namespace checks, reserve,
 fresh/reuse mode gates, or cleanup.  If a safe read-only bind is unavailable,
 copying into the private upper directory is the explicit fallback; a writable
 shared path is never used.
-

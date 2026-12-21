@@ -207,6 +207,27 @@ class WaveEvidenceTests(unittest.TestCase):
             self.assertLessEqual(run["first_result_ns"], run["elapsed_ns"])
             self.assertIsNone(run["refill_ns"])
 
+    def test_two_guest_repeat_uses_the_launch_checked_build(self):
+        report = receipt("two-guest-repeat")
+        launch = receipt("launch-quality")
+        self.assertEqual(report["sha256"], launch["sha256"])
+        self.assertEqual(launch["not_repeated_on_this_binary"], ["AVD startup matrix"])
+        guest, metro = report["guest_isolation"], report["metro_pair"]
+        for name, value in report["sha256"].items():
+            self.assertEqual(metro["sha256"][name], value)
+        self.assertEqual(len(guest["actions"]), 13)
+        self.assertEqual((guest["foreign_clear_refused"], guest["own_markers_cleared"],
+                          guest["verified_releases"]), (2, 2, 2))
+        self.assertGreater(metro["launch_overlap_ns"], 0)
+        self.assertEqual(metro["negative_controls"]["unexpected_user_requests"], 0)
+        self.assertEqual(metro["independent_verification"]["matched_bundles"], 2)
+        self.assertEqual([row["strategy"] for row in report["suites"]], ["split", "repeat"])
+        self.assertEqual(len({row["workload_sha256"] for row in report["suites"]}), 1)
+        for row, count in zip(report["suites"], (8, 16)):
+            self.assertEqual((row["verified_cases"], row["verified_releases"], row["peak_workers"]),
+                             (count, count, 2))
+            self.assertGreater(row["largest_cross_worker_overlap_ns"], 0)
+
     def test_final_android_probes_use_the_verified_build(self):
         quality = receipt("quality")
         pins = {"agent": quality["android"]["agent_sha256"], "fixture": quality["android"]["fixture_sha256"],

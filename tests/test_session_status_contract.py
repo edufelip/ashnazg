@@ -175,4 +175,3 @@ class SessionStatusContractTests(unittest.TestCase):
         self.assertEqual(value["readiness"]["state"], "ready")
         self.assertEqual(value["reserve"]["available_bytes"], 1234)
         self.assertEqual(value["cleanup"]["state"], "unknown")
-

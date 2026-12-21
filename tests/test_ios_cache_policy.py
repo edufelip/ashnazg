@@ -104,4 +104,3 @@ class IosCachePolicyTests(unittest.TestCase):
         directory.mkdir(mode=0o700)
         with self.assertRaises(CacheError):
             read_private_json(directory)
-

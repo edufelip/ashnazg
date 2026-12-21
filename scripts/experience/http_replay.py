@@ -157,4 +157,3 @@ def derive_seed(seed: int, case_id: str, replica: int) -> int:
         raise ValueError("seed, case_id, and replica are invalid")
     digest = __import__("hashlib").sha256(f"{seed}:{case_id}:{replica}".encode()).digest()
     return int.from_bytes(digest[:8], "big")
-

@@ -233,4 +233,3 @@ class PlatformComparisonTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(output.getvalue())["status"], "passed")
             self.assertEqual(sorted(path.name for path in root.iterdir()), before)
-

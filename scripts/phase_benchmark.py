@@ -286,4 +286,3 @@ def benchmark_phases(
 
 # Descriptive alias for integration runners that prefer an imperative name.
 run_phase_benchmark = benchmark_phases
-
