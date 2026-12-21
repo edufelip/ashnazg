@@ -1,0 +1,333 @@
+{
+  "not_repeated_on_this_binary": [
+    "AVD startup matrix",
+    "Android unit tests"
+  ],
+  "one_guest": {
+    "framework": {
+      "images": 8,
+      "mcp_checks": 21,
+      "rpc_checks": 38,
+      "standalone": {
+        "expo": "ashnazg.expo.v1",
+        "hermes": "ashnazg.hermes.v1"
+      }
+    },
+    "held_launches": {
+      "distinct_sessions": 12,
+      "results": [
+        {
+          "actions": {
+            "assert_text": 2,
+            "tap": 1
+          },
+          "assignments": 1,
+          "forward_removed": true,
+          "passed_assertions": 2,
+          "received_observations": 2,
+          "released": true,
+          "scenario": "continue",
+          "status": "passed",
+          "verified_exit": 0,
+          "workload_sha256": "0a90f4b9927e551df00f4ebf6778b4b7341fa8b494e64c4053fd73b8056f698d"
+        },
+        {
+          "actions": {},
+          "assignments": 1,
+          "forward_removed": true,
+          "passed_assertions": 0,
+          "received_observations": 1,
+          "released": true,
+          "scenario": "stale",
+          "status": "inconclusive",
+          "verified_exit": 2,
+          "workload_sha256": "0a90f4b9927e551df00f4ebf6778b4b7341fa8b494e64c4053fd73b8056f698d"
+        },
+        {
+          "actions": {},
+          "assignments": 1,
+          "forward_removed": true,
+          "passed_assertions": 0,
+          "received_observations": 1,
+          "released": true,
+          "scenario": "release",
+          "status": "canceled",
+          "verified_exit": 2,
+          "workload_sha256": "0a90f4b9927e551df00f4ebf6778b4b7341fa8b494e64c4053fd73b8056f698d"
+        },
+        {
+          "actions": {},
+          "assignments": 1,
+          "forward_removed": true,
+          "passed_assertions": 0,
+          "received_observations": 1,
+          "released": true,
+          "scenario": "disconnect",
+          "status": "inconclusive",
+          "verified_exit": 2,
+          "workload_sha256": "0a90f4b9927e551df00f4ebf6778b4b7341fa8b494e64c4053fd73b8056f698d"
+        },
+        {
+          "actions": {
+            "assert_text": 7,
+            "assert_visible": 4,
+            "tap": 3,
+            "text": 1
+          },
+          "assignments": 8,
+          "forward_removed": true,
+          "passed_assertions": 11,
+          "received_observations": 0,
+          "released": true,
+          "scenario": "eight",
+          "status": "passed",
+          "verified_exit": 0,
+          "workload_sha256": "d15716efa0088c4475425838f017a095affca471feeddbc639b5aa1a5012a7a9"
+        }
+      ]
+    },
+    "lifecycle": {
+      "crash_count": 0,
+      "crash_status": "unobserved",
+      "pid_reused": true,
+      "routes": [
+        "deep_link",
+        "home"
+      ],
+      "teardown": "clean"
+    },
+    "viewer": {
+      "by_requested_hz": {
+        "0": {
+          "actions": 18,
+          "late_frames": 0,
+          "p50_ms": 511.062,
+          "screenshots": 0,
+          "status": "passed"
+        },
+        "30": {
+          "actions": 18,
+          "late_frames": 9,
+          "p50_ms": 510.281,
+          "screenshots": 27,
+          "status": "passed"
+        },
+        "5": {
+          "actions": 18,
+          "late_frames": 9,
+          "p50_ms": 501.206,
+          "screenshots": 27,
+          "status": "passed"
+        }
+      },
+      "final_counts": [
+        18,
+        18,
+        18
+      ],
+      "status": "passed"
+    }
+  },
+  "previous_binary_sha256": "59f1c046a34e415e2e2412f86b3c4ca098fd348ea6287869b13a270562dc8ac4",
+  "quality": {
+    "python": {
+      "passed": 1066,
+      "skipped": 0
+    },
+    "rust": {
+      "clippy_all_targets_deny_warnings": true,
+      "debug_passed": 437,
+      "fmt_check": true,
+      "release_passed": 437,
+      "release_systemd_passed": 5
+    }
+  },
+  "schema": 1,
+  "sha256": {
+    "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "binary": "fbc508c767150ffedd44367a9a744a77afbe25f879358c044c794baf631e85bd",
+    "fixture": "18b23f46bff230ca911c3ee8abbe1cbe48ea361aeb090b276a079f1274d3ef01"
+  },
+  "two_guests": {
+    "guest_isolation": {
+      "actions": [
+        {
+          "action": "seed",
+          "guest": 0,
+          "observed": "all_match"
+        },
+        {
+          "action": "inspect",
+          "guest": 1,
+          "observed": "empty"
+        },
+        {
+          "action": "seed",
+          "guest": 1,
+          "observed": "all_match"
+        },
+        {
+          "action": "inspect",
+          "guest": 0,
+          "observed": "all_match"
+        },
+        {
+          "action": "clear",
+          "guest": 0,
+          "observed": "foreign"
+        },
+        {
+          "action": "inspect",
+          "guest": 0,
+          "observed": "all_match"
+        },
+        {
+          "action": "clear",
+          "guest": 1,
+          "observed": "foreign"
+        },
+        {
+          "action": "inspect",
+          "guest": 1,
+          "observed": "all_match"
+        },
+        {
+          "action": "clear",
+          "guest": 0,
+          "observed": "empty"
+        },
+        {
+          "action": "inspect",
+          "guest": 0,
+          "observed": "empty"
+        },
+        {
+          "action": "inspect",
+          "guest": 1,
+          "observed": "all_match"
+        },
+        {
+          "action": "clear",
+          "guest": 1,
+          "observed": "empty"
+        },
+        {
+          "action": "inspect",
+          "guest": 1,
+          "observed": "empty"
+        }
+      ],
+      "channels": [
+        "private_file",
+        "synthetic_account",
+        "preferences",
+        "mock_token",
+        "clipboard"
+      ],
+      "distinct_agent_tokens": true,
+      "distinct_boots": true,
+      "distinct_leases": true,
+      "foreign_clear_refused": 2,
+      "observed_after_activity_restart": 2,
+      "own_markers_cleared": 2,
+      "scope": "Two disposable headless API 35 Android fixtures",
+      "verified_releases": 2
+    },
+    "metro_pair": {
+      "accounting": {
+        "duration_s": 2.0,
+        "interval_s": 0.2,
+        "minimum_duplicate_memberships_removed": 2,
+        "peak_rss_bytes": 1071992832,
+        "samples": 11,
+        "scope": "Linux test supervisor tree including two idle Metro and mock processes",
+        "status": "observed"
+      },
+      "branches": [
+        {
+          "branch": "cedar",
+          "bundle_sha256": "d5a3d010cd51ae337e68613fe4989cae60a7e4e9ad4b7a01771dddbecf657f46",
+          "frame_sha256": "baaa1788b49de91049b29fb536d8d998b17cc77e1f7b2d476e8eeb209a795817",
+          "guest_digest_matches": true,
+          "guest_downloads": 1,
+          "mock_user_requests": 1,
+          "rejected_foreign_epoch": true,
+          "retained_frame_sha256": "baaa1788b49de91049b29fb536d8d998b17cc77e1f7b2d476e8eeb209a795817",
+          "source_sha256": "a69e1f1644e1ce5f2a726a1fe0b1246e94c10f5ea675f67912504adcc74f29fd"
+        },
+        {
+          "branch": "indigo",
+          "bundle_sha256": "7c6ff8f174efc4d225b4c187a2875188014bfa550c1c40fc6db962819dd4d05a",
+          "frame_sha256": "8d186e0e1a6f6e23693a5f5eb838a85276d42019ea6f6bbdd70b6854e64e15a5",
+          "guest_digest_matches": true,
+          "guest_downloads": 1,
+          "mock_user_requests": 1,
+          "rejected_foreign_epoch": true,
+          "retained_frame_sha256": "8d186e0e1a6f6e23693a5f5eb838a85276d42019ea6f6bbdd70b6854e64e15a5",
+          "source_sha256": "f1b52c4f40ce7e473f6487daf25652415a6fefc5a5a1e60af64851d75c60f7cb"
+        }
+      ],
+      "distinct_boots": true,
+      "distinct_service_ports": 4,
+      "distinct_tokens": true,
+      "guest_observations_per_branch": 2,
+      "independent_verification": {
+        "distinct_ports": 4,
+        "distinct_synthetic_users": 2,
+        "marker_actions": 13,
+        "matched_bundles": 2,
+        "observed_accounting_samples": 11,
+        "retained_frame_checks": 4,
+        "schema": 1
+      },
+      "launch_overlap_ns": 3993842954,
+      "negative_controls": {
+        "absent_metro": "unavailable",
+        "stale_asset": "digest_rejected",
+        "unexpected_user_requests": 0,
+        "wrong_branch": "digest_rejected"
+      },
+      "reverse_cleanup": "verified",
+      "scope": "Two API 35 React Native Metro fixture builds with synthetic users",
+      "services": "stopped",
+      "sha256": {
+        "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+        "apk": "a6a4efef6cf81e7b53fd2cd55baecfddf0e17b71eaf2e3e59b57db48b5119c24",
+        "binary": "fbc508c767150ffedd44367a9a744a77afbe25f879358c044c794baf631e85bd",
+        "builder": "61df4ebd8720dbe29573720908e2a814c0e6d8ac763749835bbc4585882f20e1",
+        "fixture": "18b23f46bff230ca911c3ee8abbe1cbe48ea361aeb090b276a079f1274d3ef01",
+        "launcher": "95a1d74d79be8384a30911955dc4d1963a6282e79b9a5df949946aeefe15803b",
+        "metro_config": "0e6718bb39055cf2ced5a1e0d1269f76659a37a7aa958ce90b46e01bd1820473",
+        "package_json": "00957acef533a48b634c867f9fa187d6f84026d71aeab0015c2c0d89b8d7f958",
+        "package_lock": "3aca22fd8088b992c755fbc1fc3f804617515b074883aa015b0e9e8341fb5634",
+        "probe": "1a5919221f2e1e2c0d1abc5e94046fad51b7646965d6da7cf626363f40869fa4"
+      },
+      "verified_releases": 2,
+      "verified_uninstalls": 2
+    },
+    "suites": [
+      {
+        "elapsed_ns": 41371331658,
+        "first_result_ns": 7182451920,
+        "largest_cross_worker_overlap_ns": 3689239577,
+        "peak_workers": 2,
+        "refill_ns": null,
+        "strategy": "split",
+        "verified_cases": 8,
+        "verified_releases": 8,
+        "workload_sha256": "6bdb5e0e250984d8d2a9e29dec9a3e98c9621145855246c61bf91839faddd6bc"
+      },
+      {
+        "elapsed_ns": 79099638757,
+        "first_result_ns": 7811140208,
+        "largest_cross_worker_overlap_ns": 3207653339,
+        "peak_workers": 2,
+        "refill_ns": null,
+        "strategy": "repeat",
+        "verified_cases": 16,
+        "verified_releases": 16,
+        "workload_sha256": "6bdb5e0e250984d8d2a9e29dec9a3e98c9621145855246c61bf91839faddd6bc"
+      }
+    ]
+  }
+}

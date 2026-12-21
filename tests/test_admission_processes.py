@@ -192,6 +192,34 @@ class AdmissionProcessTests(unittest.TestCase):
         finally:
             self.stop(holder)
 
+    def test_expired_lease_refuses_work_but_still_releases_its_slot(self):
+        if not self.capacity()["available"]:
+            self.skipTest("requires one healthy slot")
+        process, lease = self.hold("expired", "project-a")
+        self.addCleanup(self.stop, process)
+        self.ready(process)
+        record = (Path(self.env["ASHNAZG_STATE_ROOT"]) / "sessions" / lease["session_id"]
+                  / "lease.json")
+        value = json.loads(record.read_text())
+        value["expires_at_ms"] = 0
+        record.write_text(json.dumps(value))
+
+        process.stdin.write("check\n")
+        process.stdin.flush()
+        self.assertEqual(json.loads(process.stdout.readline()), {"ok": False})
+        # The guest is still this holder's to dispose of, until a recovery.
+        for generation, allowed in ((value["generation"] + 1, False), (value["generation"], True)):
+            record.write_text(json.dumps(dict(value, generation=generation)))
+            process.stdin.write("teardown\n")
+            process.stdin.flush()
+            self.assertEqual(json.loads(process.stdout.readline()), {"ok": allowed})
+        self.assertEqual(len(self.ledger()["held"]), 1)
+        process.stdin.write("released-json\n")
+        process.stdin.flush()
+        self.assertEqual(json.loads(process.stdout.readline())["state"], "released")
+        self.assertEqual(process.wait(timeout=5), 0)
+        self.assertEqual(self.ledger()["held"], [])
+
     def test_separate_projects_share_one_ledger_and_release_cleanly(self):
         report = self.capacity()
         if report["limit"]["pressure"] or report["available"] < 2:

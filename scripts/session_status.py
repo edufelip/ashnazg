@@ -258,4 +258,3 @@ def produce_android_status(
 # Explicit aliases make the producer/source boundary discoverable to callers
 # that name the platform rather than the normalized status schema.
 normalize_android_status = produce_android_status
-

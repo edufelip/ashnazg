@@ -154,6 +154,30 @@ class DivergenceTests(unittest.TestCase):
                     with self.assertRaises((OSError, ValueError)):
                         diff_bundles(root, root)
 
+    def test_a_case_that_starts_failing_is_a_change_not_two_missing_rows(self):
+        def bundle(root, status, assertions, stage=None):
+            recording = root / "recordings" / "0"
+            recording.mkdir(parents=True)
+            receipt = {"case_id": "fixture.ready", "replica": 0, "status": status, "assertions": assertions}
+            persist(recording / "receipt.json", encode(receipt))
+            persist(root / "0.result", encode({**receipt, **({"failure_stage": stage} if stage else {})}))
+            return root
+
+        passed = [{"id": "open", "status": "passed"}, {"id": "done", "status": "passed"}]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            good = bundle(root / "good", "passed", passed)
+            bad = bundle(root / "bad", "failed", [{"id": "open", "status": "failed"}], "open")
+            report = diff_bundles(good, bad)
+            self.assertEqual(len(report["rows"]), 1)
+            self.assertEqual(report["first_divergence"]["key"], ["fixture.ready", 0, "open"])
+            self.assertEqual(report["first_divergence"]["kind"], "status")
+            self.assertEqual(report["rows"][0]["steps"], {"base": "done", "branch": "open"})
+            # Two failures that stopped at different stages are not the same result.
+            install = bundle(root / "install", "infrastructure_error", [], "install")
+            launch = bundle(root / "launch", "infrastructure_error", [], "launch")
+            self.assertEqual(diff_bundles(install, launch)["first_divergence"]["kind"], "step")
+
     def test_runner_bundle_uses_failure_stage_and_original_flow_identity(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

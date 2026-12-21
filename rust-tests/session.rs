@@ -6,6 +6,13 @@ use ashnazg::session::{
     LeaseError, LeaseState, Operation, SessionMode, SessionRequest,
 };
 
+/// macOS places its temporary directory behind the `/var` symlink, and the
+/// authority rejects aliased paths.
+fn tempdir() -> tempfile::TempDir {
+    let parent = fs::canonicalize(std::env::temp_dir()).unwrap();
+    tempfile::tempdir_in(parent).unwrap()
+}
+
 fn request(root: &Path, owner_id: &str) -> SessionRequest {
     SessionRequest {
         worktree: root.join("worktree"),
@@ -18,7 +25,7 @@ fn request(root: &Path, owner_id: &str) -> SessionRequest {
 }
 
 fn authority() -> (tempfile::TempDir, LeaseAuthority) {
-    let root = tempfile::tempdir().unwrap();
+    let root = tempdir();
     fs::create_dir(root.path().join("worktree")).unwrap();
     let authority = LeaseAuthority::for_test(root.path().join("state"));
     (root, authority)
@@ -326,7 +333,7 @@ fn endpoint_publication_rejects_non_loopback_duplicate_and_privileged_ports() {
 
 #[test]
 fn worktree_symlink_alias_is_rejected() {
-    let root = tempfile::tempdir().unwrap();
+    let root = tempdir();
     fs::create_dir(root.path().join("real")).unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(root.path().join("real"), root.path().join("alias")).unwrap();
@@ -730,7 +737,7 @@ fn dead_owner_recovery_does_not_touch_a_reused_pid_sentinel_or_foreign_marker() 
 fn state_root_parent_symlink_is_rejected_without_creating_outside_state() {
     use std::os::unix::fs::symlink;
 
-    let root = tempfile::tempdir().unwrap();
+    let root = tempdir();
     fs::create_dir(root.path().join("worktree")).unwrap();
     let real = root.path().join("real-state");
     fs::create_dir(&real).unwrap();
@@ -823,4 +830,247 @@ fn live_holder_reconciliation_is_refused_without_mutating_the_lease() {
     authority.drain(&lease.fence).unwrap();
     authority.confirm_drained(&lease.fence).unwrap();
     authority.release(&lease.fence).unwrap();
+}
+
+fn lease_error_is(error: &anyhow::Error, expected: &str) -> bool {
+    error
+        .downcast_ref::<LeaseError>()
+        .is_some_and(|error| error.to_string() == expected)
+}
+
+#[test]
+fn an_expired_holder_can_still_tear_down_and_free_its_endpoint() {
+    let (root, authority) = authority();
+    let lease = authority.acquire(request(root.path(), "agent-a")).unwrap();
+    let endpoint = || {
+        vec![BoundEndpoint {
+            name: "adb".into(),
+            address: "127.0.0.1:43127".into(),
+        }]
+    };
+    authority
+        .publish_endpoints(&lease.fence, endpoint())
+        .unwrap();
+    authority.expire_for_test(&lease.fence).unwrap();
+
+    for refused in [
+        authority.renew(&lease.fence, 300).unwrap_err(),
+        authority
+            .begin_operation(&lease.fence, Operation::Input)
+            .unwrap_err(),
+    ] {
+        assert!(lease_error_is(&refused, "expired"), "{refused}");
+    }
+    let teardown = authority.begin_teardown(&lease.fence).unwrap();
+    teardown.check().unwrap();
+    drop(teardown);
+    // Draining twice must not lock the holder out of the release.
+    authority.drain(&lease.fence).unwrap();
+    authority.drain(&lease.fence).unwrap();
+    authority
+        .begin_teardown(&lease.fence)
+        .unwrap()
+        .check()
+        .unwrap();
+    assert!(lease_error_is(
+        &authority.release(&lease.fence).unwrap_err(),
+        "backend_not_drained"
+    ));
+    authority.confirm_drained(&lease.fence).unwrap();
+    authority.release(&lease.fence).unwrap();
+
+    let next = authority.acquire(request(root.path(), "agent-b")).unwrap();
+    authority
+        .publish_endpoints(&next.fence, endpoint())
+        .unwrap();
+}
+
+#[test]
+fn a_recovered_lease_rejects_teardown_by_its_previous_holder() {
+    let (root, authority) = authority();
+    let lease = authority.acquire(request(root.path(), "agent-a")).unwrap();
+    authority.expire_for_test(&lease.fence).unwrap();
+    authority.mark_owner_dead_for_test(&lease.fence).unwrap();
+    authority
+        .recover_abandoned(&lease.fence.session_id, "agent-b")
+        .unwrap();
+    assert!(stale_error(&authority.drain(&lease.fence).unwrap_err()));
+    assert!(stale_error(
+        &authority.begin_teardown(&lease.fence).unwrap_err()
+    ));
+}
+
+#[test]
+fn cleanup_that_waited_through_a_recovery_leaves_the_new_generation_alone() {
+    let (root, authority) = authority();
+    let lease = authority.acquire(request(root.path(), "agent-a")).unwrap();
+    let data = lease.root.join("root/app-data");
+    fs::create_dir_all(&data).unwrap();
+    let admitted = authority
+        .begin_operation(&lease.fence, Operation::Input)
+        .unwrap();
+    authority.expire_for_test(&lease.fence).unwrap();
+    authority.mark_owner_dead_for_test(&lease.fence).unwrap();
+
+    let (cleaner, fence) = (authority.clone(), lease.fence.clone());
+    let cleanup =
+        std::thread::spawn(move || cleaner.cleanup_target(&fence, CleanupTarget::AppData));
+    // Draining is written just before the cleanup starts waiting for `admitted`.
+    while authority.list().unwrap()[0].state != ashnazg::session::LeaseState::Draining {
+        std::thread::yield_now();
+    }
+    authority
+        .recover_abandoned(&lease.fence.session_id, "agent-b")
+        .unwrap();
+    drop(admitted);
+    assert!(stale_error(&cleanup.join().unwrap().unwrap_err()));
+    assert!(data.is_dir());
+}
+
+#[test]
+fn a_detached_lease_frees_its_endpoint_and_can_be_released_or_reused() {
+    let (root, authority) = authority();
+    let endpoint = || {
+        vec![BoundEndpoint {
+            name: "adb".into(),
+            address: "127.0.0.1:43127".into(),
+        }]
+    };
+    let lease = authority.acquire(request(root.path(), "agent-a")).unwrap();
+    authority.mark_attached(&lease.fence).unwrap();
+    authority
+        .publish_endpoints(&lease.fence, endpoint())
+        .unwrap();
+    let published = |authority: &LeaseAuthority| {
+        !authority
+            .assert_teardown(&lease.fence)
+            .unwrap()
+            .endpoints
+            .is_empty()
+    };
+    let adb = Some("127.0.0.1:43127");
+    // Another resource was freed: this lease still has its own endpoint.
+    let other = Some("127.0.0.1:43128");
+    assert!(
+        !authority
+            .mark_detached(&lease.fence, other, || Ok(vec![]))
+            .unwrap()
+    );
+    assert!(published(&authority));
+    // The lease took the freed resource again before this ran.
+    let retaken = || Ok(vec!["127.0.0.1:43127".to_owned()]);
+    assert!(!authority.mark_detached(&lease.fence, adb, retaken).unwrap());
+    assert!(published(&authority));
+    // Its endpoint is freed for others even while it holds something else.
+    let elsewhere = || Ok(vec!["127.0.0.1:43129".to_owned()]);
+    assert!(
+        !authority
+            .mark_detached(&lease.fence, adb, elsewhere)
+            .unwrap()
+    );
+    assert!(!published(&authority));
+    assert!(
+        authority
+            .mark_detached(&lease.fence, None, || Ok(vec![]))
+            .unwrap()
+    );
+    // Still active: the holder may attach again.
+    authority.mark_attached(&lease.fence).unwrap();
+    authority
+        .publish_endpoints(&lease.fence, endpoint())
+        .unwrap();
+    authority.expire_for_test(&lease.fence).unwrap();
+    assert!(
+        authority
+            .mark_detached(&lease.fence, adb, || Ok(vec![]))
+            .unwrap()
+    );
+    authority.drain(&lease.fence).unwrap();
+    authority.release(&lease.fence).unwrap();
+}
+
+#[test]
+fn detaching_judges_the_backend_only_after_a_running_attach_finished() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (root, authority) = authority();
+    let lease = authority.acquire(request(root.path(), "agent-a")).unwrap();
+    let attaching = authority
+        .begin_operation(&lease.fence, Operation::Start)
+        .unwrap();
+    authority.mark_attached(&lease.fence).unwrap();
+    let attached = std::sync::Arc::new(AtomicBool::new(false));
+    let seen = attached.clone();
+    let (detacher, fence) = (authority.clone(), lease.fence.clone());
+    let detach = std::thread::spawn(move || {
+        detacher.mark_detached(&fence, None, || {
+            Ok(if seen.load(Ordering::SeqCst) {
+                vec!["127.0.0.1:43127".to_owned()]
+            } else {
+                vec![]
+            })
+        })
+    });
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    attached.store(true, Ordering::SeqCst);
+    drop(attaching);
+    assert!(!detach.join().unwrap().unwrap());
+    authority.drain(&lease.fence).unwrap();
+    assert!(lease_error_is(
+        &authority.release(&lease.fence).unwrap_err(),
+        "backend_not_drained"
+    ));
+}
+
+#[test]
+fn an_interrupted_acquire_does_not_block_other_sessions() {
+    use std::os::unix::fs::PermissionsExt;
+    let (root, authority) = authority();
+    let first = authority.acquire(request(root.path(), "agent-a")).unwrap();
+    let partial = root
+        .path()
+        .join("state/sessions/0123456789abcdef0123456789abcdef");
+    fs::create_dir(&partial).unwrap();
+    fs::set_permissions(&partial, fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert_eq!(authority.list().unwrap().len(), 1);
+    authority.acquire(request(root.path(), "agent-b")).unwrap();
+    authority
+        .publish_endpoints(
+            &first.fence,
+            vec![BoundEndpoint {
+                name: "adb".into(),
+                address: "127.0.0.1:43127".into(),
+            }],
+        )
+        .unwrap();
+}
+
+#[test]
+fn recovery_does_not_wait_for_an_operation_that_needs_the_registry() {
+    let (root, authority) = authority();
+    let mut short = request(root.path(), "agent-a");
+    short.ttl_seconds = 1;
+    let lease = authority.acquire(short).unwrap();
+    let operation = authority
+        .begin_operation(&lease.fence, Operation::Install)
+        .unwrap();
+    authority.mark_owner_dead_for_test(&lease.fence).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+
+    let (send, receive) = std::sync::mpsc::channel();
+    let recovering = authority.clone();
+    let id = lease.fence.session_id.clone();
+    std::thread::spawn(move || {
+        let _ = send.send(recovering.recover_abandoned(&id, "agent-b"));
+    });
+    let error = receive
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("recovery blocked the registry")
+        .unwrap_err();
+    assert!(lease_error_is(&error, "operation_in_progress"), "{error}");
+    assert!(lease_error_is(&operation.check().unwrap_err(), "expired"));
+    drop(operation);
+    authority
+        .recover_abandoned(&lease.fence.session_id, "agent-b")
+        .unwrap();
 }

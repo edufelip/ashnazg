@@ -6,7 +6,7 @@
 //! Python is embedded at build time;
 //! no checkout, `PYTHONPATH`, or caller-controlled script is imported.
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -653,7 +653,15 @@ fn run_status(pool: &ValidatedPool) -> Result<Vec<u8>> {
         ensure!(
             matches!(
                 slot.get("state").and_then(Value::as_str),
-                Some("free" | "booting" | "ready" | "active" | "draining" | "quarantined")
+                Some(
+                    "free"
+                        | "booting"
+                        | "resetting"
+                        | "ready"
+                        | "active"
+                        | "draining"
+                        | "quarantined"
+                )
             ),
             "pool state contains an invalid slot state"
         );
@@ -663,7 +671,7 @@ fn run_status(pool: &ValidatedPool) -> Result<Vec<u8>> {
         .filter(|slot| {
             matches!(
                 slot.get("state").and_then(Value::as_str),
-                Some("ready" | "active" | "booting" | "draining")
+                Some("ready" | "active" | "booting" | "resetting" | "draining")
             )
         })
         .count();
@@ -709,7 +717,18 @@ fn run_lease_operation(pool: &ValidatedPool, request: LeaseOperationRequest<'_>)
     let authority = LeaseAuthority::from_user_state()?;
     let fence =
         authority.authenticate(&lease.session_id, lease.generation, &lease.owner_id, &proof)?;
-    let handle = authority.assert_current(&fence, operation.authority_operation())?;
+    // A slot outlives an expired or draining lease, so its authenticated
+    // holder must still be able to give it back, even after a failed release
+    // left it quarantined.
+    let teardown = matches!(
+        operation,
+        AuthorizedOperation::Release | AuthorizedOperation::Repair | AuthorizedOperation::Recover
+    );
+    let handle = if teardown {
+        authority.assert_teardown(&fence)?
+    } else {
+        authority.assert_current(&fence, operation.authority_operation())?
+    };
     ensure!(
         handle.backend == Backend::Redroid,
         "pool lease backend must be redroid"
@@ -718,6 +737,16 @@ fn run_lease_operation(pool: &ValidatedPool, request: LeaseOperationRequest<'_>)
         .endpoints
         .first()
         .map(|endpoint| (endpoint.name.clone(), endpoint.address.clone()));
+    // One lease can own several slots: a retried acquire leaves the failed one
+    // quarantined under it. Free one slot's endpoint for the next lease, and
+    // detach this lease only once the pool records no slot under it.
+    let detach = |freed_port: Option<u16>| {
+        let address = freed_port.map(|port| format!("127.0.0.1:{port}"));
+        authority.mark_detached(&fence, address.as_deref(), || {
+            let held = owned_slots(pool, lease)?;
+            Ok(held.into_iter().map(|slot| slot.address).collect())
+        })
+    };
     let worker_id = worker_id(lease);
     let expires_at_unix_ms = now_unix_ms().saturating_add(GRANT_TTL.as_millis() as u64);
     let grant = build_grant(lease, operation, mode, &worker_id, expires_at_unix_ms);
@@ -725,12 +754,15 @@ fn run_lease_operation(pool: &ValidatedPool, request: LeaseOperationRequest<'_>)
     let attach = matches!(
         operation,
         AuthorizedOperation::Acquire
-            | AuthorizedOperation::Release
             | AuthorizedOperation::Reconnect
             | AuthorizedOperation::Replenish
     );
     let (status, output, after) = {
-        let guard = authority.begin_operation(&fence, operation.authority_operation())?;
+        let guard = if teardown {
+            authority.begin_teardown(&fence)?
+        } else {
+            authority.begin_operation(&fence, operation.authority_operation())?
+        };
         guard.check()?;
         // The child may create a live supervisor/container. Record that boundary
         // before spawning it so crash recovery cannot treat this generation as a
@@ -772,7 +804,14 @@ fn run_lease_operation(pool: &ValidatedPool, request: LeaseOperationRequest<'_>)
         (status, output, after)
     };
     write_child_output(&output);
-    ensure!(status.success(), "embedded ReDroid pool operation failed");
+    if !status.success() {
+        // A refused acquire may never have reserved a slot. The refusal is the
+        // error to report, so a failure here only leaves the lease attached.
+        if attach && let Err(error) = detach(None) {
+            eprintln!("warning: the lease stays attached: {error:#}");
+        }
+        bail!("embedded ReDroid pool operation failed");
+    }
     if operation == AuthorizedOperation::Acquire {
         let port = output_port(&output).context("pool acquire returned no ADB endpoint")?;
         require_backend_receipt(pool, &output, lease, None, None)?;
@@ -802,16 +841,35 @@ fn run_lease_operation(pool: &ValidatedPool, request: LeaseOperationRequest<'_>)
         require_backend_receipt(pool, &output, lease, Some("free"), None)?;
         require_cleanup_receipt(&output)?;
         // The operation guard is deliberately out of scope here.  drain and
-        // confirm_drained need the exclusive operations lock and would deadlock
+        // mark_detached need the exclusive operations lock and would deadlock
         // if a shared guard remained alive.
         authority.drain(&fence)?;
-        authority.confirm_drained(&fence)?;
+        let port = output_port(&output).context("pool release returned no ADB port")?;
+        ensure!(
+            detach(Some(port))?,
+            "the slot was released, but the lease stays draining because it still holds {}. \
+             Release a ready slot, repair a quarantined one or recover an interrupted one, \
+             then run session release",
+            match owned_slots(pool, lease)? {
+                held if held.is_empty() => "an endpoint outside this pool".to_owned(),
+                held => held
+                    .iter()
+                    .map(|slot| slot.label.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            }
+        );
         authority.release(&fence)?;
     } else if operation == AuthorizedOperation::Recover {
         require_backend_receipt(pool, &output, lease, Some("free"), slot_id)?;
         require_recovery_receipt(&output, slot_id.context("recovery slot id is missing")?)?;
+        detach(Some(
+            output_port(&output).context("pool result has no ADB port")?,
+        ))?;
     } else if operation == AuthorizedOperation::Replenish {
         require_replenish_receipts(pool, &output, lease)?;
+        // Refilled slots were handed to the pool and carry no lease.
+        detach(None)?;
     } else if operation == AuthorizedOperation::Template {
         require_template_result(
             pool,
@@ -820,10 +878,45 @@ fn run_lease_operation(pool: &ValidatedPool, request: LeaseOperationRequest<'_>)
         )?;
     } else if operation == AuthorizedOperation::Repair {
         require_backend_receipt(pool, &output, lease, Some("free"), slot_id)?;
+        detach(Some(
+            output_port(&output).context("pool result has no ADB port")?,
+        ))?;
     } else if operation == AuthorizedOperation::Shrink {
         require_shrink_result(pool, &output)?;
     }
     Ok(())
+}
+
+struct OwnedSlot {
+    /// Slot id and state, for messages.
+    label: String,
+    address: String,
+}
+
+/// Slots the pool still records under this exact lease generation.
+fn owned_slots(pool: &ValidatedPool, lease: &LeaseInput) -> Result<Vec<OwnedSlot>> {
+    let state: Value = serde_json::from_slice(&run_status(pool)?)?;
+    let slots = state
+        .get("slots")
+        .and_then(Value::as_array)
+        .context("pool state slots must be an array")?;
+    Ok(slots
+        .iter()
+        .filter(|slot| {
+            slot.get("session_id").and_then(Value::as_str) == Some(lease.session_id.as_str())
+                && slot.get("owner_id").and_then(Value::as_str) == Some(lease.owner_id.as_str())
+                && slot.get("generation").and_then(Value::as_u64) == Some(lease.generation)
+        })
+        .filter_map(|slot| {
+            let id = slot.get("slot_id").and_then(Value::as_str)?;
+            let state = slot.get("state").and_then(Value::as_str)?;
+            let port = slot.get("adb_port").and_then(Value::as_u64)?;
+            Some(OwnedSlot {
+                label: format!("{id} ({state})"),
+                address: format!("127.0.0.1:{port}"),
+            })
+        })
+        .collect())
 }
 
 struct PoolRunnerArgs<'a> {
@@ -1646,7 +1739,11 @@ mod tests {
 
     #[test]
     fn embedded_worker_accepts_a_bound_grant_and_roundtrips_idle_state() {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir_in(
+            // The worker rejects aliases such as macOS's /var.
+            fs::canonicalize(std::env::temp_dir()).unwrap(),
+        )
+        .unwrap();
         let pool = ValidatedPool {
             state_dir: root.path().join("pool"),
             profile: "android15-64only".to_owned(),

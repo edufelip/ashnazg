@@ -13,6 +13,10 @@ from .suite_plan import freeze
 from .suite_runner import run_suite
 
 
+class PillowRequired(ImportError):
+    """The fixture's pixel checks need Pillow; found before any guest is touched."""
+
+
 def prepare(options):
     # Planning a second mode with the same input pins must leave the first
     # manifest's identity intact, even with a shallow copy of the request.
@@ -47,6 +51,11 @@ def prepare(options):
 
 def execute(binary, options, manifest, epoch):
     from .suite_android import AndroidWorker
+    try:
+        from PIL import Image
+        del Image
+    except ImportError as exc:
+        raise PillowRequired("install Pillow for the Python that runs the suite") from exc
     cancel = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: cancel.set())

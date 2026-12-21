@@ -238,4 +238,3 @@ def read_jsonl(path: str | Path, *, max_bytes: int = 4 * 1024 * 1024,
             raise ValueError(f"JSONL line {line_number} must be an object")
         result.append(value)
     return result
-

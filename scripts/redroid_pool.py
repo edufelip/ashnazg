@@ -140,7 +140,10 @@ def _tree_digest(root: Path) -> tuple[str, int, int]:
     total = 0
     for current, directories, files in os.walk(root, topdown=True, followlinks=False):
         current_path = Path(current)
-        for name in sorted(directories):
+        # os.walk descends in this order; without it the digest follows the
+        # order the filesystem happens to list directories in.
+        directories.sort()
+        for name in directories:
             path = current_path / name
             if path.is_symlink():
                 raise PoolError(f"tree contains a symlink: {path}")
@@ -601,13 +604,16 @@ class PressureMonitor:
         pressure = False
         try:
             raw = self._memory_psi()
-            match = re.search(r"(?m)^some\s+avg10=([0-9]+(?:\.[0-9]+)?)", raw or "")
+            match = re.search(r"(?m)^some\s+avg10=([0-9]+(?:\.[0-9]+)?)(?:\s+avg60=([0-9]+(?:\.[0-9]+)?))?",
+                              raw or "")
             if match:
                 known = True
                 if float(match.group(1)) >= 10.0:
                     if self._high_since is None:
                         self._high_since = now
-                    if now - self._high_since >= 30.0:
+                    # The kernel's one-minute average already proves sustained
+                    # pressure, so a one-shot process can decide from one sample.
+                    if now - self._high_since >= 30.0 or float(match.group(2) or 0) >= 10.0:
                         pressure = True
                         reasons.append("memory_psi")
                 else:
@@ -845,6 +851,15 @@ class RedroidPool:
                         or not isinstance(reset_identity, str) or not reset_identity
                         or state_name != "resetting"):
                     raise PoolError(f"pool state slot {slot_id} has an invalid reset owner identity")
+            boot_pid = slot.get("boot_pid")
+            boot_identity = slot.get("boot_start_identity")
+            if (boot_pid is None) != (boot_identity is None):
+                raise PoolError(f"pool state slot {slot_id} has a partial boot owner identity")
+            if boot_pid is not None:
+                if (type(boot_pid) is not int or boot_pid < 1
+                        or not isinstance(boot_identity, str) or not boot_identity
+                        or state_name != "booting"):
+                    raise PoolError(f"pool state slot {slot_id} has an invalid boot owner identity")
             idle_since = slot.get("idle_since")
             if (idle_since is not None
                     and (isinstance(idle_since, bool) or not isinstance(idle_since, (int, float))
@@ -905,6 +920,10 @@ class RedroidPool:
         return state
 
     def _write_state(self, state: dict) -> None:
+        for slot in state["slots"]:
+            if slot.get("state") != "booting":
+                slot.pop("boot_pid", None)
+                slot.pop("boot_start_identity", None)
         self._validate_state(state)
         _atomic_json(self.state_path, state)
 
@@ -1068,10 +1087,11 @@ class RedroidPool:
             if result.get(field) is not None and result.get(field) != expected:
                 raise PoolError(f"ReDroid supervisor returned an unexpected {field}")
         if hasattr(supervisor, "audit_capabilities") and "capability_audit" not in result:
-            audit = supervisor.audit_capabilities()
-            if isinstance(audit, dict) and audit.get("qualified") is False:
-                raise PoolError("capability_lost: required guest capability missing")
-            result["capability_audit"] = audit
+            result["capability_audit"] = supervisor.audit_capabilities()
+        audit = result.get("capability_audit")
+        if isinstance(audit, dict) and audit.get("qualified") is False:
+            raise PoolError("capability_lost: required guest capability missing: "
+                            + ",".join(str(name) for name in audit.get("missing", [])))
         result.setdefault("run_id", spec.run_id)
         result.setdefault("status", "ready")
         result.update({"slot_id": spec.slot_id, "container_name": spec.container_name,
@@ -1162,6 +1182,14 @@ class RedroidPool:
                 slot["failure_reason"] = None
                 return slot
         raise PoolError("no free ReDroid pool slot is available")
+
+    @staticmethod
+    def _owned_transition(state: dict, slot: dict, *states: str) -> dict:
+        """Return the persisted slot only while this run still owns the transition."""
+        current = next(item for item in state["slots"] if item["slot_id"] == slot["slot_id"])
+        if current.get("run_id") != slot.get("run_id") or current.get("state") not in states:
+            raise PoolError(f"slot {slot['slot_id']} changed owner during the operation")
+        return current
 
     @staticmethod
     def _reserve_warm_slot(state: dict, session_id: str, owner_id: str, generation: int,
@@ -1282,6 +1310,9 @@ class RedroidPool:
                 if mode == "clean" and not refill else None
             warm = slot is not None
             if slot is None:
+                if (mode == "clean" and self.supervisor_factory is None
+                        and not isinstance(state.get("template"), dict)):
+                    raise PoolError("clean acquire requires a stopped-clean template")
                 slot = self._reserve_free_slot(state)
                 slot["session_id"] = session_id
                 slot["owner_id"] = owner_id
@@ -1292,6 +1323,9 @@ class RedroidPool:
             slot.pop("refill", None)
             if refill:
                 slot["refill"] = True
+            boot_identity = _process_start_identity(os.getpid())
+            if boot_identity != "unavailable":
+                slot.update({"boot_pid": os.getpid(), "boot_start_identity": boot_identity})
             spec = self._slot_spec(slot, session_id=session_id, owner_id=owner_id, generation=generation,
                                    mode=mode)
             if not warm:
@@ -1318,10 +1352,10 @@ class RedroidPool:
             self._supervisors[spec.slot_id] = supervisor
             if template_digest:
                 receipt["template_digest"] = template_digest
-            receipt_path = spec.output_dir / "receipt.json"
-            _atomic_json(receipt_path, receipt)
             with self._locked() as state:
-                current = next(item for item in state["slots"] if item["slot_id"] == spec.slot_id)
+                current = self._owned_transition(
+                    state, {"slot_id": spec.slot_id, "run_id": spec.run_id}, "booting")
+                _atomic_json(spec.output_dir / "receipt.json", receipt)
                 actual_run_id = receipt.get("run_id", spec.run_id)
                 actual_container = receipt.get("container_name", spec.container_name)
                 current.update({"state": "ready", "run_id": actual_run_id, "container_name": actual_container,
@@ -1343,12 +1377,14 @@ class RedroidPool:
                     exc = PoolError(f"{exc}; cleanup failed: {cleanup_exc}")
             with self._locked() as state:
                 current = next(item for item in state["slots"] if item["slot_id"] == spec.slot_id)
-                current["state"] = "quarantined"
-                current["failure_reason"] = str(exc)
-                self._quarantine(current, str(exc), receipt)
-                self._write_state(state)
+                # Recovery may have given this slot to another run meanwhile.
+                if current.get("run_id") == spec.run_id and current.get("state") == "booting":
+                    current["state"] = "quarantined"
+                    current["failure_reason"] = str(exc)
+                    self._quarantine(current, str(exc), receipt)
+                    self._write_state(state)
             if isinstance(exc, PoolError):
-                raise
+                raise exc
             raise PoolError(str(exc)) from exc
 
     def release(self, session_id: str, owner_id: str, generation: int, grant: dict) -> dict:
@@ -1368,14 +1404,14 @@ class RedroidPool:
             self._cleanup_supervisor(supervisor, slot_id=slot["slot_id"], run_id=slot.get("run_id"))
         except BaseException as exc:
             with self._locked() as state:
-                current = next(item for item in state["slots"] if item["slot_id"] == slot["slot_id"])
+                current = self._owned_transition(state, slot, "draining")
                 current["state"] = "quarantined"
                 current["failure_reason"] = str(exc)
                 self._quarantine(current, str(exc))
                 self._write_state(state)
             raise PoolError(str(exc)) from exc
         with self._locked() as state:
-            current = next(item for item in state["slots"] if item["slot_id"] == slot["slot_id"])
+            current = self._owned_transition(state, slot, "draining")
             try:
                 self._retire_slot_data(current)
             except BaseException as exc:
@@ -1494,7 +1530,7 @@ class RedroidPool:
         except BaseException as exc:
             raise PoolError(f"quarantine repair refused: {exc}") from exc
         with self._locked() as state:
-            current = next(item for item in state["slots"] if item["slot_id"] == slot_id)
+            current = self._owned_transition(state, snapshot, "quarantined")
             self._retire_slot_data(current)
             current.update({"state": "free", "session_id": None, "owner_id": None,
                             "generation": None, "idle_since": None, "failure_reason": None})
@@ -1533,6 +1569,10 @@ class RedroidPool:
             if (isinstance(reset_pid, int) and isinstance(reset_identity, str)
                     and _process_start_identity(reset_pid) == reset_identity):
                 raise PoolError("reset owner is still active")
+        if snapshot.get("state") == "booting":
+            boot_pid = snapshot.get("boot_pid")
+            if boot_pid is not None and _process_start_identity(boot_pid) == snapshot.get("boot_start_identity"):
+                raise PoolError("boot owner is still active")
         supervisor = self._supervisors.pop(slot_id, None)
         if supervisor is None:
             supervisor = self._supervisor(self._slot_spec(snapshot, session_id=snapshot.get("session_id") or "recover",
@@ -1542,7 +1582,7 @@ class RedroidPool:
         try:
             self._cleanup_supervisor(supervisor, slot_id=snapshot["slot_id"], run_id=snapshot.get("run_id"))
             with self._locked() as state:
-                current = next(item for item in state["slots"] if item["slot_id"] == slot_id)
+                current = self._owned_transition(state, snapshot, snapshot["state"])
                 self._retire_slot_data(current)
                 current.update({"state": "free", "session_id": None, "owner_id": None,
                                 "generation": None, "idle_since": None, "failure_reason": None})
@@ -1558,7 +1598,7 @@ class RedroidPool:
                 return result
         except BaseException as exc:
             with self._locked() as state:
-                current = next(item for item in state["slots"] if item["slot_id"] == slot_id)
+                current = self._owned_transition(state, snapshot, snapshot["state"])
                 current["state"] = "quarantined"
                 current["failure_reason"] = f"stale recovery failed: {exc}"
                 current.pop("reset_pid", None)
@@ -1598,9 +1638,10 @@ class RedroidPool:
                         self.profile, IMAGE_PROFILES[self.profile]["index"], PRIVATE_MODE,
                         stage_data, stage_dir, "clean", "template", "template", 1,
                         self.binder_bootstrap)
-        supervisor = self._supervisor(spec)
+        supervisor = None
         cleanup_done = False
         try:
+            supervisor = self._supervisor(spec)
             create = getattr(supervisor, "create", None)
             if create is not None:
                 self._call(create)
@@ -1625,29 +1666,31 @@ class RedroidPool:
             # template in quarantine until the new state is durable.  A
             # failed boot or state write therefore cannot strand a pointer to
             # a missing old manifest.
+            # The pool lock covers both renames: a clone holds the same lock, so
+            # it sees either the old template or the new one, never a gap.
             self.quarantine.mkdir(mode=0o700, exist_ok=True)
             old_dir = None
-            if template_dir.exists():
-                old_dir = self.quarantine / f"template-{uuid.uuid4()}"
-                template_dir.replace(old_dir)
-            try:
-                stage_dir.replace(template_dir)
-                with self._locked() as state:
+            with self._locked() as state:
+                if template_dir.exists():
+                    old_dir = self.quarantine / f"template-{uuid.uuid4()}"
+                    template_dir.replace(old_dir)
+                try:
+                    stage_dir.replace(template_dir)
                     state["template"] = {"manifest": str(manifest_path), "digest": digest,
-                                          "profile": self.profile, "state": "stopped-clean"}
+                                         "profile": self.profile, "state": "stopped-clean"}
                     self._write_state(state)
-            except BaseException:
-                # Keep the completed new snapshot for inspection and restore
-                # the previous directory when publication did not complete.
-                failed = self.quarantine / f"template-publish-failed-{uuid.uuid4()}"
-                if template_dir.exists() and not template_dir.is_symlink():
-                    template_dir.replace(failed)
-                if old_dir is not None and old_dir.exists():
-                    old_dir.replace(template_dir)
-                raise
+                except BaseException:
+                    # Keep the completed new snapshot for inspection and restore
+                    # the previous directory when publication did not complete.
+                    failed = self.quarantine / f"template-publish-failed-{uuid.uuid4()}"
+                    if template_dir.exists() and not template_dir.is_symlink():
+                        template_dir.replace(failed)
+                    if old_dir is not None and old_dir.exists():
+                        old_dir.replace(template_dir)
+                    raise
             return document
         except BaseException as exc:
-            if not cleanup_done:
+            if supervisor is not None and not cleanup_done:
                 try:
                     self._cleanup_supervisor(supervisor, slot_id=spec.slot_id, run_id=spec.run_id)
                 except Exception:

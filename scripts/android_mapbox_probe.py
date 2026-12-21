@@ -8,6 +8,9 @@ import re
 _LIFECYCLE = {"onCreate", "onStart", "onResume", "onPause", "onStop", "onDestroy"}
 _SIGNAL = re.compile(r"\bsignal=(?P<value>[A-Za-z0-9_]+)")
 _LIBRARY = re.compile(r"\blibrary=(?P<value>[^\s]+)")
+# logcat: "F libc : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR) ... in tid 9 (name)"
+_NATIVE_SIGNAL = re.compile(r"\bfatal signal \d+ \((?P<value>SIG[A-Z]+)\)", re.IGNORECASE)
+_BACKTRACE = re.compile(r"#\d+\s+pc\s+[0-9a-f]+\s+(?P<value>\S+)", re.IGNORECASE)
 
 
 def is_mapbox_crash(line: str) -> bool:
@@ -41,6 +44,18 @@ def parse_events(lines: list[str]) -> list[dict]:
                 event["event"] = "renderer_initialized"
             elif "error" in line.lower():
                 event["event"] = "renderer_error"
+        native = _NATIVE_SIGNAL.search(line)
+        frame = _BACKTRACE.search(line)
+        if native and not is_mapbox_crash(line):
+            event.update(kind="native_crash", signal=native.group("value"))
+        elif native:
+            event.update(kind="crash", signal=native.group("value"))
+        elif frame and "mapbox" in frame.group("value").rsplit("/", 1)[-1].lower():
+            # A backtrace belongs to the signal before it, and names the library
+            # that line may have left out.
+            crash = next((item for item in reversed(events) if "signal" in item), None)
+            if crash is not None and "library" not in crash:
+                crash.update(kind="crash", library=frame.group("value"))
         if "FATAL" in words and is_mapbox_crash(line):
             event["kind"] = "crash"
             signal = _SIGNAL.search(line)
@@ -88,10 +103,15 @@ def mapbox_receipt(
     backend: dict | None = None,
 ) -> dict:
     crashes = correlate_crashes(events)
+    unattributed = sum(item.get("kind") == "native_crash" for item in events)
+    # A log that never mentions Mapbox, or a native crash nobody could attribute, is not a pass.
+    observed = any(item.get("kind") == "mapbox" for item in events)
+    status = "failed" if crashes else "passed" if observed and not unattributed else "inconclusive"
     return {
         "schema_version": 1,
-        "status": "passed" if not crashes else "failed",
+        "status": status,
         "crash_count": len(crashes),
+        "unattributed_native_crashes": unattributed,
         "package": package,
         "version": version,
         "abi": abi,

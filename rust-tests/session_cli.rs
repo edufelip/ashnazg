@@ -9,18 +9,26 @@ use std::time::Duration;
 use serde_json::Value;
 use std::os::unix::fs::PermissionsExt;
 
+/// macOS places its temporary directory behind the `/var` symlink, and the
+/// authority rejects aliased paths.
+fn tempdir() -> tempfile::TempDir {
+    let parent = fs::canonicalize(std::env::temp_dir()).unwrap();
+    tempfile::tempdir_in(parent).unwrap()
+}
+
 fn run_cli(state: &Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_ashnazg"))
         .env_clear()
         .env("ASHNAZG_STATE_ROOT", state.join("state"))
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .current_dir(state)
         .args(args)
         .output()
         .unwrap()
 }
 
 fn fixture() -> tempfile::TempDir {
-    let root = tempfile::tempdir().unwrap();
+    let root = tempdir();
     fs::create_dir(root.path().join("worktree")).unwrap();
     root
 }
@@ -180,7 +188,8 @@ fn session_cli_owner_binding_allows_recovery_after_owner_exit() {
             "--owner-pid",
             &owner_pid,
             "--proof-out",
-            new_proof.to_str().unwrap(),
+            // A bare name is a valid destination in the current directory.
+            "new.proof",
         ],
     );
     assert!(
@@ -190,6 +199,7 @@ fn session_cli_owner_binding_allows_recovery_after_owner_exit() {
     );
     let recovered: Value = serde_json::from_slice(&recovered.stdout).unwrap();
     assert_eq!(recovered["generation"], 2);
+    assert_eq!(fs::read(&new_proof).unwrap().len(), 32);
 
     let old = run_cli(
         root.path(),

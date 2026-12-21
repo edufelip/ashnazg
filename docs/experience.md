@@ -158,7 +158,9 @@ directories and simulator snapshots out of these seeds.
 ### Compare two recordings
 
 Divergence reports align `case_id`, `replica`, and `step_id`, retaining
-missing/changed/failed evidence. Compare two runner bundles with
+missing/changed/failed evidence. When two runs of a case stopped at different
+steps, their row is named after the step that did not pass, and `steps` keeps
+where each run stopped. Compare two runner bundles with
 `python3 -m scripts.experience divergence BASE_RESULT_DIR BRANCH_RESULT_DIR`;
 frame files are hash-only by default. Add `--frames` only when bounded PNG
 reads and pixel-level differences are explicitly wanted. The result remains an

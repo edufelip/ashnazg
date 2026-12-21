@@ -94,6 +94,12 @@ impl LeaseContext {
     }
 }
 
+/// The checked private copy of a leased install. Dropping it removes the copy.
+struct LeaseInstall {
+    identity: BundleIdentity,
+    apk: tempfile::TempPath,
+}
+
 #[derive(Clone)]
 pub struct AshnazgServer {
     config: Option<HostConfig>,
@@ -658,10 +664,10 @@ impl AshnazgServer {
         guard.check().map(|_| ()).map_err(LeaseContext::error)
     }
 
-    fn prepare_lease_install(
+    async fn prepare_lease_install(
         &self,
         params: &InstallParams,
-    ) -> Result<Option<BundleIdentity>, ErrorData> {
+    ) -> Result<Option<LeaseInstall>, ErrorData> {
         let Some(lease) = &self.lease else {
             return Ok(None);
         };
@@ -680,16 +686,48 @@ impl AshnazgServer {
         if let Some(package) = &params.package {
             lease.verify_bundle(&identity.bundle_id, package)?;
         }
-        Ok(Some(identity))
+        // The caller's package name proves nothing about the file itself, and
+        // the file can change after it was checked. Check and install one
+        // private copy.
+        let path = std::path::PathBuf::from(&params.path);
+        let app_root = lease
+            .authority
+            .session_data_roots(&lease.fence)
+            .map_err(LeaseContext::error)?
+            .app;
+        let (apk, report) = tokio::task::spawn_blocking(move || {
+            use std::io::Read;
+            // One byte over the limit is enough for the check to refuse the copy.
+            let mut source = crate::apk_manifest::open_regular_nofollow(&path)?
+                .take(crate::apk_doctor::INSPECTION_LIMIT_BYTES + 1);
+            let mut copy = tempfile::Builder::new()
+                .prefix("install-")
+                .suffix(".apk")
+                .tempfile_in(app_root)?;
+            std::io::copy(&mut source, copy.as_file_mut())?;
+            let apk = copy.into_temp_path();
+            let report = crate::apk_doctor::diagnose(&apk)?;
+            anyhow::Ok((apk, report))
+        })
+        .await
+        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?
+        .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+        if report.package != identity.bundle_id || report.sha256 != identity.digest {
+            return Err(ErrorData::invalid_params(
+                "APK differs from the pinned bundle identity",
+                None,
+            ));
+        }
+        Ok(Some(LeaseInstall { identity, apk }))
     }
 
     fn finish_lease_install(
         &self,
-        identity: Option<&BundleIdentity>,
+        install: Option<&LeaseInstall>,
         package: &str,
     ) -> Result<(), ErrorData> {
-        if let (Some(identity), Some(lease)) = (identity, &self.lease) {
-            lease.verify_bundle(&identity.bundle_id, package)?;
+        if let (Some(install), Some(lease)) = (install, &self.lease) {
+            lease.verify_bundle(&install.identity.bundle_id, package)?;
         }
         Ok(())
     }
@@ -726,7 +764,14 @@ impl AshnazgServer {
             // A successful child/guest response is not proof that the lease
             // stayed current during the await. Prefer the stale-generation
             // result if recovery won the race.
-            Self::check_lease_operation(guard)?;
+            guard.check().map_err(|error| {
+                let mut error = LeaseContext::error(error);
+                if method == "ui_act" {
+                    // The guest may already have acted on this request.
+                    error.data = Some(serde_json::json!({"dispatch":{"outcome":"unknown"}}));
+                }
+                error
+            })?;
         }
         result
     }
@@ -1178,7 +1223,7 @@ impl AshnazgServer {
     )]
     pub async fn app_install(
         &self,
-        Parameters(params): Parameters<InstallParams>,
+        Parameters(mut params): Parameters<InstallParams>,
         request_cancel: CancellationToken,
     ) -> Result<Json<Value>, ErrorData> {
         if !params.launch.unwrap_or(false) && params.package.is_some() {
@@ -1187,7 +1232,14 @@ impl AshnazgServer {
                 None,
             ));
         }
-        let lease_identity = self.prepare_lease_install(&params)?;
+        let lease_install = self.prepare_lease_install(&params).await?;
+        if let Some(install) = &lease_install {
+            params.path = install
+                .apk
+                .to_str()
+                .ok_or_else(|| ErrorData::internal_error("session root is not UTF-8", None))?
+                .to_owned();
+        }
         let lease_guard = self.begin_lease_operation(Operation::Install)?;
         if let Some(guard) = &lease_guard {
             Self::check_lease_operation(guard)?;
@@ -1214,7 +1266,7 @@ impl AshnazgServer {
                 Self::check_lease_operation(guard)?;
             }
             if let Some(package) = result.package.as_deref() {
-                self.finish_lease_install(lease_identity.as_ref(), package)?;
+                self.finish_lease_install(lease_install.as_ref(), package)?;
             }
             return Ok(Json(serde_json::json!({
                 "installed": true,
@@ -1249,7 +1301,7 @@ impl AshnazgServer {
                 Self::check_lease_operation(guard)?;
             }
             if let Some(package) = result.get("package").and_then(Value::as_str) {
-                self.finish_lease_install(lease_identity.as_ref(), package)?;
+                self.finish_lease_install(lease_install.as_ref(), package)?;
             }
             return Ok(Json(result));
         }
@@ -1268,7 +1320,7 @@ impl AshnazgServer {
             Self::check_lease_operation(guard)?;
         }
         if let Some(package) = result.get("package").and_then(Value::as_str) {
-            self.finish_lease_install(lease_identity.as_ref(), package)?;
+            self.finish_lease_install(lease_install.as_ref(), package)?;
         }
         Ok(Json(result))
     }
@@ -2616,6 +2668,67 @@ mod tests {
             }
             received
         })
+    }
+
+    #[tokio::test]
+    async fn leased_install_requires_the_pinned_package_and_digest() {
+        use sha2::Digest;
+        let home =
+            tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+        std::fs::create_dir(home.path().join("worktree")).unwrap();
+        let apk = home.path().join("app.apk");
+        let bytes = crate::apk_doctor::tests::valid_apk();
+        std::fs::write(&apk, &bytes).unwrap();
+        let digest = sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let authority = crate::session::LeaseAuthority::for_test(home.path().join("state"));
+        for (owner, package, digest, accepted) in [
+            ("same", "dev.ashnazg.fixture", digest.clone(), true),
+            ("digest", "dev.ashnazg.fixture", "0".repeat(64), false),
+            ("package", "com.example.other", digest, false),
+        ] {
+            let lease = authority
+                .acquire(crate::session::SessionRequest {
+                    worktree: home.path().join("worktree"),
+                    owner_id: owner.into(),
+                    backend: crate::session::Backend::Adb,
+                    mode: crate::session::SessionMode::Relaunch,
+                    client_kind: crate::session::ClientKind::Test,
+                    ttl_seconds: 300,
+                })
+                .unwrap();
+            authority
+                .bind_bundle_identity(&lease.fence, package, &digest)
+                .unwrap();
+            let server = AshnazgServer::new_with_lease(
+                crate::HostConfig {
+                    guest: GuestClient::new("127.0.0.1:7777".parse().unwrap(), "token".into()),
+                    adb: "adb".into(),
+                },
+                false,
+                super::LeaseContext::new(authority.clone(), lease.fence).unwrap(),
+            );
+            let prepared = server
+                .prepare_lease_install(&super::InstallParams {
+                    path: apk.to_str().unwrap().into(),
+                    launch: None,
+                    package: None,
+                })
+                .await;
+            assert_eq!(prepared.is_ok(), accepted, "{owner}");
+            if let Ok(prepared) = prepared {
+                // Rebuilding the APK after the check must not change the install.
+                std::fs::write(&apk, b"rebuilt").unwrap();
+                let copy = prepared.unwrap().apk;
+                assert_eq!(std::fs::read(&copy).unwrap(), bytes);
+                std::fs::write(&apk, &bytes).unwrap();
+                let staged = copy.to_path_buf();
+                drop(copy);
+                assert!(!staged.exists());
+            }
+        }
     }
 
     #[tokio::test]

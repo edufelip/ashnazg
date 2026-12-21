@@ -6,14 +6,18 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
 
 from scripts import android_viewer_probe as probe
 
 
-_png = BytesIO()
-Image.new("RGB", (32, 32), (0, 0, 0)).save(_png, format="PNG")
-PNG = _png.getvalue()
+if Image is not None:
+    _png = BytesIO()
+    Image.new("RGB", (32, 32), (0, 0, 0)).save(_png, format="PNG")
+    PNG = _png.getvalue()
 
 
 class FakeActionMcp:
@@ -94,6 +98,7 @@ class FakeViewer:
         self.closed = True
 
 
+@unittest.skipIf(Image is None, "Pillow is required for viewer frame pixels")
 class AndroidViewerProbeTests(unittest.TestCase):
     def tearDown(self):
         FakeWorker.instances.clear()

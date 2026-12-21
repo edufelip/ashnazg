@@ -245,7 +245,7 @@ def _network_evidence(receipts: Any) -> list[dict[str, Any]] | None:
         if not isinstance(kind, str) or kind.lower() not in {"tile", "style"}:
             continue
         status = receipt.get("status")
-        if isinstance(status, bool) or status != 200 or receipt.get("actual", True) is not True:
+        if isinstance(status, bool) or status != 200 or receipt.get("actual") is not True:
             continue
         if receipt.get("mocked") is True or receipt.get("pending") is True:
             continue

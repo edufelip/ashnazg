@@ -597,14 +597,16 @@ def _read_process_log(process: Any, output: list[str], stop: threading.Event) ->
     stream = getattr(process, "stdout", None)
     if stream is None:
         return
+    kept = 0
     try:
         while not stop.is_set():
             line = stream.readline()
             if not line:
                 break
-            output.append(_bounded(line, 4096))
-            if sum(len(item) for item in output) >= MAX_LOG_BYTES:
-                break
+            # Keep reading past the limit: a full pipe would block the emulator.
+            if kept < MAX_LOG_BYTES:
+                output.append(_bounded(line, 4096))
+                kept += len(output[-1])
     except (OSError, ValueError):
         return
 

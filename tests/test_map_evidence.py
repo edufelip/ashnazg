@@ -86,6 +86,15 @@ class MapEvidenceTests(unittest.TestCase):
         self.assertGreater(changed_ratio(self.root / "before.png", self.root / "after.png"), 0)
         self.assertGreater(texture_score(self.root / "after.png"), 0)
 
+    def test_a_network_row_must_say_that_it_was_observed(self):
+        for row, verdict in (({"actual": True}, "pass"), ({}, "inconclusive")):
+            result = classify_map(
+                self.root / "before.png", self.root / "after.png", {"x": 0, "y": 0, "width": 40, "height": 40},
+                native_map={"markers": ["RNMBXMapViewComponentView #home-map-view", "MapboxMaps.MapView"]}, tile_200s=1,
+                network_receipts=[{"kind": "tile", "status": 200, "host": "tiles.example", "path": "/z/x/y", **row}],
+                events=self._events(), search_here_before=False, search_here_after=True, metrics={"swipes": 1})
+            self.assertEqual(result["verdict"], verdict)
+
     def test_transition_and_png_validation_are_explicit_failures(self):
         result = classify_map(self.root / "before.png", self.root / "after.png", (0, 0, 40, 40),
                               native_map={"markers": ["RNMBXMapViewComponentView #home-map-view", "MapboxMaps.MapView"]}, tile_200s=1,

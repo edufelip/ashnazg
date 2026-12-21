@@ -1,4 +1,5 @@
 import json
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -71,6 +72,19 @@ class ScopeAdmissionTests(unittest.TestCase):
         self.worker.release.assert_called_once()
         self.assertEqual(self.receipt['errors'], [])
         self.assertTrue(self.row['released'])
+
+    @patch('scripts.avd_admission.subprocess.run')
+    def test_a_host_that_will_not_exit_does_not_stop_the_other_releases(self, status):
+        stuck = Mock(admitted=True)
+        stuck.release.side_effect = RuntimeError('no reply')
+        stuck.host.wait.side_effect = subprocess.TimeoutExpired('ashnazg', 10)
+        self.authority.entries = [(self.worker, self.scope, self.row),
+                                  (stuck, 'ashnazg-avd-stuck.scope', {'index': 1, 'released': False})]
+        status.return_value = SimpleNamespace(returncode=0, stdout='inactive')
+        self.authority.finish(self.receipt)
+        self.worker.release.assert_called_once()
+        self.assertTrue(self.row['released'])
+        self.assertTrue(self.receipt['errors'])
 
     @patch('scripts.avd_admission.subprocess.run', side_effect=OSError('unknown'))
     def test_missing_scope_observation_does_not_release(self, status):

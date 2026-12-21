@@ -100,7 +100,8 @@ def _safe_assertions(row: dict[str, Any] | None) -> list[dict[str, str]] | None:
 def _change_kind(a: dict[str, Any] | None, b: dict[str, Any] | None,
                  status: dict[str, Any], base_flow: str | None,
                  branch_flow: str | None, base_assertions: Any,
-                 branch_assertions: Any, base_frame: Any, branch_frame: Any) -> str | None:
+                 branch_assertions: Any, steps: dict[str, Any],
+                 base_frame: Any, branch_frame: Any) -> str | None:
     """Classify the first meaningful evidence change without scoring it.
 
     Status, assertion and flow identity changes are behavioral evidence.  A
@@ -117,6 +118,8 @@ def _change_kind(a: dict[str, Any] | None, b: dict[str, Any] | None,
         return "flow_identity"
     if base_assertions != branch_assertions:
         return "assertions"
+    if steps["base"] != steps["branch"]:
+        return "step"
     if base_frame != branch_frame:
         return "frame"
     return None
@@ -134,8 +137,10 @@ def build_report(base: Iterable[dict[str, Any]], branch: Iterable[dict[str, Any]
         base_flow, branch_flow = _flow_hash(a), _flow_hash(b)
         base_elapsed, branch_elapsed = _elapsed(a), _elapsed(b)
         base_assertions, branch_assertions = _safe_assertions(a), _safe_assertions(b)
+        steps = {side: None if row is None else row.get("reached_step", row["step_id"])
+                 for side, row in (("base", a), ("branch", b))}
         change_kind = _change_kind(a, b, status, base_flow, branch_flow,
-                                   base_assertions, branch_assertions,
+                                   base_assertions, branch_assertions, steps,
                                    base_frame, branch_frame)
         if a is None or b is None:
             change = "missing"
@@ -144,7 +149,7 @@ def build_report(base: Iterable[dict[str, Any]], branch: Iterable[dict[str, Any]
         elif ((base_flow is not None or branch_flow is not None)
               and base_flow != branch_flow):
             change = "changed"
-        elif base_assertions != branch_assertions:
+        elif base_assertions != branch_assertions or steps["base"] != steps["branch"]:
             change = "changed"
         elif base_frame is None or branch_frame is None:
             change = "inconclusive"
@@ -152,13 +157,13 @@ def build_report(base: Iterable[dict[str, Any]], branch: Iterable[dict[str, Any]
             change = "changed"
         else:
             change = "same"
-        rows.append({"key": list(key), "status": status, "change": change,
+        rows.append({"key": list(key), "status": status, "steps": steps, "change": change,
                      "change_kind": change_kind,
                      "frames": {"base": base_frame, "branch": branch_frame},
                      "flow_sha256": {"base": base_flow, "branch": branch_flow},
                      "assertions": {"base": base_assertions, "branch": branch_assertions},
                      "timing": {"base": base_elapsed, "branch": branch_elapsed}})
-    semantic_kinds = {"missing", "status", "flow_identity", "assertions"}
+    semantic_kinds = {"missing", "status", "flow_identity", "assertions", "step"}
     first = next((row for row in rows if row.get("change_kind") in semantic_kinds), None)
     if first is None:
         first = next((row for row in rows if row.get("change_kind") is not None), None)
@@ -442,14 +447,38 @@ def _bundle_rows(root: Path, *, include_frames: bool) -> list[dict[str, Any]]:
     return rows
 
 
+def _align_steps(base: list[dict[str, Any]], branch: list[dict[str, Any]]) -> None:
+    """Give both runs of one case replica the same key.
+
+    A runner row is named after the step that run stopped at. The same case
+    that passes in one bundle and fails in the other therefore has two names,
+    which would read as two missing rows instead of one changed result.
+    """
+
+    _index(base)
+    _index(branch)
+    runs = {(row["case_id"], row["replica"]): row for row in base}
+    for row in branch:
+        other = runs.get((row["case_id"], row["replica"]))
+        if other is None or other["step_id"] == row["step_id"]:
+            continue
+        stopped = row if row["status"] != "passed" else other
+        step_id = stopped["step_id"]
+        for item in (row, other):
+            item["reached_step"] = item["step_id"]
+            item["step_id"] = step_id
+
+
 def diff_bundles(base_root: str | Path, branch_root: str | Path, *, include_frames: bool = False) -> dict[str, Any]:
     """Compare two runner bundles; raw frame reads happen only with opt-in."""
 
     if type(include_frames) is not bool:
         raise ValueError("include_frames must be boolean")
     base, branch = _safe_bundle(base_root), _safe_bundle(branch_root)
-    report = build_report(_bundle_rows(base, include_frames=include_frames),
-                          _bundle_rows(branch, include_frames=include_frames))
+    base_rows = _bundle_rows(base, include_frames=include_frames)
+    branch_rows = _bundle_rows(branch, include_frames=include_frames)
+    _align_steps(base_rows, branch_rows)
+    report = build_report(base_rows, branch_rows)
     frame_diff: dict[str, Any] = {"requested": include_frames, "status": "not_requested"}
     if include_frames:
         left, right = _bundle_frames(base), _bundle_frames(branch)
