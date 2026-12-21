@@ -91,9 +91,13 @@ boundaries as separate fields:
   evidence (`failed` in this field), not by itself a semantic failure. Missing
   frame evidence keeps the overall report `inconclusive`.
 
+- `run_outcomes` repeats the status of both runs and of the Android suite. A
+  suite with another failing case did not pass, so it also blocks a `passed`.
+
 The top-level `status` is therefore a semantic/action claim: `passed` means
-the action contract and semantic tree passed, while presentation differences
-remain visible. `failed`, `inconclusive`, and `blocked` are never converted to
+both runs passed and their action contract and semantic tree match, while
+presentation differences remain visible. Two matching runs that did not pass
+are `inconclusive`. `failed`, `inconclusive`, and `blocked` are never converted to
 zero or a passing default.
 
 ## Current evidence boundary

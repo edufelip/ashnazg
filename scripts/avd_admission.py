@@ -98,7 +98,11 @@ class Admissions:
                 released = False
                 if worker.host is not None:
                     # EOF leaves the charged reservation available for explicit reconciliation.
-                    worker.host.stdin.close()
-                    worker.host.wait(timeout=10)
+                    # A host that ignores it must not stop the remaining releases.
+                    try:
+                        worker.host.stdin.close()
+                        worker.host.wait(timeout=10)
+                    except (OSError, ValueError, subprocess.TimeoutExpired):
+                        receipt['errors'].append('admission host did not exit after its input closed')
         if not released:
             receipt['errors'].append('emulator admission or release incomplete')

@@ -135,6 +135,12 @@ pub struct LinuxIosMcpServer {
     tool_router: ToolRouter<Self>,
 }
 
+/// Marks a failure that happened after an input command was started. The app
+/// may already have received it, so the caller must not repeat the action.
+#[derive(Debug, thiserror::Error)]
+#[error("Linux iOS input outcome is unknown")]
+struct InputSent;
+
 impl LinuxIosMcpServer {
     pub fn new(
         session: std::sync::Arc<dyn LinuxIosSessionApi>,
@@ -157,12 +163,28 @@ impl LinuxIosMcpServer {
         ErrorData::internal_error("Linux iOS provider failed", None)
     }
 
+    fn action_failed(error: anyhow::Error) -> ErrorData {
+        if error.downcast_ref::<InputSent>().is_some() {
+            return ErrorData::internal_error(
+                "Linux iOS input outcome is unknown; observe before acting again",
+                Some(json!({"dispatch": {"outcome": "unknown"}})),
+            );
+        }
+        ErrorData::internal_error(
+            "Linux iOS provider failed",
+            Some(json!({"dispatch": {"outcome": "not_attempted"}})),
+        )
+    }
+
     fn next_screenshot_path(&self) -> Result<PathBuf> {
         let sequence = self.screenshot_sequence.fetch_add(1, Ordering::AcqRel);
         let number = sequence
             .checked_add(1)
             .context("Linux iOS screenshot sequence exhausted")?;
-        Ok(self.evidence_root.join(format!("mcp-{number}.png")))
+        // Another MCP process may already have written to this lease's evidence.
+        Ok(self
+            .evidence_root
+            .join(format!("mcp-{}-{number}.png", std::process::id())))
     }
 }
 
@@ -222,7 +244,7 @@ impl LinuxIosMcpServer {
                 self.session
                     .tap(target, &request_cancel)
                     .await
-                    .map_err(|_| Self::failed())?
+                    .map_err(Self::action_failed)?
             }
             Action::Type => {
                 let value = params
@@ -233,13 +255,14 @@ impl LinuxIosMcpServer {
                 self.session
                     .text(target, value, &request_cancel)
                     .await
-                    .map_err(|_| Self::failed())?
+                    .map_err(Self::action_failed)?
             }
             _ => return Err(Self::invalid("unsupported Linux iOS action")),
         };
         Ok(Json(json!({
             "snapshot": snapshot,
-            "settled": true,
+            // The tree is fresh, but nothing here observes a quiet window.
+            "settled": false,
             "dispatch": {"outcome": "accepted"}
         })))
     }
@@ -605,17 +628,20 @@ impl LinuxIosSession {
                     deadline,
                 )
                 .await?;
+                // The tap already reached the app, so any failure from here on
+                // leaves an action behind.
                 self.invoke(
                     ControllerCommand::TypeResolved(value),
                     Operation::Input,
                     cancel,
                     deadline,
                 )
-                .await?;
+                .await
+                .context(InputSent)?;
             }
             _ => bail!("unsupported Linux iOS mutation"),
         }
-        self.tree_at(cancel, deadline).await
+        self.tree_at(cancel, deadline).await.context(InputSent)
     }
 
     async fn invoke(
@@ -646,7 +672,23 @@ impl LinuxIosSession {
             .kill_on_drop(true)
             .spawn()
             .context("failed to start the x86Sim session wrapper")?;
+        let result = self
+            .finish_child(child, &guard, &command, cancel, deadline)
+            .await;
+        if operation == Operation::Input {
+            return result.context(InputSent);
+        }
+        result
+    }
 
+    async fn finish_child(
+        &self,
+        child: tokio::process::Child,
+        guard: &OperationGuard,
+        command: &ControllerCommand,
+        cancel: &CancellationToken,
+        deadline: time::Instant,
+    ) -> Result<Value> {
         let output = tokio::select! {
             biased;
             _ = cancel.cancelled() => {
@@ -660,7 +702,7 @@ impl LinuxIosSession {
         if cancel.is_cancelled() {
             bail!("Linux iOS request cancelled")
         }
-        self.check_live_roots(&guard)?;
+        self.check_live_roots(guard)?;
         ensure!(
             output.status.success(),
             "x86Sim session command exited unsuccessfully"
@@ -1194,6 +1236,81 @@ mod tests {
         let root = TempDir::new().unwrap();
         fs::set_permissions(root.path(), fs::Permissions::from_mode(0o770)).unwrap();
         assert!(validate_private_dir(root.path(), "root").is_err());
+    }
+
+    /// A controller whose tree always works and whose `fails` command does not.
+    fn scripted_session(fails: &str) -> (TempDir, LinuxIosMcpServer) {
+        let home = tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+        fs::create_dir(home.path().join("worktree")).unwrap();
+        let controller = home.path().join("controller");
+        fs::write(
+            &controller,
+            format!(
+                "#!/bin/sh\ncase \"$5\" in\n{fails}) exit 1;;\ntree) echo '{{\"elements\":[{{\"id\":\"save\",\"role\":\"button\",\"frame\":[1,2,3,4]}}]}}';;\nesac\n"
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&controller, fs::Permissions::from_mode(0o700)).unwrap();
+        let authority = LeaseAuthority::for_test(home.path().join("state"));
+        let lease = authority
+            .acquire(crate::session::SessionRequest {
+                worktree: home.path().join("worktree"),
+                owner_id: "agent-a".into(),
+                backend: crate::session::Backend::X86sim,
+                mode: crate::session::SessionMode::Fresh,
+                client_kind: crate::session::ClientKind::Test,
+                ttl_seconds: 300,
+            })
+            .unwrap();
+        let evidence = lease.root.join("evidence");
+        let session = LinuxIosSession::from_parts(
+            authority,
+            lease.fence,
+            controller,
+            lease.root.join("root"),
+            &evidence,
+        )
+        .unwrap();
+        let server = LinuxIosMcpServer::new(std::sync::Arc::new(session), evidence).unwrap();
+        (home, server)
+    }
+
+    async fn act(server: &LinuxIosMcpServer, arguments: Value) -> Result<Value, ErrorData> {
+        server
+            .ui_act(
+                Parameters(serde_json::from_value(arguments).unwrap()),
+                CancellationToken::new(),
+            )
+            .await
+            .map(|Json(value)| value)
+    }
+
+    #[tokio::test]
+    async fn action_failures_say_whether_input_may_have_reached_the_app() {
+        let tap = json!({"action":"tap","target":{"testId":"save"}});
+        let text = json!({"action":"type","target":{"testId":"save"},"text":"hi"});
+        for (fails, arguments, outcome) in [
+            (
+                "none",
+                json!({"action":"tap","target":{"testId":"gone"}}),
+                "not_attempted",
+            ),
+            ("tree", tap.clone(), "not_attempted"),
+            ("tap-id", tap.clone(), "unknown"),
+            ("type", text, "unknown"),
+        ] {
+            let (_home, server) = scripted_session(fails);
+            let error = act(&server, arguments).await.unwrap_err();
+            assert_eq!(
+                error.data.unwrap()["dispatch"]["outcome"],
+                outcome,
+                "{fails}"
+            );
+        }
+        let (_home, server) = scripted_session("none");
+        let accepted = act(&server, tap).await.unwrap();
+        assert_eq!(accepted["dispatch"]["outcome"], "accepted");
+        assert_eq!(accepted["settled"], false);
     }
 
     #[test]

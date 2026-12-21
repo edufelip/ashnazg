@@ -604,6 +604,9 @@ def compare_retained(base: Mapping[str, Any], branch: Mapping[str, Any], *, flow
     presentation = _presentation_compare(base, branch)
     visual = _visual(base, branch, base_root=Path(base_root) if base_root is not None else None,
                      branch_root=Path(branch_root) if branch_root is not None else None)
+    outcomes = {"base": base.get("status"), "branch": branch.get("status"),
+                "base_suite": base.get("suite_verdict", base.get("status"))}
+    unfinished = any(outcome != "passed" for outcome in outcomes.values())
     # Presentation and changed frame bytes are deliberately not semantic
     # failures.  Missing/invalid visual evidence remains inconclusive so the
     # report cannot be mistaken for a complete equivalence claim.
@@ -611,7 +614,10 @@ def compare_retained(base: Mapping[str, Any], branch: Mapping[str, Any], *, flow
         status = "blocked"
     elif action["status"] == "failed" or semantic["status"] == "failed":
         status = "failed"
-    elif action["status"] == "inconclusive" or semantic["status"] == "inconclusive" or visual["status"] == "inconclusive":
+    elif (action["status"] == "inconclusive" or semantic["status"] == "inconclusive"
+          or visual["status"] == "inconclusive" or unfinished):
+        # A run that failed or was cut short proves nothing about equivalence,
+        # even when everything it managed to record matches.
         status = "inconclusive"
     else:
         status = "passed"
@@ -619,6 +625,7 @@ def compare_retained(base: Mapping[str, Any], branch: Mapping[str, Any], *, flow
         "schema": 1, "comparison_kind": "retained_platform_observations",
         "platforms": {"base": "android", "branch": "ios"}, "case_id": base.get("case_id"),
         "flow_sha256": base.get("flow_sha256"), "status": status,
+        "run_outcomes": outcomes,
         "asserted_actions": action, "semantic_equivalence": semantic,
         "presentation": presentation, "visual": visual,
         "live_execution": "not_performed", "live_backend": False, "external_calls": 0,

@@ -107,6 +107,20 @@ class PlatformComparisonTests(unittest.TestCase):
         self.assertNotIn("score", result)
         self.assertNotIn("winner", result)
 
+    def test_a_run_that_did_not_pass_cannot_prove_equivalence(self):
+        passed = compare_retained(_retained("android"), _retained("ios"), flow=FLOW)
+        self.assertEqual(passed["status"], "passed")
+        for side, change in (("android", {"status": "infrastructure_error"}),
+                             ("android", {"suite_verdict": "failed"}),
+                             ("ios", {"status": "canceled"}), ("ios", {"status": "failed"})):
+            with self.subTest(side=side, change=change):
+                runs = {name: _retained(name) for name in ("android", "ios")}
+                runs[side].update(change)
+                result = compare_retained(runs["android"], runs["ios"], flow=FLOW)
+                self.assertEqual(result["asserted_actions"]["status"], "passed")
+                self.assertEqual(result["status"], "inconclusive")
+                self.assertIn(next(iter(change.values())), result["run_outcomes"].values())
+
     def test_retained_comparison_rejects_different_asserted_action_ids(self):
         android = _retained("android")
         ios = _retained("ios", assertions=[{"id": "ready", "status": "passed"},

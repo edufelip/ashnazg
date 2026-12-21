@@ -309,7 +309,7 @@ class AndroidWorker:
                 self.mcp.close()
             d = self.device
             if d is not None:
-                self._check()
+                self._check("teardown")
                 if self.boot_id is not None and self._boot_id() != self.boot_id:
                     raise RuntimeError("device replaced")
                 if self.owns_fixture:

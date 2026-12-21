@@ -306,6 +306,8 @@ pub enum LeaseError {
     LeaseNotExpired,
     #[error("backend_not_drained")]
     BackendNotDrained,
+    #[error("operation_in_progress")]
+    OperationInProgress,
     #[error("unknown session: {0}")]
     UnknownSession(String),
 }
@@ -504,7 +506,12 @@ impl LeaseAuthority {
                     .and_then(|name| name.to_str())
                     .context("session directory has a non-UTF-8 name")?,
             )?;
-            records.push(self.read_record_path(&path)?);
+            // An acquire interrupted before it wrote its record owns nothing.
+            // One such directory must not block every other session.
+            match fs::symlink_metadata(path.join("lease.json")) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                _ => records.push(self.read_record_path(&path)?),
+            }
         }
         Ok(records)
     }
@@ -652,6 +659,23 @@ impl LeaseAuthority {
         Ok(record)
     }
 
+    /// Teardown stays available to the holder of the current generation after
+    /// the lease expires. Expiry only stops new work: refusing cleanup as well
+    /// would strand the backend and its published endpoints. A recovered lease
+    /// has a new generation, so its previous holder still fails here.
+    fn check_teardown_locked(&self, fence: &LeaseFence) -> Result<LeaseRecord> {
+        let record = self.read_record(&fence.session_id)?;
+        self.check_fence_identity(&record, fence, true)?;
+        Ok(record)
+    }
+
+    /// Return the lease to its authenticated holder for teardown only.
+    pub fn assert_teardown(&self, fence: &LeaseFence) -> Result<SessionHandle> {
+        let _lock = self.lock_exclusive()?;
+        let record = self.check_teardown_locked(fence)?;
+        self.handle_from_record(&record, &fence.proof)
+    }
+
     pub fn assert_current(
         &self,
         fence: &LeaseFence,
@@ -705,19 +729,39 @@ impl LeaseAuthority {
         fence: &LeaseFence,
         operation: Operation,
     ) -> Result<OperationGuard> {
+        self.begin_guard(fence, operation, false)
+    }
+
+    /// Pin a teardown operation. Unlike `begin_operation`, this also accepts
+    /// an expired or draining lease from its authenticated holder.
+    pub fn begin_teardown(&self, fence: &LeaseFence) -> Result<OperationGuard> {
+        self.begin_guard(fence, Operation::Cleanup, true)
+    }
+
+    fn begin_guard(
+        &self,
+        fence: &LeaseFence,
+        operation: Operation,
+        teardown: bool,
+    ) -> Result<OperationGuard> {
         let permit = {
             let _lock = self.lock_exclusive()?;
-            let record = self.check_locked(fence, false)?;
-            let root = record.root(self);
+            let record = if teardown {
+                self.check_teardown_locked(fence)?
+            } else {
+                self.check_locked(fence, false)?
+            };
             // The registry lock serializes the state check and admission of
-            // this shared permit. A drainer changes state before waiting for
-            // an exclusive permit, so this cannot starve behind a future op.
-            KernelPermit::acquire(&root, false)?
+            // this shared permit. Never wait for a permit while holding it:
+            // the permit's owner may need the registry to finish.
+            KernelPermit::try_acquire(&record.root(self), false)?
+                .ok_or_else(|| lease_error(LeaseError::OperationInProgress))?
         };
         Ok(OperationGuard {
             authority: self.clone(),
             fence: fence.clone(),
             operation,
+            teardown,
             _permit: permit,
         })
     }
@@ -757,6 +801,39 @@ impl LeaseAuthority {
             self.write_record_locked(&record)?;
         }
         self.handle_from_record(&record, &fence.proof)
+    }
+
+    /// Undo `mark_attached` once the backend is verifiably gone while its lease
+    /// lives on. The holder may attach again, or drain and release.
+    ///
+    /// `still_held` lists the addresses this lease keeps in its backend. It runs
+    /// while no operation is admitted, so an attach in flight has either
+    /// recorded its resources or not started. The endpoint at `freed` is dropped
+    /// unless it is listed, because another lease may already use it. The lease
+    /// is detached, and this returns `true`, only when nothing remains.
+    pub fn mark_detached(
+        &self,
+        fence: &LeaseFence,
+        freed: Option<&str>,
+        still_held: impl FnOnce() -> Result<Vec<String>>,
+    ) -> Result<bool> {
+        let root = {
+            let _lock = self.lock_exclusive()?;
+            self.check_teardown_locked(fence)?.root(self)
+        };
+        let _permit = KernelPermit::acquire(&root, true)?;
+        let held = still_held()?;
+        let _lock = self.lock_exclusive()?;
+        let mut record = self.check_teardown_locked(fence)?;
+        record.endpoints.retain(|endpoint| {
+            Some(endpoint.address.as_str()) != freed || held.contains(&endpoint.address)
+        });
+        let detached = held.is_empty() && record.endpoints.is_empty();
+        if detached {
+            record.drained = true;
+        }
+        self.write_record_locked(&record)?;
+        Ok(detached)
     }
 
     /// Return and validate all development roots for the current generation.
@@ -952,7 +1029,7 @@ impl LeaseAuthority {
     pub fn drain(&self, fence: &LeaseFence) -> Result<SessionHandle> {
         let root = {
             let _lock = self.lock_exclusive()?;
-            let mut record = self.check_locked(fence, false)?;
+            let mut record = self.check_teardown_locked(fence)?;
             record.state = LeaseState::Draining;
             let root = record.root(self);
             self.write_record_locked(&record)?;
@@ -961,7 +1038,7 @@ impl LeaseAuthority {
         // Do not hold sessions.lock while waiting for admitted operations.
         let _permit = KernelPermit::acquire(&root, true)?;
         let _lock = self.lock_exclusive()?;
-        let record = self.check_locked(fence, true)?;
+        let record = self.check_teardown_locked(fence)?;
         self.handle_from_record(&record, &fence.proof)
     }
 
@@ -970,13 +1047,13 @@ impl LeaseAuthority {
     pub fn confirm_drained(&self, fence: &LeaseFence) -> Result<SessionHandle> {
         let root = {
             let _lock = self.lock_exclusive()?;
-            let record = self.check_locked(fence, true)?;
+            let record = self.check_teardown_locked(fence)?;
             ensure!(record.state == LeaseState::Draining, "drain required");
             record.root(self)
         };
         let _permit = KernelPermit::acquire(&root, true)?;
         let _lock = self.lock_exclusive()?;
-        let mut record = self.check_locked(fence, true)?;
+        let mut record = self.check_teardown_locked(fence)?;
         ensure!(record.state == LeaseState::Draining, "drain required");
         record.endpoints.clear();
         record.drained = true;
@@ -987,7 +1064,7 @@ impl LeaseAuthority {
     pub fn release(&self, fence: &LeaseFence) -> Result<SessionHandle> {
         let root = {
             let _lock = self.lock_exclusive()?;
-            let record = self.check_locked(fence, true)?;
+            let record = self.check_teardown_locked(fence)?;
             if record.state != LeaseState::Draining || !record.drained {
                 return Err(lease_error(LeaseError::BackendNotDrained));
             }
@@ -995,7 +1072,7 @@ impl LeaseAuthority {
         };
         let _permit = KernelPermit::acquire(&root, true)?;
         let _lock = self.lock_exclusive()?;
-        let mut record = self.check_locked(fence, true)?;
+        let mut record = self.check_teardown_locked(fence)?;
         if record.state != LeaseState::Draining || !record.drained {
             return Err(lease_error(LeaseError::BackendNotDrained));
         }
@@ -1049,7 +1126,7 @@ impl LeaseAuthority {
     ) -> Result<SessionHandle> {
         let (session_id, root) = {
             let _lock = self.lock_exclusive()?;
-            let mut record = self.check_locked(fence, true)?;
+            let mut record = self.check_teardown_locked(fence)?;
             if record.state == LeaseState::Active {
                 record.state = LeaseState::Draining;
                 self.write_record_locked(&record)?;
@@ -1059,6 +1136,12 @@ impl LeaseAuthority {
         // Cleanup is backend I/O. Do not hold the registry lock while waiting
         // for admitted operations or while traversing the private directory.
         let _permit = KernelPermit::acquire(&root, true)?;
+        // Recovery may have handed the lease on during that wait. It needs this
+        // same permit, so the generation cannot change again until we are done.
+        {
+            let _lock = self.lock_exclusive()?;
+            self.check_teardown_locked(fence)?;
+        }
         match target {
             CleanupTarget::Credentials => {
                 remove_owned_file_pinned(&root.join("credentials/agent.json"))?
@@ -1066,7 +1149,7 @@ impl LeaseAuthority {
             CleanupTarget::AppData => remove_owned_directory_pinned(&root.join("root/app-data"))?,
             CleanupTarget::ProcessGroup => {
                 let _lock = self.lock_exclusive()?;
-                let record = self.check_locked(fence, true)?;
+                let record = self.check_teardown_locked(fence)?;
                 if !record.drained {
                     return Err(lease_error(LeaseError::BackendNotDrained));
                 }
@@ -1074,7 +1157,7 @@ impl LeaseAuthority {
         }
         let _lock = self.lock_exclusive()?;
         let current = self.read_record(&session_id)?;
-        self.check_record(&current, fence, true)?;
+        self.check_fence_identity(&current, fence, true)?;
         self.handle_from_record(&current, &fence.proof)
     }
 
@@ -1110,7 +1193,12 @@ impl LeaseAuthority {
                 // backend has already been verified drained.
                 None
             } else {
-                Some(KernelPermit::acquire(&record.root(self), true)?)
+                // An admitted operation needs the registry to finish, so
+                // waiting for it here would block every session on the host.
+                Some(
+                    KernelPermit::try_acquire(&record.root(self), true)?
+                        .ok_or_else(|| lease_error(LeaseError::OperationInProgress))?,
+                )
             }
         };
         let _lock = self.lock_exclusive()?;
@@ -1193,6 +1281,7 @@ pub struct OperationGuard {
     authority: LeaseAuthority,
     fence: LeaseFence,
     operation: Operation,
+    teardown: bool,
     _permit: KernelPermit,
 }
 
@@ -1208,7 +1297,12 @@ impl OperationGuard {
     pub fn check(&self) -> Result<SessionHandle> {
         let _lock = self.authority.lock_exclusive()?;
         let record = self.authority.read_record(&self.fence.session_id)?;
-        self.authority.check_record(&record, &self.fence, true)?;
+        if self.teardown {
+            self.authority
+                .check_fence_identity(&record, &self.fence, true)?;
+        } else {
+            self.authority.check_record(&record, &self.fence, true)?;
+        }
         self.authority
             .handle_from_record(&record, &self.fence.proof)
     }
@@ -1489,15 +1583,26 @@ pub fn run(args: SessionArgs) -> Result<()> {
             print_json(&authority.release(&fence)?)
         }
         SessionCommand::Recover(args) => {
-            let handle = match args.owner_pid {
-                Some(owner_pid) => authority.recover_abandoned_for_pid(
-                    &args.session_id,
-                    &args.owner_id,
-                    owner_pid,
-                )?,
-                None => authority.recover_abandoned(&args.session_id, &args.owner_id)?,
+            // Recovery replaces the proof, so reserve its destination first. An
+            // unwritable path must not consume the generation.
+            let mut proof_file = create_private(&args.proof_out).with_context(|| {
+                format!("cannot create proof file {}", args.proof_out.display())
+            })?;
+            let recovered = match args.owner_pid {
+                Some(owner_pid) => {
+                    authority.recover_abandoned_for_pid(&args.session_id, &args.owner_id, owner_pid)
+                }
+                None => authority.recover_abandoned(&args.session_id, &args.owner_id),
             };
-            handle.write_proof(&args.proof_out)?;
+            let handle = match recovered {
+                Ok(handle) => handle,
+                Err(error) => {
+                    let _ = fs::remove_file(&args.proof_out);
+                    return Err(error);
+                }
+            };
+            proof_file.write_all(&handle.fence.proof)?;
+            proof_file.sync_all()?;
             print_json(&handle)
         }
         SessionCommand::Cleanup(args) => {
@@ -1899,17 +2004,22 @@ fn open_private_file(path: &Path, create: bool, truncate: bool) -> Result<File> 
     Ok(file)
 }
 
-fn write_new_private(path: &Path, bytes: &[u8]) -> Result<()> {
+fn create_private(path: &Path) -> Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     options
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
-    let mut file = options.open(path)?;
+    let file = options.open(path)?;
+    set_private_file_permissions(path)?;
+    Ok(file)
+}
+
+fn write_new_private(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut file = create_private(path)?;
     file.write_all(bytes)?;
     file.sync_all()?;
-    set_private_file_permissions(path)?;
     Ok(())
 }
 
@@ -2294,6 +2404,24 @@ impl KernelPermit {
         }
         Ok(Self { file })
     }
+
+    /// Return `None` instead of waiting when another holder conflicts.
+    fn try_acquire(root: &Path, exclusive: bool) -> Result<Option<Self>> {
+        let file = open_private_file(&root.join("operations.lock"), true, false)?;
+        let mode = if exclusive {
+            libc::LOCK_EX
+        } else {
+            libc::LOCK_SH
+        };
+        if unsafe { libc::flock(file.as_raw_fd(), mode | libc::LOCK_NB) } == 0 {
+            return Ok(Some(Self { file }));
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() == io::ErrorKind::WouldBlock {
+            return Ok(None);
+        }
+        Err(error.into())
+    }
 }
 
 #[cfg(unix)]
@@ -2310,6 +2438,10 @@ struct KernelPermit;
 #[cfg(not(unix))]
 impl KernelPermit {
     fn acquire(_root: &Path, _exclusive: bool) -> Result<Self> {
+        bail!("session operation permits require a Unix kernel lock")
+    }
+
+    fn try_acquire(_root: &Path, _exclusive: bool) -> Result<Option<Self>> {
         bail!("session operation permits require a Unix kernel lock")
     }
 }
@@ -2424,7 +2556,7 @@ fn owner_process_alive(binding: &OwnerBinding) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn process_start_time(pid: u32) -> Option<u64> {
+pub(crate) fn process_start_time(pid: u32) -> Option<u64> {
     let text = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let end = text.rfind(')')?;
     let mut fields = text.get(end + 2..)?.split_whitespace();
@@ -2432,7 +2564,7 @@ fn process_start_time(pid: u32) -> Option<u64> {
 }
 
 #[cfg(target_os = "macos")]
-fn process_start_time(pid: u32) -> Option<u64> {
+pub(crate) fn process_start_time(pid: u32) -> Option<u64> {
     let info = process_bsd_info(pid)?;
     info.pbi_start_tvsec
         .checked_mul(1_000_000)?
@@ -2441,7 +2573,7 @@ fn process_start_time(pid: u32) -> Option<u64> {
 
 #[cfg(target_os = "macos")]
 fn process_uid(pid: u32) -> Option<u32> {
-    Some(process_bsd_info(pid)?.pbi_uid as u32)
+    Some(process_bsd_info(pid)?.pbi_uid)
 }
 
 #[cfg(target_os = "macos")]
@@ -2460,7 +2592,7 @@ fn process_bsd_info(pid: u32) -> Option<libc::proc_bsdinfo> {
 }
 
 #[cfg(all(not(target_os = "linux"), not(target_os = "macos")))]
-fn process_start_time(_pid: u32) -> Option<u64> {
+pub(crate) fn process_start_time(_pid: u32) -> Option<u64> {
     None
 }
 

@@ -475,4 +475,3 @@ def _png_dimensions(data: bytes) -> tuple[int, int]:
     if width is None or height is None or not has_idat or not has_iend or offset != len(data):
         raise ValueError("frame PNG is incomplete")
     return width, height
-

@@ -430,4 +430,3 @@ def produce_android_status(
 # that name the platform rather than the normalized status schema.
 normalize_x86sim_status = produce_x86sim_status
 normalize_android_status = produce_android_status
-

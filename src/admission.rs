@@ -10,6 +10,7 @@ use std::{
 
 use crate::session::{
     Backend, ClientKind, DisposalEvidence, LeaseAuthority, Operation, SessionMode, SessionRequest,
+    process_start_time,
 };
 use anyhow::{Context, Result, ensure};
 use clap::Args;
@@ -417,11 +418,20 @@ fn transaction<T>(root: &Path, update: impl FnOnce(&mut Ledger) -> Result<T>) ->
     };
     let before = serde_json::to_vec(&state)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    // Only waiting requests have no backend to dispose. Never evict a held
-    // or quarantined reservation on the basis of process liveness.
+    // Waiting requests have no backend to dispose. Never evict a reservation
+    // that has a session on the basis of process liveness.
     state.queue.retain(|r| {
         r.expires > now
             && !matches!(
+                holder_status(r.holder_pid, r.holder_start_time),
+                HolderStatus::Dead | HolderStatus::Reused
+            )
+    });
+    // The session is recorded before its lease reaches the supervisor. Without
+    // one, nothing was started, and no disposal proof could ever name it.
+    state.held.retain(|r| {
+        r.session_id.is_some()
+            || !matches!(
                 holder_status(r.holder_pid, r.holder_start_time),
                 HolderStatus::Dead | HolderStatus::Reused
             )
@@ -433,6 +443,10 @@ fn transaction<T>(root: &Path, update: impl FnOnce(&mut Ledger) -> Result<T>) ->
     }
     ensure!(bytes.len() as u64 <= MAX_LEDGER, "admission ledger full");
     let tmp = root.join(format!("stage-{}", std::process::id()));
+    // The ledger lock is held, so a file with this PID is an interrupted write.
+    if let Err(error) = fs::remove_file(&tmp) {
+        ensure!(error.kind() == io::ErrorKind::NotFound, error);
+    }
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -496,27 +510,6 @@ fn holder_status(pid: u32, start_time: u64) -> HolderStatus {
     {
         HolderStatus::Unknown
     }
-}
-
-#[cfg(target_os = "linux")]
-fn process_start_time(pid: u32) -> Option<u64> {
-    let text = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let end = text.rfind(')')?;
-    text.get(end + 2..)?
-        .split_whitespace()
-        .nth(19)?
-        .parse()
-        .ok()
-}
-
-#[cfg(target_os = "macos")]
-fn process_start_time(_pid: u32) -> Option<u64> {
-    None
-}
-
-#[cfg(all(not(target_os = "linux"), not(target_os = "macos")))]
-fn process_start_time(_pid: u32) -> Option<u64> {
-    None
 }
 
 fn private_disposal_evidence(path: &Path) -> Result<DisposalEvidence> {
@@ -814,11 +807,28 @@ fn serve_slot(root: &Path, id: &str) -> Result<()> {
     // On EOF / malformed messages retain the reservation for reconciliation.
     for line in io::stdin().lock().take(1024 * 1024).lines() {
         let line = line?;
-        permit.check()?;
+        // Expiry does not take the guest away from its holder: this lease still
+        // names it, and only a recovered generation forbids disposing of it.
+        if line == "teardown" {
+            let ok = authority.assert_teardown(&lease.fence).is_ok();
+            println!("{}", serde_json::json!({"ok":ok}));
+            io::stdout().flush()?;
+            continue;
+        }
+        // Refuse new work on an expired or draining lease, but keep serving:
+        // the supervisor still has to dispose of the guest and report it here.
+        if !matches!(line.as_str(), "released" | "released-json")
+            && (permit.check().is_err()
+                || authority
+                    .assert_current(&lease.fence, Operation::Input)
+                    .is_err())
+        {
+            println!("{}", serde_json::json!({"ok":false}));
+            io::stdout().flush()?;
+            continue;
+        }
         match line.as_str() {
-            "check" => {
-                authority.assert_current(&lease.fence, Operation::Input)?;
-            }
+            "check" => {}
             value if value.starts_with("bind-fixture ") || value.starts_with("check-fixture ") => {
                 // This worker protocol supports only the dedicated fixture.
                 // A refused identity must still let its supervisor dispose
@@ -851,7 +861,6 @@ fn serve_slot(root: &Path, id: &str) -> Result<()> {
                 )?;
             }
             "ready" => {
-                authority.assert_current(&lease.fence, Operation::Assert)?;
                 transaction(root, |s| {
                     let slot = s
                         .held
@@ -924,6 +933,41 @@ mod tests {
             .unwrap();
         file.write_all(&vec![b' '; 65536]).unwrap();
         assert!(private_disposal_evidence(&path).is_err());
+    }
+
+    #[test]
+    fn a_dead_holder_without_a_session_frees_its_slot_after_an_interrupted_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_owned();
+        let mut dead = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let holder = (dead.id(), process_start_time(dead.id()).unwrap());
+        let request = |id: &str, session: Option<&str>| {
+            let mut request = Request::new("p", id, &[], false);
+            (request.holder_pid, request.holder_start_time) = holder;
+            request.session_id = session.map(str::to_owned);
+            request
+        };
+        transaction(&root, |ledger| {
+            ledger.held.push(request("no-session", None));
+            ledger.held.push(request("with-session", Some("one")));
+            Ok(())
+        })
+        .unwrap();
+        let held = |root: &Path| {
+            transaction(root, |ledger| {
+                Ok(ledger.held.iter().map(|r| r.id.clone()).collect::<Vec<_>>())
+            })
+            .unwrap()
+        };
+        assert_eq!(held(&root), ["no-session", "with-session"]);
+        dead.kill().unwrap();
+        dead.wait().unwrap();
+        // A write interrupted earlier under this PID must not block this one.
+        fs::write(root.join(format!("stage-{}", std::process::id())), "x").unwrap();
+        assert_eq!(held(&root), ["with-session"]);
     }
 
     #[test]

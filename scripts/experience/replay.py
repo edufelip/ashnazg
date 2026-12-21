@@ -597,6 +597,9 @@ def load_runner_artifact(source: str | Path, *, case_id: str | None = None,
         "runner_run_id": manifest["run_id"],
         "evidence_status": result["status"],
         "evidence_verified": True,
+        # The hashes agree with each other. Only a caller holding the original
+        # run ID and manifest digest can tell a genuine bundle from a rebuilt one.
+        "evidence_basis": "self_consistent",
         "frame_evidence": frame_evidence,
         "frame_evidence_status": frame_status,
     }

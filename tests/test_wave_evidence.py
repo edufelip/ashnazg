@@ -228,6 +228,28 @@ class WaveEvidenceTests(unittest.TestCase):
                              (count, count, 2))
             self.assertGreater(row["largest_cross_worker_overlap_ns"], 0)
 
+    def test_checks_after_the_review_fixes_repeat_both_guest_sets(self):
+        report = receipt("review-fixes")
+        before = receipt("launch-quality")["sha256"]
+        pins = report["sha256"]
+        self.assertEqual(report["previous_binary_sha256"], before["binary"])
+        self.assertNotEqual(pins["binary"], before["binary"])
+        self.assertEqual((pins["agent"], pins["fixture"]), (before["agent"], before["fixture"]))
+        one, two = report["one_guest"], report["two_guests"]
+        self.assertEqual((one["framework"]["rpc_checks"], one["framework"]["mcp_checks"]), (38, 21))
+        launches = one["held_launches"]
+        self.assertEqual({row["scenario"]: row["status"] for row in launches["results"]}, {
+            "continue": "passed", "stale": "inconclusive", "release": "canceled",
+            "disconnect": "inconclusive", "eight": "passed"})
+        self.assertEqual(launches["distinct_sessions"], sum(row["assignments"] for row in launches["results"]))
+        for row in launches["results"]:
+            self.assertEqual(bool(row["actions"]), row["status"] == "passed", row["scenario"])
+        for name, value in pins.items():
+            self.assertEqual(two["metro_pair"]["sha256"][name], value)
+        self.assertEqual(len(two["guest_isolation"]["actions"]), 13)
+        self.assertEqual([(row["strategy"], row["verified_cases"], row["verified_releases"])
+                          for row in two["suites"]], [("split", 8, 8), ("repeat", 16, 16)])
+
     def test_final_android_probes_use_the_verified_build(self):
         quality = receipt("quality")
         pins = {"agent": quality["android"]["agent_sha256"], "fixture": quality["android"]["fixture_sha256"],

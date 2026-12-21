@@ -136,6 +136,10 @@ def audit_capabilities(shell: Callable, profile: str, shell_capability: Callable
                        *, mode_readback: Callable | None = None) -> dict:
     """Audit only explicit guest capabilities and fail closed for opt-in profiles."""
     missing = []
+    not_installed = []
+    # A stock image does not ship Ashnazg's own packages, so a pool slot without
+    # them is still usable. Derived images promise them and must have them.
+    derived = profile.startswith(("lean-", "display-governor-"))
 
     def status(command: str) -> int:
         try:
@@ -163,7 +167,8 @@ def audit_capabilities(shell: Callable, profile: str, shell_capability: Callable
     for name, command in capabilities.items():
         value = shell_capability(name) if shell_capability is not None else status(command) == 0
         if value is not True:
-            missing.append(name)
+            optional = name in ("agent", "fixture") and not derived
+            (not_installed if optional else missing).append(name)
     if profile.startswith("display-governor-"):
         governor_capabilities = {
             "surfaceflinger": "dumpsys SurfaceFlinger",
@@ -188,8 +193,9 @@ def audit_capabilities(shell: Callable, profile: str, shell_capability: Callable
                 missing.append("hwc-mode-ack")
                 break
             sequence = ack["request_sequence"]
-    report = {"profile": profile, "missing": missing, "qualified": not missing}
-    if missing and (profile.startswith("lean-") or profile.startswith("display-governor-")):
+    report = {"profile": profile, "missing": missing, "not_installed": not_installed,
+              "qualified": not missing}
+    if missing and derived:
         raise CapabilityLostError("capability_lost: " + ",".join(missing))
     return report
 
@@ -366,7 +372,7 @@ class RedroidSupervisor:
         if type(startup_attempts) is not int or not 1 <= startup_attempts <= 3:
             raise RedroidError("startup attempts must be 1..3")
         self.slot_id = slot_id
-        if slot_id is not None and (not isinstance(slot_id, str) or not re.fullmatch(r"slot-[0-9]{2}", slot_id)):
+        if slot_id is not None and (not isinstance(slot_id, str) or not re.fullmatch(r"slot-[0-9]{2}|template", slot_id)):
             raise RedroidError("invalid pool slot identity")
         self.pool_slot = pool_slot
         self.audit_runtime = audit_runtime
@@ -414,6 +420,9 @@ class RedroidSupervisor:
         self.serial = f"{SERIAL_PREFIX}{self.adb_port}"
         self.deadline = 0.0
         self.container_started = existing_container
+        # True while a `docker run` has been sent but not answered: the container
+        # may still appear, so its absence does not yet prove there is nothing to remove.
+        self.launch_unconfirmed = False
         self.adb_connected = False
         self.child: subprocess.Popen | None = None
         self.receipt: dict = {}
@@ -703,7 +712,13 @@ class RedroidSupervisor:
         # A timed-out Docker client may already have created the container. Cleanup
         # inspects its unique label before acting, including this ambiguous path.
         self.container_started = True
-        result = self._command(args, timeout=self._remaining())
+        self.launch_unconfirmed = True
+        result = self._command(args, timeout=self._remaining(), check=False)
+        # A client killed by a signal has not relayed the daemon's answer either.
+        self.launch_unconfirmed = result.returncode < 0
+        if result.returncode:
+            details = result.stderr.strip() or result.stdout.strip()
+            raise RedroidError(f"{args[0]} command failed (exit {result.returncode}): {details[:1200]}")
         self.receipt["container_id"] = result.stdout.strip()[:128]
         self._resolve_published_endpoint()
 
@@ -780,7 +795,8 @@ class RedroidSupervisor:
         except Exception as exc:
             self.receipt.setdefault("resource_samples", {})[phase] = {"unavailable": _bounded(str(exc), 1000)}
 
-    def _owned_container(self, timeout: float = 5.0) -> bool:
+    def _container_ownership(self, timeout: float = 5.0) -> str:
+        """Return ``owned``, ``foreign`` or ``absent``; raise when Docker gives no answer."""
         if self.slot_id is not None:
             format_string = ('{{ index .Config.Labels "org.ashnazg.redroid.run-id" }}|'
                              '{{ index .Config.Labels "org.ashnazg.redroid.slot-id" }}')
@@ -791,24 +807,43 @@ class RedroidSupervisor:
         inspect = self._command([self.docker_path or "docker", "inspect", "--format",
                                  format_string, self.container_name],
                                 timeout=timeout, check=False, use_deadline=False)
-        return inspect.returncode == 0 and inspect.stdout.strip() == expected
+        if inspect.returncode == 0:
+            return "owned" if inspect.stdout.strip() == expected else "foreign"
+        if re.search(r"no such (?:object|container)\b", inspect.stderr, re.IGNORECASE):
+            return "absent"
+        raise RedroidError(f"Docker could not inspect the container (exit {inspect.returncode}): "
+                           + inspect.stderr.strip()[:1000])
+
+    def _owned_container(self, timeout: float = 5.0) -> bool:
+        return self._container_ownership(timeout) == "owned"
 
     def _cleanup(self) -> None:
         if not self.container_started:
             return
+        # A repeated cleanup reports its own result, not an earlier attempt's.
+        for key in ("cleanup_refused", "cleanup_error", "adb_cleanup_error"):
+            self.receipt.pop(key, None)
         try:
-            if not self._owned_container():
-                self.receipt["cleanup_refused"] = "container ownership label did not match this run"
-                return
+            ownership = self._container_ownership()
         except Exception as exc:
             self.receipt["cleanup_refused"] = "could not verify container ownership: " + _bounded(str(exc), 1200)
+            return
+        if ownership == "foreign":
+            self.receipt["cleanup_refused"] = "container ownership label did not match this run"
+            return
+        if ownership == "absent" and self.launch_unconfirmed:
+            self.receipt["cleanup_refused"] = "Docker never confirmed the container launch; it may still appear"
             return
         if self.adb_connected:
             try:
                 self._command([self.adb_path or "adb", "disconnect", self.serial],
                               timeout=5, check=False, use_deadline=False)
+                self.adb_connected = False
             except Exception as exc:
                 self.receipt["adb_cleanup_error"] = _bounded(str(exc), 1200)
+        if ownership == "absent":
+            self.receipt["container_absent"] = True
+            return
         try:
             if os.environ.get("ASHNAZG_CI_DIAGNOSTICS") != "1":
                 return
@@ -898,7 +933,9 @@ class RedroidSupervisor:
                     "skipped": "runtime audit not requested"}
 
         def shell(command: str) -> int:
-            result = self._adb("shell", "sh", "-c", command, check=False, timeout=10)
+            # adb joins its arguments with spaces and the guest shell parses the
+            # result, so `sh -c` would only see the first word of the command.
+            result = self._adb("shell", command, check=False, timeout=10)
             return result.returncode
 
         def capability(name: str) -> bool:
@@ -1024,7 +1061,7 @@ class RedroidSupervisor:
         except BaseException as exc:
             self.receipt["failed_phase"] = self.receipt.get("startup_phase")
             self._collect_diagnostics()
-            self._cleanup()
+            self.stop()
             self._save_receipt("failure", failure=str(exc), exit_code=1)
             raise
 
@@ -1049,8 +1086,12 @@ class RedroidSupervisor:
         return dict(self.receipt)
 
     def stop(self) -> None:
-        """Stop only this supervisor's label-verified container."""
-        self._cleanup()
+        """Stop only this supervisor's label-verified container and free its data lock."""
+        try:
+            self._cleanup()
+        finally:
+            if self.storage:
+                self.storage.close()
 
     def reset(self, package: str | None = None) -> bool:
         """Clear one declared app package; never reinterpret reset as a clean boot."""
@@ -1058,6 +1099,13 @@ class RedroidSupervisor:
             raise RedroidError("cannot reset a guest that is not attached")
         if not isinstance(package, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]{0,254}", package):
             raise RedroidError("reset requires an explicit Android package name")
+        self.deadline = time.monotonic() + self.timeout
+        self.docker_path = self.docker_path or shutil.which("docker")
+        self.adb_path = self.adb_path or shutil.which("adb")
+        if not self.docker_path or not self.adb_path:
+            raise RedroidError("reset requires Docker and ADB CLIs")
+        if not self._owned_container():
+            raise RedroidError("cannot reset a container without matching ownership labels")
         result = self._adb("shell", "pm", "clear", package, check=False, timeout=30)
         if result.returncode != 0 or result.stdout.strip().lower() not in {"success", "success\n"}:
             raise RedroidError("Android package reset failed")

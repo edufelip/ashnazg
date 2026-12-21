@@ -49,6 +49,22 @@ class WorkerChecks(unittest.TestCase):
         for call in worker.mcp.call_tool.call_args_list:
             self.assertEqual(call.args, ("ui_snapshot", {}))
 
+    def test_guest_disposal_asks_for_teardown_not_for_new_work(self):
+        worker = self.worker
+        del worker._check
+        worker.host, worker.device = MagicMock(), MagicMock(forward_created=False, instrumentation=None)
+        worker.host.wait.return_value = 0
+        worker.host.poll.return_value = 0
+        worker.admitted = True
+        worker.lease = dict(session_id="one", generation=1, owner_id="owner", backend="adb", mode="test")
+        released = dict(worker.lease, state="released", endpoints=[])
+        host, device = worker.host, worker.device
+        # An expired lease refuses "check" but still allows its own teardown.
+        worker._receive = lambda *_: (released if host.stdin.write.call_args.args[0] == b"released-json\n"
+                                      else {"ok": host.stdin.write.call_args.args[0] == b"teardown\n"})
+        self.assertTrue(worker.release())
+        device.cleanup.assert_called_once()
+
     def test_authority_can_release_before_device_setup_without_proving_app_cleanup(self):
         worker = self.worker
         worker.host = MagicMock()

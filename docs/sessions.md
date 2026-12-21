@@ -57,7 +57,8 @@ cleanup takes only credentials, app-data, or process-group; it never accepts
 an arbitrary path or an “all sessions” switch. Recovery is allowed only after
 expiry, a dead owner binding whose process start identity matches, and a
 verified drained backend. A recovered lease receives a new generation and a
-new proof:
+new proof. If the command cannot create the new proof file, the lease keeps
+its old generation:
 
 ~~~sh
 ashnazg session recover \
@@ -94,7 +95,10 @@ ashnazg session verify-bundle \
 Adapters call begin_operation immediately before a side effect and call the
 returned guard's check after every awaited or child-process boundary. A
 generation change, owner change, expiry, release, or proof mismatch rejects
-the operation. drain stops new operations but does not claim that a backend
+the operation. Expiry stops new work, not teardown: until the lease is
+recovered, its proof holder can still drain, confirm, clean up and release it.
+Starting an operation never waits for a conflicting one; it fails with
+`operation_in_progress` and can be tried again. drain stops new operations but does not claim that a backend
 was disposed; an adapter calls confirm_drained only after joining its owned
 process group and checking cleanup. release then requires that verified
 drained flag.
@@ -209,5 +213,9 @@ ashnazg mcp \
 
 Lease-attached `app_install` refuses to run without a pinned bundle identity;
 launches require an explicit package and verify it against the pinned bundle
-ID before and after the awaited install/launch operation. Lease-free MCP
+ID before and after the awaited install/launch operation. The pinned digest
+must be the SHA-256 of the APK file, and the file's own manifest must name the
+pinned package; another file is refused before adb runs. The check and the
+install use one private copy, so rebuilding the APK meanwhile changes nothing.
+Lease-free MCP
 clients retain the previous install request shape and behavior.

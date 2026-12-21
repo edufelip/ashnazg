@@ -7,10 +7,11 @@ The release decision is **limited to dedicated Android fixture testing**. Two AP
 The audit covers **80 items in seven waves**. The [per-item register](audit.md)
 records 24 live observations, 23 bounded checks, 25 partial results, five
 blocked items and three deliberate deferrals. Read the scope of each row
-before relying on a result. The [latest launch checks](launch-quality.json)
-cover one guest on the current CLI. The [two-guest repeat](two-guest-repeat.json)
-covers isolation, paired Metro builds and two-worker suites on that same CLI.
-The AVD startup matrix ran only on the previous CLI. The [earlier set](isolation-quality.json)
+before relying on a result. The [checks after the review fixes](review-fixes.json)
+cover one and two guests on the CLI built from this source. The
+[launch checks](launch-quality.json) and [two-guest repeat](two-guest-repeat.json)
+ran on the CLI before those fixes. The AVD startup matrix ran only on the CLI
+before that one. The [earlier set](isolation-quality.json)
 used one CLI, agent and fixture for its framework run, isolation probes and
 two-worker suites. The [first release build](final-android.json)
 has a separate eight-case run, 33 RPC checks, 21 MCP checks and seven images.
@@ -29,7 +30,16 @@ has a separate eight-case run, 33 RPC checks, 21 MCP checks and seven images.
 
 ## Device evidence
 
-### Current build: launch, lifecycle and viewer
+### Current build: checks after the review fixes
+
+Code review changed lease teardown, pool ownership, installs and several report verdicts, so the CLI was rebuilt. The [one-guest and two-guest checks](review-fixes.json) were repeated on it from fresh boots. Each passed on its first attempt with the same agent and fixture.
+
+- One guest passed framework integration with 38 RPC and 21 MCP checks, five held or ordinary launches over 12 sessions, the lifecycle and link probe, and three viewer sessions. The stale, released and disconnected launches again sent no input.
+- Two guests passed 13 isolation operations, the paired Metro builds, a split of 8 cases and a repeat of 16 cases. All 24 reservations were released.
+- An independent check matched the held launches, both suites, the isolation run and the Metro bundles to their pins.
+- The ReDroid pool fixes were checked with a scripted supervisor and the built CLI against containers that do not exist. **No live ReDroid guest was started.** The AVD startup matrix and the Android unit tests were not repeated.
+
+### Build before the review fixes: launch, lifecycle and viewer
 
 One disposable API 35 guest ran every check below on the same CLI from a fresh boot.
 
@@ -39,7 +49,7 @@ One disposable API 35 guest ran every check below on the same CLI from a fresh b
 - [Framework integration](launch-quality.json) passed 38 RPC and 21 MCP checks with eight decoded images. Three earlier attempts on freshly booted guests failed. A system log recorded during the third showed the cause, and the saved state of the first two is consistent with it. SystemUI applied wallpaper colors after `sys.boot_completed`, and Android destroyed and recreated the running app, which reset its counter. Startup now waits for 20 seconds without a configuration change when a guest has been up for less than two minutes. In the passing run the same late change arrived and the app was not recreated.
 - A numeric screenshot mark is never reacquired by the agent. The runner may take a new capture only after the exact refusal raised before input, and only if the control has not changed.
 
-### Current build: two guests
+### Build before the review fixes: two guests
 
 Two disposable API 35 guests, started from fresh boots, ran these [four checks](two-guest-repeat.json) in one session. Each passed on its first attempt with the CLI, agent and fixture used by the launch checks above.
 
@@ -282,7 +292,8 @@ python3 -B -m unittest discover -s research/x86sim -p 'test*.py'
 git diff --check
 ```
 
-- The [current build checks](launch-quality.json) passed all 1,034 Python tests with zero skips, 426 Rust tests in each of debug and release, and the five systemd checks. Formatting and Clippy with warnings denied also passed. The Android APKs are unchanged, so their 98 tests were not repeated.
+- The [checks after the review fixes](review-fixes.json) passed all 1,066 Python tests with zero skips, 437 Rust tests in each of debug and release, and the five systemd checks. Formatting and Clippy with warnings denied also passed.
+- The [build before the review fixes](launch-quality.json) passed all 1,034 Python tests with zero skips, 426 Rust tests in each of debug and release, and the five systemd checks. Formatting and Clippy with warnings denied also passed. The Android APKs are unchanged, so their 98 tests were not repeated.
 - The [previous build checks](isolation-quality.json) passed all 984 Python tests, including nine admission process tests. A previous run skipped eight of those tests under memory pressure. The complete rerun had zero skips. All 98 Android debug unit tests passed, along with lint and debug assembly. Rust formatting and Clippy with warnings denied also passed.
 - The [earlier build checks](quality.json) passed 910 Python tests without skips. Seven admission tests also passed independently against the release binary. Android passed 95 debug unit tests, lint and assembly. The Compose, React Native and standalone Hermes APKs built successfully.
 - On that build the default Rust tests passed 421 checks in each of debug and release. The five opt-in systemd checks passed separately, including owner death during startup and cleanup of a detached helper. A separate stress check repeated four overlapping launches 75 times per build profile across creation masks `0000`, `0022` and `0077`. Each trial held 12 distinct live sockets and tested the surviving owners after one drain.

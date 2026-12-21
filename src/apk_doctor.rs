@@ -8,7 +8,7 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-const INSPECTION_LIMIT_BYTES: u64 = 512 * 1024 * 1024;
+pub(crate) const INSPECTION_LIMIT_BYTES: u64 = 512 * 1024 * 1024;
 pub const NATIVE_LIMIT_BYTES: u64 = 128 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize)]
@@ -275,7 +275,7 @@ fn launcher_names(info: &crate::axml_package::ManifestInfo) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::{
         fs::OpenOptions,
@@ -333,7 +333,7 @@ mod tests {
         bytes
     }
 
-    fn valid_apk() -> Vec<u8> {
+    pub(crate) fn valid_apk() -> Vec<u8> {
         let manifest = include_bytes!("../rust-tests/fixtures/apk-manifests/native.axml");
         zip(&[
             ("AndroidManifest.xml", manifest),

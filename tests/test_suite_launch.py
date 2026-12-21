@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from scripts.suite_android import COUNTER, PACKAGE
-from scripts.suite_cli import prepare
+from scripts.suite_cli import main, prepare
 from scripts.suite_evidence import verify
 from scripts.suite_io import encode, persist, sha
 from scripts.suite_launch import LaunchWorker, read_command
@@ -92,6 +92,15 @@ class LaunchTests(unittest.TestCase):
         self.assertGreater(self.output[1]["snapshot_id"], self.output[0]["snapshot_id"])
         self.worker._run_steps.assert_called_once()
         self.assertTrue((self.root / "0.ready.json").is_file())
+
+    def test_missing_pillow_is_named_before_any_worker_starts(self):
+        with patch.dict("sys.modules", {"PIL": None}), \
+                patch("scripts.suite_android.AndroidWorker") as worker, \
+                patch("scripts.suite_cli.prepare", return_value={}), patch("builtins.print") as printed:
+            code = main("binary", {"execute": True, "serials": ["emulator-5554"]})
+        self.assertEqual(code, 2)
+        worker.assert_not_called()
+        self.assertEqual(json.loads(printed.call_args.args[0]), {"status": "blocked", "reason": "PillowRequired"})
 
     def test_held_request_requires_matching_frozen_workload(self):
         ordinary = prepare(dict(self.options, execute=False, hold_ready=False, workload_sha256=None))

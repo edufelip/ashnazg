@@ -72,7 +72,22 @@ The four modes have deliberately different semantics:
 
 Release stops and removes only the supervisor whose recorded ownership labels
 match. It moves slot data to quarantine before returning a free slot and emits
-verified cleanup evidence. A failed cleanup leaves the slot quarantined.
+verified cleanup evidence. A failed cleanup leaves the slot quarantined. When
+Docker reports that the container does not exist, there is nothing left to
+remove and cleanup succeeds. Any other Docker error stays unverified. So does a
+launch Docker never answered, until an operator runs `repair`; if its container
+still appears later, the slot's next boot removes it before using the data.
+`release`, `repair` and `recover` also work after the lease has expired.
+
+Use one lease with one `--state-dir`. The check that a lease owns no slot reads
+only the pool it was given.
+
+One lease can own several slots: when an `acquire` fails and is retried, the
+failed slot stays quarantined under the same lease. Freeing a slot always frees
+its port, but the lease ends only when it owns no slot. After a `repair` or
+`recover` of the last one, `ashnazg session drain` and `session release` can end
+it. A `release` that leaves another slot behind exits with an error that names
+the slots still held.
 
 ## Template and cloning contracts
 
@@ -124,7 +139,8 @@ quarantines old data; an idle ready slot is cleaned and quarantined immediately.
 Stale slots cannot be served by `restart` or `clean`, and `fresh` records the
 current key.
 
-`PressureMonitor` treats sustained memory PSI (`some avg10 >= 10` for 30s), an
+`PressureMonitor` treats sustained memory PSI (`some avg10 >= 10`, either for
+30s of samples or with `avg60 >= 10`, which the kernel has already averaged), an
 increased cgroup `oom`/`oom_kill`, or discharging battery at 20% or below as
 pressure. For cgroup v2 it resolves the current process's hierarchy from
 `/proc/self/cgroup` below `/sys/fs/cgroup`; it does not read a root or sibling
@@ -138,7 +154,9 @@ data.
 Reset is also a persisted transition. The slot becomes `resetting` before the
 backend reset call, so another owner cannot release or reconnect it while the
 call is in flight. Recovery checks the reset worker PID and start identity and
-refuses while that exact worker is still alive. If the worker is interrupted,
+refuses while that exact worker is still alive. A `booting` slot records its
+worker the same way, and a boot can only publish or quarantine the slot while
+it still belongs to that run. If the worker is interrupted,
 an operator must recover the `resetting` slot through the same label-checked
 stale-recovery path used for a boot or drain; the slot is never silently
 reused.
@@ -147,6 +165,12 @@ Reconnect is explicit and same-owner only. It requires the exact current
 generation, an unexpired grant, a matching ready receipt and a supervisor
 restore receipt. EOF behavior and terminal guest sessions are unchanged; the
 pool does not infer identity from a PID, container name or ADB serial.
+
+Before a slot is published, the worker checks the guest's Binder devices,
+input and window services and required tools. A missing one refuses the slot
+with `capability_lost`. The stock image does not contain the Ashnazg agent or
+fixture; the audit lists them under `not_installed` and accepts the slot.
+Derived `lean-` and `display-governor-` profiles must have both.
 
 ## Boundary and evidence
 

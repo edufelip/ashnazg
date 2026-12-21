@@ -158,6 +158,15 @@ pub(crate) fn manifest_info(
                         value,
                     });
                 }
+                // Every element keeps a copy of its ancestors, so nesting can
+                // multiply one long name far beyond the input size.
+                let copied = tags
+                    .iter()
+                    .chain([&name])
+                    .fold(0usize, |total, tag: &String| {
+                        total.saturating_add(tag.len() + std::mem::size_of::<String>())
+                    });
+                work.charge(copied)?;
                 elements.push(ManifestElement {
                     name: name.clone(),
                     ancestors: tags.clone(),
@@ -916,6 +925,46 @@ mod tests {
                 .iter()
                 .any(|element| element.name == "manifest")
         );
+    }
+
+    #[test]
+    fn repeated_ancestors_are_charged_to_the_work_budget() {
+        // One long name nested under many siblings is a few kilobytes when
+        // compressed, but copying it into every child needs gigabytes.
+        let long = Attribute {
+            name: "extra".into(),
+            namespace: false,
+            raw: Some("n".repeat(30_000)),
+            typed: None,
+        };
+        let original = compiled(
+            true,
+            "manifest",
+            &[package_attr("org.example.app"), long],
+            1,
+        );
+        let long = u32::from_le_bytes(original[16..20].try_into().unwrap()) - 1;
+        let end = original.len() - 24;
+        let build = |children: usize| {
+            let mut bytes = original[..end].to_vec();
+            bytes.extend_from_slice(&empty_start_chunk(long));
+            for _ in 0..children {
+                bytes.extend_from_slice(&empty_start_chunk(2));
+                bytes.extend_from_slice(&element_chunk(0x0103, 2));
+            }
+            bytes.extend_from_slice(&element_chunk(0x0103, long));
+            bytes.extend_from_slice(&original[end..]);
+            update_document_size(&mut bytes);
+            super::manifest_info(
+                &bytes,
+                Instant::now() + Duration::from_secs(5),
+                &CancellationToken::new(),
+            )
+        };
+        let error = build(10_000).unwrap_err().to_string();
+        assert!(error.contains("work limit"), "{error}");
+        // Realistic manifests stay well inside the same budget.
+        assert_eq!(build(20).unwrap().elements.len(), 22);
     }
 
     #[test]

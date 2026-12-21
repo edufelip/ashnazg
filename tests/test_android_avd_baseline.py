@@ -1,10 +1,13 @@
 import io
 import hashlib
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from scripts import avd_baseline
 from scripts.avd_baseline import (
     AvdBaselineError,
     build_instance_plan,
@@ -50,6 +53,14 @@ class FakeProcess:
 
 
 class AvdBaselineTests(unittest.TestCase):
+    def test_a_full_log_is_still_drained_so_the_emulator_never_blocks(self):
+        stream = io.StringIO(("x" * 99 + "\n") * 10)
+        output = []
+        with patch.object(avd_baseline, "MAX_LOG_BYTES", 250):
+            avd_baseline._read_process_log(SimpleNamespace(stdout=stream), output, threading.Event())
+        self.assertEqual(stream.read(), "")
+        self.assertEqual(len("".join(output)), 300)
+
     def test_sdk_directory_pins_image_and_actual_api(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
