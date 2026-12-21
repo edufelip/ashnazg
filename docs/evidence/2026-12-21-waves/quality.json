@@ -1,0 +1,54 @@
+{
+  "android": {
+    "agent_sha256": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "assemble_debug": true,
+    "errors": 0,
+    "failures": 0,
+    "fixture_sha256": "af9028547761cc70825173b6385f4332c98bcd209fc60c62e83d099bead45685",
+    "lint": true,
+    "skipped": 0,
+    "tests": 95
+  },
+  "cli_sha256": "0c75e112cb65bab6ff6d21e79bbe5320c47e134b055bac2156218912faaedbb8",
+  "plans": {
+    "repeat": {
+      "distinct_case_replicas": 16,
+      "workers": 2,
+      "workload_sha256": "4deb9b6deb3f7e07618424f1590f970fe66ac938f89372675e367210d043d42c"
+    },
+    "split": {
+      "distinct_case_replicas": 8,
+      "workers": 2,
+      "workload_sha256": "4deb9b6deb3f7e07618424f1590f970fe66ac938f89372675e367210d043d42c"
+    }
+  },
+  "python": {
+    "discovered": 910,
+    "independent_admission_process_rerun": 7,
+    "passed": 910,
+    "skipped": 0
+  },
+  "rust": {
+    "clippy_all_targets_deny_warnings": true,
+    "debug": {
+      "failed": 0,
+      "ignored": 5,
+      "passed": 421,
+      "port_stress_repetitions": 75
+    },
+    "fmt_check": true,
+    "release": {
+      "failed": 0,
+      "ignored": 5,
+      "passed": 421,
+      "port_stress_repetitions": 75
+    },
+    "release_systemd": {
+      "failed": 0,
+      "ignored": 0,
+      "passed": 5
+    }
+  },
+  "schema": 1,
+  "scope": "local checks"
+}

@@ -1,0 +1,70 @@
+{
+  "additional_single_worker_measurements": {
+    "boot_ns": 34427941160,
+    "boot_to_first_request_ns": 115338913678,
+    "first_request_through_last_release_ns": 74455594234,
+    "last_release_through_verification_ns": 308125409,
+    "port_recheck_ns": 62119794504,
+    "shutdown_ns": 1179947259,
+    "total_through_shutdown_ns": 225710521740
+  },
+  "headroom_before_single_boot_bytes": 12946976768,
+  "host_attributable": false,
+  "matched_cost_comparison": false,
+  "refill_ns": null,
+  "rows": [
+    {
+      "elapsed_ns": 74577853855,
+      "first_result_ns": 11110148998,
+      "host_sample_count": 371,
+      "host_samples_complete": true,
+      "observed_workers": 1,
+      "planned": 8,
+      "releases": 8,
+      "scope_ceiling_sum_bytes": 4831838208,
+      "status": "passed",
+      "verified": 8,
+      "workers": 1
+    },
+    {
+      "elapsed_ns": 53962922135,
+      "first_result_ns": 8292841902,
+      "host_sample_count": 269,
+      "host_samples_complete": true,
+      "observed_workers": 2,
+      "planned": 8,
+      "releases": 8,
+      "scope_ceiling_sum_bytes": 9663676416,
+      "status": "passed",
+      "verified": 8,
+      "workers": 2
+    },
+    {
+      "elapsed_ns": null,
+      "planned": 8,
+      "reason": "insufficient dedicated application guests and insufficient sampled headroom for all scope ceilings",
+      "scope_ceiling_sum_bytes": 19327352832,
+      "status": "not_run",
+      "verified": null,
+      "workers": 4
+    },
+    {
+      "elapsed_ns": null,
+      "planned": 8,
+      "reason": "insufficient dedicated application guests and insufficient sampled headroom for all scope ceilings",
+      "scope_ceiling_sum_bytes": 38654705664,
+      "status": "not_run",
+      "verified": null,
+      "workers": 8
+    }
+  ],
+  "schema": 1,
+  "sha256": {
+    "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "binary": "64f4ac3f557339d0a71978b51386eca29f6c11c3f34293a0acd633df122f87ba",
+    "fixture": "68953c9e3521ede4e870836e03d9eaec5b975b3b0edbf88a79d15c2deb04246c"
+  },
+  "strategy": "split",
+  "window": "queue_through_cleanup",
+  "workload_sha256": "cec07abd080b69a20de53a55446d5e9840ea12c746bba58d654b744dcb0a3542"
+}

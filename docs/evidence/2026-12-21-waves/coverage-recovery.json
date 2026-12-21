@@ -1,0 +1,46 @@
+{
+  "corrected_map_recheck": {
+    "add_to_coverage": [],
+    "change_indexes": [],
+    "full_suite_ran": true,
+    "manifest_sha256": "ca48b9ddebdb2369c17d9dbd02d2304cab174be593900c4fe324fe970fcc68ab",
+    "mapping_valid": true,
+    "missed": [],
+    "mode": "shadow",
+    "require_full": false,
+    "run_id": "4c4a32080bc843b59412a08edce4d580",
+    "schema": 1,
+    "selected": [
+      "fixture.increment#0",
+      "fixture.unicode#0"
+    ],
+    "selection_sha256": "987dd0a469be919ba2b9a26246c50b09cdb004dd3adc426f8315423e010c8893",
+    "workload_sha256": "f206c5a42a458fc620e77ea527c10169997aad3334f4657d753ef18fe5fda13f"
+  },
+  "miss": {
+    "add_to_coverage": [
+      "fixture.increment"
+    ],
+    "change_indexes": [
+      0
+    ],
+    "full_suite_ran": true,
+    "manifest_sha256": "ca48b9ddebdb2369c17d9dbd02d2304cab174be593900c4fe324fe970fcc68ab",
+    "mapping_valid": true,
+    "missed": [
+      "fixture.increment#0"
+    ],
+    "mode": "shadow",
+    "next_coverage_sha256": "451d5ddab470c69366dcb74f19193c920eff1e231953bdb18b06f512d07e6246",
+    "require_full": true,
+    "run_id": "4c4a32080bc843b59412a08edce4d580",
+    "schema": 1,
+    "selected": [
+      "fixture.unicode#0"
+    ],
+    "selection_sha256": "1f23615e4c601dae2a1971da5fe038b395bf58f5a8f337d6435a6e4df9abbc1c",
+    "workload_sha256": "f206c5a42a458fc620e77ea527c10169997aad3334f4657d753ef18fe5fda13f"
+  },
+  "schema": 1,
+  "scope": "Controlled mapping over the same complete Android failure run"
+}

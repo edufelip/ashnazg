@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "case_id": "profile.housegains.signed_out",
+  "requires": ["ui.tree", "ui.tap"],
+  "steps": [
+    {"id": "theme-choose.sticker", "op": "assert_visible", "target": {"testId": "theme-choose.sticker"}},
+    {"id": "housegains.auth.choose_sticker", "op": "tap", "target": {"testId": "theme-choose.sticker"}},
+    {"id": "housegains.auth.email", "op": "assert_visible", "target": {"testId": "housegains.auth.email"}},
+    {"id": "housegains.auth.open_forgot", "op": "tap", "target": {"testId": "housegains.auth.forgot"}},
+    {"id": "housegains.auth.back", "op": "assert_visible", "target": {"testId": "housegains.auth.back"}},
+    {"id": "housegains.auth.return", "op": "tap", "target": {"testId": "housegains.auth.back"}},
+    {"id": "housegains.auth.password", "op": "assert_visible", "target": {"testId": "housegains.auth.password"}}
+  ]
+}

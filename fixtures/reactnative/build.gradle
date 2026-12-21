@@ -8,7 +8,9 @@ react {
     reactNativeDir = file("node_modules/react-native")
     codegenDir = file("node_modules/@react-native/codegen")
     cliFile = file("node_modules/react-native/cli.js")
-    debuggableVariants = []
+    // Only this test build loads a digest-pinned bundle from a private Metro.
+    // The ordinary debug fixture still includes its standalone release JS.
+    debuggableVariants = ["metro"]
     autolinkLibrariesWithApp()
 }
 
@@ -24,6 +26,14 @@ android {
         targetSdk 35
         versionCode 1
         versionName "0.1.0"
+    }
+
+    buildTypes {
+        metro {
+            initWith debug
+            applicationIdSuffix ".metro"
+            matchingFallbacks = ["debug"]
+        }
     }
 }
 

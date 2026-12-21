@@ -1,0 +1,18 @@
+{
+  "counters": [
+    100,
+    115
+  ],
+  "frames_after_first_release": 4,
+  "independent_boots": 2,
+  "manifest_sha256": "5dec74c7336a1e9a0a6a68325e7bf18aa6e198a1d90ee1217aff010953b9bfa5",
+  "overlap_ns": 88154225449,
+  "run_id": "3fc4387b1f904e399437f869e8c27e6e",
+  "schema": 1,
+  "status": "passed",
+  "verified_frames": [
+    101,
+    116
+  ],
+  "verified_releases": 2
+}

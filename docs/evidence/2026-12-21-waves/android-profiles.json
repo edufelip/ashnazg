@@ -1,0 +1,455 @@
+{
+  "abi": "x86_64",
+  "api": 35,
+  "rows": [
+    {
+      "assertion": {
+        "id": "continue_visible",
+        "observed": "visible",
+        "profile": {
+          "font_scale": 1.0,
+          "id": "en-US-1.0-light-1080x2340",
+          "locale": "en-US",
+          "theme": "light",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "result": "passed"
+      },
+      "frame": {
+        "button_rect": [
+          55,
+          244,
+          1025,
+          376
+        ],
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "file": "en-US-1.0-light-1080x2340.png",
+        "profile": {
+          "font_scale": 1.0,
+          "id": "en-US-1.0-light-1080x2340",
+          "locale": "en-US",
+          "theme": "light",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "sha256": "c03fbaf5d151ec883a3ca9aeb06340ea747c3f7f389d2bae30c433dcfc73327a",
+        "snapshot_ids": [
+          9,
+          10,
+          11
+        ]
+      },
+      "id": "en-US-1.0-light-1080x2340",
+      "sample_count": 3,
+      "seeded_missing": false
+    },
+    {
+      "assertion": {
+        "id": "continue_visible",
+        "observed": "visible",
+        "profile": {
+          "font_scale": 1.0,
+          "id": "en-US-1.0-dark-1080x2340",
+          "locale": "en-US",
+          "theme": "dark",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "result": "passed"
+      },
+      "frame": {
+        "button_rect": [
+          55,
+          244,
+          1025,
+          376
+        ],
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "file": "en-US-1.0-dark-1080x2340.png",
+        "profile": {
+          "font_scale": 1.0,
+          "id": "en-US-1.0-dark-1080x2340",
+          "locale": "en-US",
+          "theme": "dark",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "sha256": "272db298a1bd32a8c2d5b4bed73962e6e490e5624a1cc39e0eb002230ade92d1",
+        "snapshot_ids": [
+          21,
+          22,
+          23
+        ]
+      },
+      "id": "en-US-1.0-dark-1080x2340",
+      "sample_count": 4,
+      "seeded_missing": false
+    },
+    {
+      "assertion": {
+        "id": "continue_visible",
+        "observed": "visible",
+        "profile": {
+          "font_scale": 1.25,
+          "id": "en-US-1.25-light-1080x2340",
+          "locale": "en-US",
+          "theme": "light",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "result": "passed"
+      },
+      "frame": {
+        "button_rect": [
+          55,
+          258,
+          1025,
+          390
+        ],
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "file": "en-US-1.25-light-1080x2340.png",
+        "profile": {
+          "font_scale": 1.25,
+          "id": "en-US-1.25-light-1080x2340",
+          "locale": "en-US",
+          "theme": "light",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "sha256": "aff819381255cd48a24836cab0cabd400f6b2152a5f913782b957d0afc63f519",
+        "snapshot_ids": [
+          30,
+          31,
+          32
+        ]
+      },
+      "id": "en-US-1.25-light-1080x2340",
+      "sample_count": 3,
+      "seeded_missing": false
+    },
+    {
+      "assertion": {
+        "id": "continue_visible",
+        "observed": "visible",
+        "profile": {
+          "font_scale": 1.25,
+          "id": "en-US-1.25-dark-1080x2340",
+          "locale": "en-US",
+          "theme": "dark",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "result": "passed"
+      },
+      "frame": {
+        "button_rect": [
+          55,
+          258,
+          1025,
+          390
+        ],
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "file": "en-US-1.25-dark-1080x2340.png",
+        "profile": {
+          "font_scale": 1.25,
+          "id": "en-US-1.25-dark-1080x2340",
+          "locale": "en-US",
+          "theme": "dark",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "sha256": "d44b5d77b2af0900719d51b4890840264060d16b66597997d82b13dd2cbef08c",
+        "snapshot_ids": [
+          42,
+          43,
+          44
+        ]
+      },
+      "id": "en-US-1.25-dark-1080x2340",
+      "sample_count": 4,
+      "seeded_missing": false
+    },
+    {
+      "assertion": {
+        "id": "continue_visible",
+        "observed": "visible",
+        "profile": {
+          "font_scale": 1.0,
+          "id": "pt-BR-1.0-light-1080x2340",
+          "locale": "pt-BR",
+          "theme": "light",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "result": "passed"
+      },
+      "frame": {
+        "button_rect": [
+          55,
+          244,
+          1025,
+          376
+        ],
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "file": "pt-BR-1.0-light-1080x2340.png",
+        "profile": {
+          "font_scale": 1.0,
+          "id": "pt-BR-1.0-light-1080x2340",
+          "locale": "pt-BR",
+          "theme": "light",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "sha256": "9b5709f2114bfe3eb0bdc00a335b0a6d1ea60fe7872d19878b8121581a3f4f37",
+        "snapshot_ids": [
+          54,
+          55,
+          56
+        ]
+      },
+      "id": "pt-BR-1.0-light-1080x2340",
+      "sample_count": 4,
+      "seeded_missing": false
+    },
+    {
+      "assertion": {
+        "id": "continue_visible",
+        "observed": "visible",
+        "profile": {
+          "font_scale": 1.0,
+          "id": "pt-BR-1.0-dark-1080x2340",
+          "locale": "pt-BR",
+          "theme": "dark",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "result": "passed"
+      },
+      "frame": {
+        "button_rect": [
+          55,
+          244,
+          1025,
+          376
+        ],
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "file": "pt-BR-1.0-dark-1080x2340.png",
+        "profile": {
+          "font_scale": 1.0,
+          "id": "pt-BR-1.0-dark-1080x2340",
+          "locale": "pt-BR",
+          "theme": "dark",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "sha256": "c860c43fad893ef632c776d363825c980cf075ecbd4191c41712b3920b2ca903",
+        "snapshot_ids": [
+          66,
+          67,
+          68
+        ]
+      },
+      "id": "pt-BR-1.0-dark-1080x2340",
+      "sample_count": 4,
+      "seeded_missing": false
+    },
+    {
+      "assertion": {
+        "id": "continue_visible",
+        "observed": "visible",
+        "profile": {
+          "font_scale": 1.25,
+          "id": "pt-BR-1.25-light-1080x2340",
+          "locale": "pt-BR",
+          "theme": "light",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "result": "passed"
+      },
+      "frame": {
+        "button_rect": [
+          55,
+          258,
+          1025,
+          390
+        ],
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "file": "pt-BR-1.25-light-1080x2340.png",
+        "profile": {
+          "font_scale": 1.25,
+          "id": "pt-BR-1.25-light-1080x2340",
+          "locale": "pt-BR",
+          "theme": "light",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "sha256": "2a23446e4b9e789d17bbc55c9fa13b1aa75bf12a05111c4873b779aa03688b24",
+        "snapshot_ids": [
+          75,
+          76,
+          77
+        ]
+      },
+      "id": "pt-BR-1.25-light-1080x2340",
+      "sample_count": 3,
+      "seeded_missing": false
+    },
+    {
+      "assertion": {
+        "id": "continue_visible",
+        "observed": "visible",
+        "profile": {
+          "font_scale": 1.25,
+          "id": "pt-BR-1.25-dark-1080x2340",
+          "locale": "pt-BR",
+          "theme": "dark",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "result": "passed"
+      },
+      "frame": {
+        "button_rect": [
+          55,
+          258,
+          1025,
+          390
+        ],
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "file": "pt-BR-1.25-dark-1080x2340.png",
+        "profile": {
+          "font_scale": 1.25,
+          "id": "pt-BR-1.25-dark-1080x2340",
+          "locale": "pt-BR",
+          "theme": "dark",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "sha256": "fdaed1ff00aa2e155782eb7402bf2d30fd1ad30bc1576fd21a7aefcf384ff071",
+        "snapshot_ids": [
+          87,
+          88,
+          89
+        ]
+      },
+      "id": "pt-BR-1.25-dark-1080x2340",
+      "sample_count": 4,
+      "seeded_missing": false
+    },
+    {
+      "assertion": {
+        "id": "continue_visible",
+        "observed": "missing",
+        "profile": {
+          "font_scale": 1.25,
+          "id": "pt-BR-1.25-dark-1080x2340",
+          "locale": "pt-BR",
+          "theme": "dark",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "result": "failed"
+      },
+      "frame": {
+        "button_rect": [
+          55,
+          258,
+          1025,
+          390
+        ],
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "file": "pt-BR-1.25-dark-1080x2340-missing.png",
+        "profile": {
+          "font_scale": 1.25,
+          "id": "pt-BR-1.25-dark-1080x2340",
+          "locale": "pt-BR",
+          "theme": "dark",
+          "viewport": [
+            1080,
+            2340
+          ]
+        },
+        "sha256": "1ef42b18924da99b7b0287a953da1429135a70a362a5c88152525e4470dcc082",
+        "snapshot_ids": [
+          99,
+          100,
+          101
+        ]
+      },
+      "id": "pt-BR-1.25-dark-1080x2340-missing",
+      "sample_count": 4,
+      "seeded_missing": true
+    }
+  ],
+  "schema": 1,
+  "scope": "Native fixture configuration context",
+  "sha256": {
+    "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "binary": "0c75e112cb65bab6ff6d21e79bbe5320c47e134b055bac2156218912faaedbb8",
+    "fixture": "af9028547761cc70825173b6385f4332c98bcd209fc60c62e83d099bead45685"
+  },
+  "teardown": "clean"
+}

@@ -1,11 +1,16 @@
 //! Bounded access to the manifest member of an already-open APK on Unix hosts.
 use anyhow::{Result, anyhow, bail};
 use flate2::read::DeflateDecoder;
-use rawzip::{CompressionMethod, MAX_CENTRAL_DIRECTORY_RECORD_SIZE, ReaderAt, ZipLocator};
+use rawzip::{
+    CompressionMethod, MAX_CENTRAL_DIRECTORY_RECORD_SIZE, ReaderAt, ZipArchiveEntryWayfinder,
+    ZipLocator,
+};
+use sha2::{Digest, Sha256};
 use std::{
-    fs::File,
+    fs::{File, OpenOptions},
     io::Read,
-    os::unix::fs::FileExt,
+    os::unix::fs::{FileExt, OpenOptionsExt},
+    path::Path,
     time::{Duration, Instant},
 };
 use tokio_util::sync::CancellationToken;
@@ -18,9 +23,267 @@ const MAX_OUTPUT: u64 = 4 * 1024 * 1024;
 const MAX_READ: usize = 64 * 1024;
 const MAX_CALLS: u32 = 100_000;
 const TARGET: &[u8] = b"AndroidManifest.xml";
+const INSPECTION_MAX_CDIR: u64 = 16 * 1024 * 1024;
 
 #[cfg(test)]
 pub(crate) use tests::zip as fixture_apk;
+
+/// Opens one regular APK descriptor without following a final symlink.
+pub(crate) fn open_regular_nofollow(path: &Path) -> Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|_| anyhow!("APK doctor could not read APK"))?;
+    if !file
+        .metadata()
+        .map_err(|_| anyhow!("APK doctor could not read APK"))?
+        .is_file()
+    {
+        bail!("APK doctor could not read APK");
+    }
+    Ok(file)
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ApkMember {
+    pub path: String,
+    pub compressed_size: u64,
+    pub uncompressed_size: u64,
+    pub method: CompressionMethod,
+    pub wayfinder: ZipArchiveEntryWayfinder,
+}
+
+#[derive(Debug)]
+pub(crate) struct BoundedApk {
+    pub bytes: u64,
+    pub sha256: String,
+    pub manifest: Vec<u8>,
+    pub members: Vec<ApkMember>,
+}
+
+/// Inspects ZIP metadata and the compiled manifest under an explicit file
+/// bound. This path intentionally has a larger bound than `infer_package`,
+/// because the latter is part of the legacy install protocol and must remain
+/// capped at 128 MiB.
+pub(crate) fn inspect_bounded_apk(
+    file: &File,
+    max_file: u64,
+    deadline: Instant,
+    cancel: &CancellationToken,
+) -> Result<BoundedApk> {
+    let deadline = deadline.min(Instant::now() + Duration::from_secs(30));
+    check(deadline, cancel)?;
+    let before = identity(file).map_err(|_| anyhow!("APK doctor could not read APK"))?;
+    if !(1..=max_file).contains(&before.size) {
+        bail!("APK doctor could not read APK");
+    }
+    let io = Bounded {
+        file,
+        limit: std::cell::Cell::new(before.size),
+        deadline,
+        cancel,
+        bytes: std::cell::Cell::new(0),
+        calls: std::cell::Cell::new(0),
+    };
+    let mut scratch = vec![0; MAX_CENTRAL_DIRECTORY_RECORD_SIZE];
+    let archive = ZipLocator::new()
+        .max_search_space(65_535 + 22)
+        .locate_in_reader(&io, &mut scratch, before.size)
+        .map_err(|_| anyhow!("APK doctor could not read APK"))?;
+    let cd = archive.directory_offset();
+    let eo = archive.eocd_offset();
+    if archive.end_offset() != before.size
+        || cd > eo
+        || eo > before.size
+        || eo - cd > INSPECTION_MAX_CDIR
+    {
+        bail!("APK doctor could not read APK");
+    }
+    let hint = archive.entries_hint();
+    if !(1..=MAX_ENTRIES).contains(&hint) {
+        bail!("APK doctor could not read APK");
+    }
+    let mut entries = archive.entries(&mut scratch);
+    let mut members = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut ranges = Vec::new();
+    let mut manifest = None;
+    let mut count = 0u64;
+    while let Some(entry) = entries
+        .next_entry()
+        .map_err(|_| anyhow!("APK doctor could not read APK"))?
+    {
+        check(deadline, cancel)?;
+        count += 1;
+        if count > MAX_ENTRIES {
+            bail!("APK doctor could not read APK");
+        }
+        let path_record = entry.file_path();
+        let raw_path = path_record.as_ref();
+        let path = String::from_utf8(raw_path.to_vec())
+            .map_err(|_| anyhow!("APK doctor could not read APK"))?;
+        if path.is_empty()
+            || path.ends_with('/')
+            || entry.is_dir()
+            || entry.mode().is_symlink()
+            || path.starts_with('/')
+            || path
+                .split('/')
+                .any(|part| part == "." || part == ".." || part.is_empty())
+            || !seen.insert(path.clone())
+        {
+            bail!("APK doctor could not read APK");
+        }
+        let wayfinder = entry.wayfinder();
+        let zip_entry = archive
+            .get_entry(wayfinder)
+            .map_err(|_| anyhow!("APK doctor could not read APK"))?;
+        let mut local_buf = vec![0u8; u16::MAX as usize * 2];
+        let local = zip_entry
+            .local_header(&mut local_buf)
+            .map_err(|_| anyhow!("APK doctor could not read APK"))?;
+        if local.file_path().as_ref() != raw_path
+            || local.flags().bits() != entry.flags().bits()
+            || local.compression_method() != entry.compression_method()
+            || local.flags().is_encrypted()
+            || local.flags().has_strong_encryption()
+            || local.flags().is_masked()
+            || entry.flags().is_encrypted()
+            || entry.flags().has_strong_encryption()
+            || entry.flags().is_masked()
+            || !matches!(
+                entry.compression_method(),
+                CompressionMethod::STORE | CompressionMethod::DEFLATE
+            )
+        {
+            bail!("APK doctor could not read APK");
+        }
+        if !entry.flags().has_data_descriptor()
+            && (local.compressed_size_hint() != entry.compressed_size_hint()
+                || local.uncompressed_size_hint() != entry.uncompressed_size_hint()
+                || local.crc32() != entry.crc32())
+        {
+            bail!("APK doctor could not read APK");
+        }
+        if entry.flags().has_data_descriptor() {
+            let descriptor = zip_entry
+                .reader()
+                .data_descriptor()
+                .map_err(|_| anyhow!("APK doctor could not read APK"))?
+                .ok_or_else(|| anyhow!("APK doctor could not read APK"))?;
+            if descriptor.compressed_size() != entry.compressed_size_hint()
+                || descriptor.uncompressed_size() != entry.uncompressed_size_hint()
+                || descriptor.crc32() != entry.crc32()
+            {
+                bail!("APK doctor could not read APK");
+            }
+        }
+        let (start, end) = zip_entry.compressed_data_range();
+        if end < start || end > cd || entry.local_header_offset() >= cd {
+            bail!("APK doctor could not read APK");
+        }
+        ranges.push((start, end));
+        let member = ApkMember {
+            path: path.clone(),
+            compressed_size: entry.compressed_size_hint(),
+            uncompressed_size: entry.uncompressed_size_hint(),
+            method: entry.compression_method(),
+            wayfinder,
+        };
+        if path == "AndroidManifest.xml" {
+            manifest = Some(member.clone());
+        }
+        members.push(member);
+    }
+    if count != hint || manifest.is_none() {
+        bail!("APK doctor could not read APK");
+    }
+    ranges.sort_unstable_by_key(|(start, _)| *start);
+    if ranges.windows(2).any(|pair| pair[0].1 > pair[1].0) {
+        bail!("APK doctor could not read APK");
+    }
+    io.limit.set(cd);
+    let manifest_member = manifest.expect("checked above");
+    let zip_entry = archive
+        .get_entry(manifest_member.wayfinder)
+        .map_err(|_| anyhow!("APK doctor could not read APK"))?;
+    if manifest_member.uncompressed_size == 0 || manifest_member.uncompressed_size > MAX_OUTPUT {
+        bail!("APK doctor could not read APK");
+    }
+    let mut out = Vec::with_capacity(
+        usize::try_from(manifest_member.uncompressed_size)
+            .map_err(|_| anyhow!("APK doctor could not read APK"))?,
+    );
+    let mut buf = [0u8; 8192];
+    if manifest_member.method == CompressionMethod::STORE {
+        let mut verified = zip_entry.verifying_reader(zip_entry.reader());
+        loop {
+            check(deadline, cancel)?;
+            let n = verified
+                .read(&mut buf)
+                .map_err(|_| anyhow!("APK doctor could not read APK"))?;
+            if n == 0 {
+                break;
+            }
+            if out.len().saturating_add(n) > MAX_OUTPUT as usize {
+                bail!("APK doctor could not read APK");
+            }
+            out.extend_from_slice(&buf[..n]);
+        }
+    } else {
+        let mut decoder = DeflateDecoder::new(zip_entry.reader());
+        {
+            let mut verified = zip_entry.verifying_reader(&mut decoder);
+            loop {
+                check(deadline, cancel)?;
+                let n = verified
+                    .read(&mut buf)
+                    .map_err(|_| anyhow!("APK doctor could not read APK"))?;
+                if n == 0 {
+                    break;
+                }
+                if out.len().saturating_add(n) > MAX_OUTPUT as usize {
+                    bail!("APK doctor could not read APK");
+                }
+                out.extend_from_slice(&buf[..n]);
+            }
+        }
+        if decoder.total_in() != manifest_member.compressed_size {
+            bail!("APK doctor could not read APK");
+        }
+    }
+    if out.len() as u64 != manifest_member.uncompressed_size {
+        bail!("APK doctor could not read APK");
+    }
+    let mut hasher = Sha256::new();
+    let mut offset = 0u64;
+    let mut digest_buf = [0u8; 1024 * 1024];
+    while offset < before.size {
+        check(deadline, cancel)?;
+        let want = (before.size - offset).min(digest_buf.len() as u64) as usize;
+        let read = file
+            .read_at(&mut digest_buf[..want], offset)
+            .map_err(|_| anyhow!("APK doctor could not read APK"))?;
+        if read == 0 {
+            bail!("APK doctor could not read APK");
+        }
+        hasher.update(&digest_buf[..read]);
+        offset += read as u64;
+    }
+    if identity(file).map_err(|_| anyhow!("APK doctor could not read APK"))? != before {
+        bail!("APK doctor could not read APK");
+    }
+    check(deadline, cancel)?;
+    let digest = hasher.finalize();
+    let sha256 = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(BoundedApk {
+        bytes: before.size,
+        sha256,
+        manifest: out,
+        members,
+    })
+}
 
 /// Infers one package from an already-open APK without changing its cursor.
 ///

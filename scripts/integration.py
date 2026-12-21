@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.harness import DeviceHarness, HarnessError, artifact_apks
+from scripts.android_bundle_check import check_bundle
 
 MAX_MESSAGE = 8 * 1024 * 1024
 FIXTURE_LOG_TAG = "AshnazgFixture"
@@ -57,10 +58,10 @@ def verify_preinstalled_apks(harness: DeviceHarness, agent_apk: Path, fixture_ap
 
 
 class RpcClient:
-    def __init__(self, token: str, timeout: float = 10.0):
+    def __init__(self, token: str, timeout: float = 10.0, *, local_port: int = 7777):
         self.token = token
         self.timeout = timeout
-        self.sock = socket.create_connection(("127.0.0.1", 7777), timeout=timeout)
+        self.sock = socket.create_connection(("127.0.0.1", local_port), timeout=timeout)
         self.file = self.sock.makefile("rb")
         self.next_id = 1
         self.last_snapshot: dict | None = None
@@ -117,6 +118,10 @@ class RpcClient:
         self.sock.close()
 
 
+# Raised by the agent before any input is injected.
+PRE_INPUT_INVALIDATION = "stale target accessibility node was invalidated"
+
+
 class RpcFailure(IntegrationFailure):
     def __init__(self, error: dict, method: str):
         self.error = error
@@ -129,9 +134,41 @@ def act(client: RpcClient, params: dict) -> dict:
         result = client.call("ui_act", params)
     except RpcFailure as exc:
         raise IntegrationFailure(f"ui_act action {params.get('action', '<missing>')} failed: {exc}") from exc
+    if "expect" in params:
+        if result.get("dispatch", {}).get("outcome") != "accepted":
+            raise IntegrationFailure("action was not confirmed as dispatched")
+        if result.get("postcondition", {}).get("matched") is not True:
+            raise IntegrationFailure("action did not reach its required postcondition")
     if result.get("settled") is not True or not isinstance(result.get("snapshot", {}).get("nodes"), list):
         raise IntegrationFailure(f"ui_act must return a settled fresh snapshot: {result}")
     return result["snapshot"]
+
+
+def tap_marked(client: RpcClient, test_id: str, before: str, attempts: int = 3) -> tuple[dict, dict]:
+    """Tap a numeric screenshot mark, recapturing only after a proven non-dispatch.
+
+    Returns the resulting snapshot and the marked capture that selected the control.
+
+    Numeric marks are never reacquired by the agent. If Android invalidates the
+    node before input, the caller must take a new capture and choose again.
+    """
+    for attempt in range(attempts):
+        button = find_node(client.call("ui_snapshot"), test_id=test_id)
+        if button.get("text") != before:
+            raise IntegrationFailure("marked control changed without a confirmed tap")
+        image = client.call("ui_screenshot", {"format": "png", "somOverlay": True})
+        verify_marks(image)
+        if not any(mark.get("id") == button["id"] for mark in image["marks"]):
+            raise IntegrationFailure("overlay marks do not include the visible control")
+        try:
+            target = {"id": button["id"], "snapshotId": image["snapshotId"]}
+            return act(client, {"action": "tap", "target": target}), image
+        except IntegrationFailure as exc:
+            error = exc.__cause__.error if isinstance(exc.__cause__, RpcFailure) else {}
+            if (error.get("code"), error.get("message")) != (-32602, PRE_INPUT_INVALIDATION) \
+                    or attempt == attempts - 1:
+                raise
+    raise IntegrationFailure("marked tap requires at least one attempt")
 
 
 def expect_rpc_error(client: RpcClient, method: str, params: dict | None = None,
@@ -269,18 +306,16 @@ def verify_rpc(client: RpcClient, artifact_dir: Path) -> list[str]:
         raise IntegrationFailure("second pipelined response was not correlated to ui_snapshot")
     passed.append("persistent_correlation")
 
-    tapped = act(client, {"action": "tap", "target": {"testId": "dev.ashnazg.fixture:id/increment"}})
+    # Keyboard dismissal can briefly leave no accessibility nodes. Ask the
+    # agent to wait for the exact result of this one tap, then read it back.
+    tapped = act(client, {"action": "tap", "target": {"testId": "dev.ashnazg.fixture:id/increment"},
+                          "expect": {"visible": {"text": "Count: 1"}, "timeoutMs": 5000}})
     find_node(tapped, text="Count: 1")
     after_tap = client.call("ui_snapshot")
     find_node(after_tap, text="Count: 1")
     passed.append("tap_and_updated_count")
 
-    marked_button = find_node(after_tap, test_id="dev.ashnazg.fixture:id/increment")
-    image = client.call("ui_screenshot", {"format": "png", "somOverlay": True})
-    verify_marks(image)
-    if not any(mark.get("id") == marked_button["id"] for mark in image["marks"]):
-        raise IntegrationFailure("overlay marks do not include the visible increment button")
-    fresh_tap = act(client, {"action": "tap", "target": {"id": marked_button["id"], "snapshotId": image["snapshotId"]}})
+    fresh_tap, image = tap_marked(client, "dev.ashnazg.fixture:id/increment", "Count: 1")
     find_node(fresh_tap, text="Count: 2")
     passed.append("screenshot_mark_freshness")
 
@@ -441,7 +476,34 @@ def mcp_send(process: subprocess.Popen, message: dict, response_id: int | None =
     return response
 
 
-def verify_mcp(binary: str, harness: DeviceHarness, artifact_dir: Path, fixture_apk: Path) -> list[str]:
+def assert_semantic_reconstruction(base: dict, delta: dict, observed: dict) -> None:
+    """Compare the documented semantic projection, excluding recyclable handles and geometry."""
+    def project(snapshot):
+        fields = ("key", "role", "text", "enabled", "focused", "selected")
+        nodes = {node["key"]: {field: node[field] for field in fields} for node in snapshot["nodes"]}
+        if snapshot["truncated"] or len(nodes) != len(snapshot["nodes"]):
+            raise IntegrationFailure("cannot reconstruct from a partial or ambiguous full snapshot")
+        return nodes
+
+    reconstructed = project(base)
+    if delta["mode"] != "delta" or delta["baseSnapshotId"] != base["snapshotId"]:
+        raise IntegrationFailure("semantic delta does not identify its base")
+    for node in delta["removed"]:
+        del reconstructed[node["key"]]
+    for node in delta["changed"]:
+        if reconstructed[node["key"]] != node["before"] or node["key"] != node["after"]["key"]:
+            raise IntegrationFailure("semantic change does not match the base")
+        reconstructed[node["key"]] = node["after"]
+    for node in delta["added"]:
+        if node["key"] in reconstructed:
+            raise IntegrationFailure("semantic addition duplicated an existing node")
+        reconstructed[node["key"]] = node
+    if reconstructed != project(observed):
+        raise IntegrationFailure("reconstructed semantic state differs from a fresh snapshot")
+
+
+def verify_mcp(binary: str, harness: DeviceHarness, artifact_dir: Path, fixture_apk: Path,
+               *, extensions: bool = False) -> list[str]:
     # Framework compatibility checks may leave Compose or RN in the foreground.
     # Reset to the native contract fixture before driving MCP DTOs through it.
     setup_client = RpcClient(harness.token)
@@ -452,7 +514,8 @@ def verify_mcp(binary: str, harness: DeviceHarness, artifact_dir: Path, fixture_
     env = os.environ.copy()
     env.update({"ASHNAZG_TOKEN": harness.token, "ASHNAZG_AGENT_ADDR": "127.0.0.1:7777",
                 "ANDROID_SERIAL": harness.serial})
-    process = subprocess.Popen([binary, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    command = [binary, "mcp"] + (["--ui-extensions"] if extensions else [])
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
     try:
         init = mcp_send(process, {"jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -464,7 +527,9 @@ def verify_mcp(binary: str, harness: DeviceHarness, artifact_dir: Path, fixture_
         tools = mcp_send(process, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, 2)
         names = {item.get("name") for item in tools.get("result", {}).get("tools", [])}
         expected = {"ui_snapshot", "ui_act", "ui_screenshot", "app_logs", "app_install"}
-        if not expected.issubset(names) or "device_boot" in names:
+        if extensions:
+            expected.add("ui_wait")
+        if expected != names:
             raise IntegrationFailure(f"MCP tool advertisement mismatch: {sorted(names)}")
         def call_tool(request_id: int, name: str, arguments: dict, *, allow_error: bool = False) -> dict:
             response = mcp_send(process, {"jsonrpc": "2.0", "id": request_id, "method": "tools/call",
@@ -473,6 +538,89 @@ def verify_mcp(binary: str, harness: DeviceHarness, artifact_dir: Path, fixture_
             if not allow_error and response.get("result", {}).get("isError"):
                 raise IntegrationFailure(f"MCP tool {name} returned an error: {response['result']}")
             return response
+
+        if extensions:
+            def invoke(request_id, name, args):
+                return call_tool(request_id, name, args)["result"]["structuredContent"]
+
+            button = {"testId": "dev.ashnazg.fixture:id/increment"}
+            base = invoke(3, "ui_snapshot", {"maxBytes": 32768, "trace": True})
+            assert_button_label(base, button["testId"], "Count: 0")
+            changed = invoke(4, "ui_act", {"action": "tap", "target": button, "trace": True,
+                                            "expect": {"visible": {"text": "Count: 1"}}})
+            if (changed["dispatch"]["outcome"] != "accepted" or changed["settled"] is not True
+                    or changed["postcondition"]["matched"] is not True or not changed["trace"]["phases"]):
+                raise IntegrationFailure("extended MCP action lacks verified single dispatch")
+            diff = invoke(5, "ui_snapshot", {"sinceSnapshotId": base["snapshotId"],
+                                              "maxBytes": 32768, "trace": True})
+            for snapshot in (base, diff):
+                if (not 0 < snapshot["budget"]["usedBytes"] <= 32768 or snapshot["truncated"]
+                        or snapshot["trace"]["phases"][0]["name"] != "snapshot.capture"):
+                    raise IntegrationFailure("invalid budgeted MCP snapshot or trace")
+            delta = diff["diff"]
+            if (delta.get("mode") != "delta" or delta["baseSnapshotId"] != base["snapshotId"]
+                    or not any(node["before"]["text"] == "Count: 0" and node["after"]["text"] == "Count: 1"
+                               for node in delta["changed"])):
+                raise IntegrationFailure("the semantic delta omitted the counter change")
+            for index, value, expected_match in ((6, "Count: 1", True), (7, "Count: 2", False)):
+                waited = invoke(index, "ui_wait", {"condition": "value", "target": button,
+                                                    "value": value, "timeoutMs": 125})
+                if waited["matched"] is not expected_match:
+                    raise IntegrationFailure("MCP wait accepted a wrong value or missed the observed value")
+                assert_button_label(waited["snapshot"], button["testId"], "Count: 1")
+            missing = invoke(8, "ui_snapshot", {"sinceSnapshotId": 2147483647})
+            if (missing["diff"]["mode"] != "full" or missing["diff"]["reason"] != "base_unavailable"
+                    or missing["diff"]["recovery"] != "full" or not missing.get("nodes")):
+                raise IntegrationFailure("a missing semantic base failed to recover the full snapshot")
+            assert_semantic_reconstruction(base, delta, missing)
+            if sum(node.get("text") == "Save" for node in missing["nodes"]) != 2:
+                raise IntegrationFailure("expected two visible Save controls before the ambiguous tap")
+            ambiguous = call_tool(9, "ui_act", {"action": "tap", "target": {"text": "Save"}},
+                                  allow_error=True)
+            if (not ("error" in ambiguous or ambiguous.get("result", {}).get("isError"))
+                    or "ambiguous" not in json.dumps(ambiguous).lower()):
+                error = ambiguous.get("error", {})
+                raise IntegrationFailure(f"ambiguous target gave unexpected response (code {error.get('code')}, "
+                                         f"message {str(error.get('message', 'no error'))[:120]})")
+            panels = invoke(10, "ui_snapshot", {"maxBytes": 32768})
+            if sum(node.get("text") == "Save" for node in panels["nodes"]) != 2:
+                raise IntegrationFailure("ambiguous tap changed a panel or fixture is incomplete")
+            scope = {"ancestor": {"testId": "dev.ashnazg.fixture:id/right_panel"}}
+            saved = invoke(11, "ui_act", {"action": "tap", "target": {"text": "Save", "scope": scope},
+                                          "expect": {"visible": {"text": "Saved right", "scope": scope}}})
+            if saved["postcondition"]["matched"] is not True or saved["dispatch"]["outcome"] != "accepted":
+                raise IntegrationFailure("failed to confirm a scoped tap on the right panel")
+            update = invoke(12, "ui_snapshot", {"sinceSnapshotId": panels["snapshotId"]})["diff"]
+            if (update["mode"] != "delta" or not update["removed"]
+                    or not any(node["text"] == "Saved right" for node in update["added"])):
+                raise IntegrationFailure("semantic delta missed replacement of a button with a label")
+            final = invoke(13, "ui_snapshot", {"maxBytes": 32768})
+            assert_semantic_reconstruction(panels, update, final)
+            labels = [node.get("text") for node in final["nodes"]]
+            if labels.count("Save") != 1 or labels.count("Saved right") != 1 or "Saved left" in labels:
+                raise IntegrationFailure("scoped tap affected the wrong panel")
+            small = invoke(14, "ui_snapshot", {"maxBytes": 32768, "includeInvisible": True, "trace": True})
+            large = invoke(15, "ui_snapshot", {"maxBytes": 262144, "includeInvisible": True,
+                                               "sinceSnapshotId": small["snapshotId"]})
+            last_row = "Budget row 139 • São Paulo"
+            for snapshot, cap, truncated in ((small, 32768, True), (large, 262144, False)):
+                if (snapshot["truncated"] is not truncated or snapshot["budget"]["truncated"] is not truncated
+                        or not 0 < snapshot["budget"]["usedBytes"] <= cap
+                        or sum(n["text"] == last_row for n in snapshot["nodes"]) != int(not truncated)):
+                    raise IntegrationFailure(f"unexpected long-list coverage at {cap} bytes "
+                                             f"({len(snapshot['nodes'])} nodes, truncated={snapshot['truncated']})")
+                assert_button_label(snapshot, button["testId"], "Count: 1")
+            if large["diff"]["mode"] != "full" or large["diff"]["reason"] != "base_incomplete":
+                raise IntegrationFailure("a truncated snapshot must never serve as a delta base")
+            (artifact_dir / "snapshot-budgets.json").write_text(json.dumps([
+                {"cap": snap["budget"]["requestedBytes"], "bytes": snap["budget"]["usedBytes"],
+                 "nodes": len(snap["nodes"]), "truncated": snap["truncated"],
+                 "counter_matches": 1, "last_row_matches": sum(n["text"] == last_row for n in snap["nodes"])}
+                for snap in (small, large)], indent=2) + "\n")
+            return ["mcp_extended_discovery", "mcp_single_tap_postcondition", "mcp_snapshot_budget",
+                    "mcp_counter_delta", "mcp_wait_positive_negative", "mcp_missing_base_recovery",
+                    "mcp_scoped_duplicate_buttons", "mcp_button_replacement_delta",
+                    "mcp_reconstruct_semantics", "mcp_long_list_budget_recovery"]
 
         call_tool(3, "ui_snapshot", {})
         call_tool(4, "ui_act", {"action": "type", "target": {"testId": "dev.ashnazg.fixture:id/input"}, "text": "MCP 你好"})
@@ -517,9 +665,23 @@ def verify_mcp(binary: str, harness: DeviceHarness, artifact_dir: Path, fixture_
             artifact_dir.mkdir(parents=True, exist_ok=True)
             (artifact_dir / "failure-snapshot.json").write_text(json.dumps(safe_snapshot(after_install or {}), indent=2) + "\n")
             raise IntegrationFailure(f"MCP app_install launch did not leave the fixture active within 15s: {safe_snapshot(after_install or {})}")
+        cropped = call_tool(snapshot_request_id, "ui_screenshot", {
+            "format": "png", "trace": True,
+            "crop": {"target": {"testId": "dev.ashnazg.fixture:id/increment"}, "paddingPx": 4},
+        })["result"]["content"]
+        image, = (base64.b64decode(i["data"], validate=True) for i in cropped if i["type"] == "image")
+        meta, = (json.loads(i["text"]) for i in cropped if i["type"] == "text")
+        left, top, right, bottom = meta["cropRect"]
+        if (not image.startswith(b"\x89PNG\r\n\x1a\n") or meta["frameId"] <= 0 or
+                right-left != meta["width"] or bottom-top != meta["height"] or
+                int.from_bytes(image[16:20], "big") != meta["width"] or
+                int.from_bytes(image[20:24], "big") != meta["height"] or
+                [p["name"] for p in meta["trace"]["phases"]] != ["screenshot.capture", "screenshot.encode"]):
+            raise IntegrationFailure("MCP screenshot crop, frame identity or trace mismatch")
+        (artifact_dir / "mcp-crop.png").write_bytes(image)
         return ["mcp_initialize_and_tools_list", "mcp_snapshot", "mcp_ui_act_type_clear_deep_link_back",
                 "mcp_app_logs", "mcp_app_install_without_launch", "mcp_app_install_autodetect_and_launch",
-                "mcp_invalid_action_and_unknown_tool", "mcp_screenshot_image"]
+                "mcp_invalid_action_and_unknown_tool", "mcp_screenshot_image", "mcp_crop_and_trace"]
     finally:
         if process.poll() is None:
             process.terminate()
@@ -616,15 +778,60 @@ def verify_http_auth(binary: str, harness: DeviceHarness) -> list[str]:
                 process.wait(timeout=5)
 
 
+def bundled_preflight(binary: str, root: Path, name: str, expected_sha256: str) -> tuple[Path, dict]:
+    """Require the fixture's approved digest, manifest ID and actual embedded code before installing."""
+    if name not in ("hermes", "expo"):
+        raise IntegrationFailure("unknown standalone framework fixture")
+    apk = root / "artifacts" / "fixtures" / f"{name}.apk"
+    if apk.is_symlink() or not apk.is_file():
+        raise IntegrationFailure("standalone fixture is missing or linked")
+    inspection = subprocess.run([binary, "apk-doctor", "--json", str(apk.absolute())],
+                                capture_output=True, check=True, timeout=60)
+    doctor = json.loads(inspection.stdout)
+    package = f"com.ashnazg.fixture.{name}"
+    if doctor.get("sha256") != expected_sha256 or doctor.get("package") != package:
+        raise IntegrationFailure("unapproved standalone fixture APK or package")
+    bundle = check_bundle(apk, "hermes", doctor_report=doctor, expected_package=package)
+    if (set(bundle["abis"]) != set(doctor["abis"]) or not bundle["abis"]
+            or sum(item["role"] == "javascript_bundle" for item in bundle["entries"]) != 1):
+        raise IntegrationFailure("missing engine for an ABI or ambiguous JS entry point")
+    return apk, {"package": package, "version": doctor["version_name"], "sha256": expected_sha256,
+                 "bundle": bundle, "sentinel": f"ashnazg.{name}.v1"}
+
+
+def assert_sentinel(snapshot: dict, expected: str) -> None:
+    markers = [node.get("text") for node in snapshot["nodes"] if node.get("testId") == "bundle-sentinel"]
+    if snapshot.get("truncated") is not False or markers != [expected]:
+        raise IntegrationFailure("missing, stale or ambiguous runtime JS bundle marker")
+
+
 def verify_framework_fixture(client: RpcClient, harness: DeviceHarness, package: str,
                              activity: str, button_id: str, initial: str, updated: str,
-                             artifact_dir: Path) -> list[str]:
+                             artifact_dir: Path, *, bundle: dict | None = None) -> list[str]:
     harness.adb_cmd("shell", "am", "force-stop", package)
     harness.adb_cmd("shell", "pm", "clear", package, timeout=30)
-    harness.adb_cmd("shell", "am", "start", "-W", "-n", f"{package}/{activity}", timeout=60)
-    snapshot = wait_for_framework_ready(client, button_id, initial)
-    changed = act(client, {"action": "tap", "target": {"testId": button_id}})
+    harness.launch_fixture(package, activity)
+    ready = wait_for_framework_ready(client, button_id, initial)
+    if bundle is not None:
+        assert_sentinel(ready, bundle["sentinel"])
+        bundle["ready_snapshot_id"] = ready["snapshotId"]
+    # React Native exposes both the accessible button and its Text child
+    # with the same label. Wait on the button's identity and exact value.
+    compose = package.endswith("compose")
+    target = {"testId": button_id}
+    changed = act(client, {"action": "tap", "target": target,
+                           "expect": {"visible": {"text": updated} if compose else target,
+                                      "timeoutMs": 5000}})
+    if not compose:
+        observed = client.call("ui_wait", {"condition": "value", "target": target,
+                                           "value": updated, "timeoutMs": 5000})
+        if observed.get("matched") is not True:
+            raise IntegrationFailure("React Native button did not reach its expected value")
+        changed = observed["snapshot"]
     assert_button_label(changed, button_id, updated)
+    if bundle is not None:
+        assert_sentinel(changed, bundle["sentinel"])
+        bundle["counter_snapshot_id"] = changed["snapshotId"]
     input_id = "compose-input" if package.endswith("compose") else "rn-input"
     act(client, {"action": "type", "target": {"testId": input_id}, "text": "Framework 你好"})
     typed = client.call("ui_snapshot")
@@ -637,7 +844,8 @@ def verify_framework_fixture(client: RpcClient, harness: DeviceHarness, package:
     if screenshot.get("mimeType") != "image/png" or not shot.startswith(b"\x89PNG\r\n\x1a\n"):
         raise IntegrationFailure(f"{package} screenshot failed PNG validation")
     artifact_dir.mkdir(parents=True, exist_ok=True)
-    (artifact_dir / ("compose.png" if package.endswith("compose") else "react-native.png")).write_bytes(shot)
+    file_name = package.rsplit(".", 1)[1] if bundle is not None else ("compose" if compose else "react-native")
+    (artifact_dir / f"{file_name}.png").write_bytes(shot)
     return [f"{package}_semantic_id", f"{package}_tap_count", f"{package}_unicode_type_clear", f"{package}_screenshot"]
 
 
@@ -645,7 +853,7 @@ def prepare_native_fixture(client: RpcClient, harness: DeviceHarness) -> None:
     package = "dev.ashnazg.fixture"
     harness.adb_cmd("shell", "am", "force-stop", package)
     harness.adb_cmd("shell", "pm", "clear", package, timeout=30)
-    harness.adb_cmd("shell", "am", "start", "-W", "-n", f"{package}/.MainActivity", timeout=60)
+    harness.launch_fixture(package, ".MainActivity")
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         snapshot = client.call("ui_snapshot")
@@ -689,6 +897,8 @@ def main() -> int:
     parser.add_argument("--no-mcp", action="store_true", help="skip host MCP smoke (RPC checks still run)")
     parser.add_argument("--framework-fixtures", action="store_true",
                         help="also run the real Compose and React Native fixture APKs")
+    parser.add_argument("--bundle-fixture", nargs=2, action="append", default=[], metavar=("NAME", "SHA256"),
+                        help="also run a pinned standalone hermes or expo fixture after the framework checks")
     parser.add_argument("--preinstalled-agent", action="store_true",
                         help="verify system agent and fixture APK bytes, then skip their installation")
     parser.add_argument("--output", type=Path, help="write the machine-readable acceptance summary")
@@ -696,6 +906,10 @@ def main() -> int:
                         help="directory for screenshot evidence")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     args = parser.parse_args()
+    if args.bundle_fixture and not args.framework_fixtures:
+        parser.error("--bundle-fixture requires --framework-fixtures")
+    if len({name for name, _ in args.bundle_fixture}) != len(args.bundle_fixture):
+        parser.error("duplicate standalone fixture")
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ") + f"-{os.getpid()}"
     artifact_dir = args.artifacts / run_id
     harness = None
@@ -706,9 +920,12 @@ def main() -> int:
         binary = os.environ.get("ASHNAZG_BIN") or str(args.root / "target/debug/ashnazg")
         if not args.no_mcp and not Path(binary).is_file():
             raise HarnessError(f"host binary not found: {binary}; build it or set ASHNAZG_BIN")
+        bundles = {name: bundled_preflight(binary, args.root, name, digest)
+                   for name, digest in args.bundle_fixture}
         harness = DeviceHarness(args.readiness_timeout)
         agent, fixture = artifact_apks(args.root)
         preinstalled_hashes = verify_preinstalled_apks(harness, agent, fixture) if args.preinstalled_agent else None
+        harness.wait_for_stable_configuration()
         harness.start(agent, fixture, install=not args.preinstalled_agent)
         client = RpcClient(harness.token)
         try:
@@ -724,6 +941,30 @@ def main() -> int:
                 rpc_passed.extend(verify_framework_fixture(
                     client, harness, "com.ashnazg.fixture.reactnative", "com.ashnazg.fixture.reactnative.MainActivity",
                     "rn-button", "React Native count: 0", "React Native count: 1", artifact_dir))
+                for name in ("hermes", "expo"):
+                    if name not in bundles:
+                        continue
+                    apk, proof = bundles[name]
+                    if hashlib.sha256(apk.read_bytes()).hexdigest() != proof["sha256"]:
+                        raise IntegrationFailure("standalone APK changed after preflight")
+                    harness.adb_cmd("install", "-r", str(apk), timeout=180)
+                    app = proof["package"]
+                    installed = harness.adb_cmd("shell", "pm", "path", app)
+                    paths = [s.removeprefix("package:") for s in installed.stdout.splitlines()
+                             if s.startswith("package:/data/app/")]
+                    if len(paths) != 1 or not paths[0].endswith("/base.apk"):
+                        raise IntegrationFailure("standalone fixture did not install as a single package")
+                    with tempfile.TemporaryDirectory() as tmp:
+                        copied = Path(tmp) / "installed.apk"
+                        harness.adb_cmd("pull", paths[0], str(copied), timeout=120)
+                        if hashlib.sha256(copied.read_bytes()).hexdigest() != proof["sha256"]:
+                            raise IntegrationFailure("standalone fixture installed hash differs from approved build")
+                    label = name.capitalize()
+                    activity = "com.ashnazg.fixture.reactnative.MainActivity" if name == "hermes" else ".MainActivity"
+                    rpc_passed.extend(verify_framework_fixture(
+                        client, harness, app, activity, "engine-button", f"{label} count: 0",
+                        f"{label} count: 1", artifact_dir, bundle=proof))
+                    rpc_passed.append(f"{name}_installed_digest_and_live_js_sentinel")
         finally:
             client.close()
             failure_snapshot = client.last_snapshot
@@ -731,6 +972,8 @@ def main() -> int:
             client = None
         mcp_passed = [] if args.no_mcp else verify_http_auth(binary, harness) + verify_mcp(
             binary, harness, artifact_dir, fixture.resolve())
+        if not args.no_mcp and args.framework_fixtures:
+            mcp_passed.extend(verify_mcp(binary, harness, artifact_dir, fixture.resolve(), extensions=True))
         screenshots, diagnostics = artifact_evidence(artifact_dir)
         summary = {"device": harness.serial, "cold_setup_ms": round(harness.cold_setup_ms, 3),
                    "rpc_checks": rpc_passed, "mcp_checks": mcp_passed,
@@ -740,6 +983,8 @@ def main() -> int:
                    "framework_fixtures": args.framework_fixtures,
                    "run_id": run_id, "source": source_metadata(args.root),
                    "screenshot_evidence": screenshots, "diagnostic_evidence": diagnostics}
+        if bundles:
+            summary["bundle_fixtures"] = {name: proof for name, (_, proof) in bundles.items()}
         rendered = json.dumps(summary, indent=2)
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)

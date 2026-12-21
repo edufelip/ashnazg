@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "session_id": "opaque-session",
+  "generation": 1,
+  "owner_id": "runner",
+  "backend": "darwin",
+  "mode": "cold",
+  "readiness": {"state": "unknown"},
+  "reserve": {"admitted": false},
+  "cleanup": {"state": "unknown"}
+}

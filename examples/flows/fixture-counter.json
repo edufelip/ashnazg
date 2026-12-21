@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "case_id": "fixture.counter",
+  "requires": ["ui.tree", "ui.tap", "ui.screenshot"],
+  "steps": [
+    {"id": "fixture.frame.initial", "op": "assert_visible", "target": {"testId": "frame_marker"}},
+    {"id": "fixture.counter.tap", "op": "tap", "target": {"testId": "increment"}},
+    {"id": "fixture.frame.after", "op": "assert_visible", "target": {"testId": "frame_marker"}},
+    {"id": "fixture.counter.screenshot", "op": "screenshot", "timeout_ms": 5000}
+  ]
+}

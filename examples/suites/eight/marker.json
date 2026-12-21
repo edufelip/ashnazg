@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "case_id": "fixture.marker",
+  "requires": [
+    "ui.tree"
+  ],
+  "steps": [
+    {
+      "id": "visible-frame_marker",
+      "op": "assert_visible",
+      "target": {
+        "testId": "dev.ashnazg.fixture:id/frame_marker"
+      }
+    }
+  ]
+}

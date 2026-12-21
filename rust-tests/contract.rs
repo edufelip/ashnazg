@@ -47,12 +47,14 @@ fn every_typed_action_serializes_to_a_valid_guest_payload_without_null_optionals
         text: None,
         id: None,
         snapshot_id: None,
+        scope: None,
     };
     let id_selector = || Target {
         test_id: None,
         text: None,
         id: Some(7),
         snapshot_id: Some(2),
+        scope: None,
     };
     let values = [
         serde_json::to_value(ActParams {
@@ -60,6 +62,8 @@ fn every_typed_action_serializes_to_a_valid_guest_payload_without_null_optionals
             target: Some(selector()),
             text: None,
             direction: None,
+            expect: None,
+            trace: false,
         })
         .unwrap(),
         serde_json::to_value(ActParams {
@@ -67,6 +71,8 @@ fn every_typed_action_serializes_to_a_valid_guest_payload_without_null_optionals
             target: Some(selector()),
             text: None,
             direction: None,
+            expect: None,
+            trace: false,
         })
         .unwrap(),
         serde_json::to_value(ActParams {
@@ -74,6 +80,8 @@ fn every_typed_action_serializes_to_a_valid_guest_payload_without_null_optionals
             target: Some(id_selector()),
             text: Some("hello".into()),
             direction: None,
+            expect: None,
+            trace: false,
         })
         .unwrap(),
         serde_json::to_value(ActParams {
@@ -81,6 +89,8 @@ fn every_typed_action_serializes_to_a_valid_guest_payload_without_null_optionals
             target: Some(selector()),
             text: None,
             direction: None,
+            expect: None,
+            trace: false,
         })
         .unwrap(),
         serde_json::to_value(ActParams {
@@ -88,6 +98,8 @@ fn every_typed_action_serializes_to_a_valid_guest_payload_without_null_optionals
             target: Some(selector()),
             text: None,
             direction: Some(Direction::Down),
+            expect: None,
+            trace: false,
         })
         .unwrap(),
         serde_json::to_value(ActParams {
@@ -95,6 +107,8 @@ fn every_typed_action_serializes_to_a_valid_guest_payload_without_null_optionals
             target: Some(selector()),
             text: None,
             direction: None,
+            expect: None,
+            trace: false,
         })
         .unwrap(),
         serde_json::to_value(ActParams {
@@ -102,6 +116,8 @@ fn every_typed_action_serializes_to_a_valid_guest_payload_without_null_optionals
             target: None,
             text: None,
             direction: None,
+            expect: None,
+            trace: false,
         })
         .unwrap(),
         serde_json::to_value(ActParams {
@@ -109,6 +125,8 @@ fn every_typed_action_serializes_to_a_valid_guest_payload_without_null_optionals
             target: None,
             text: Some("ashnazg://fixture".into()),
             direction: None,
+            expect: None,
+            trace: false,
         })
         .unwrap(),
     ];

@@ -1,10 +1,90 @@
-import base64
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from scripts.integration import verify_mcp
+from scripts.integration import (IntegrationFailure, PRE_INPUT_INVALIDATION, RpcFailure, assert_sentinel,
+                                 bundled_preflight, tap_marked, verify_mcp)
+
+
+class MarkedTapTests(unittest.TestCase):
+    def client(self, failures, texts=("Count: 1",) * 4):
+        texts, failures, taps = iter(texts), list(failures), []
+        captures = iter(range(1, 9))
+
+        def call(method, params=None):
+            if method == "ui_snapshot":
+                return {"nodes": [{"id": 3, "testId": "button", "text": next(texts)}]}
+            if method == "ui_screenshot":
+                return {"snapshotId": next(captures), "marks": [{"id": 3}]}
+            taps.append(params["target"]["snapshotId"])
+            if failures:
+                raise RpcFailure(failures.pop(0), method)
+            return {"settled": True, "snapshot": {"nodes": []}}
+
+        return Mock(call=call), taps
+
+    def test_only_a_proven_pre_input_refusal_recaptures_and_taps_again(self):
+        refused = {"code": -32602, "message": PRE_INPUT_INVALIDATION}
+        with patch("scripts.integration.verify_marks"):
+            client, taps = self.client([refused])
+            _, image = tap_marked(client, "button", "Count: 1")
+            self.assertEqual(taps, [1, 2])
+            self.assertEqual(image["snapshotId"], 2)
+            client, taps = self.client([refused] * 3)
+            with self.assertRaises(IntegrationFailure):
+                tap_marked(client, "button", "Count: 1")
+            self.assertEqual(taps, [1, 2, 3])
+            # The control moved on, so another tap could be a duplicate.
+            client, taps = self.client([refused], ("Count: 1", "Count: 2"))
+            with self.assertRaisesRegex(IntegrationFailure, "without a confirmed tap"):
+                tap_marked(client, "button", "Count: 1")
+            self.assertEqual(taps, [1])
+            for error in ({"code": -32000, "message": PRE_INPUT_INVALIDATION},
+                          {"code": -32602, "message": "stale target identity changed since the snapshot"},
+                          {"code": -32603, "message": "input dispatch failed"}):
+                client, taps = self.client([error])
+                with self.assertRaises(IntegrationFailure):
+                    tap_marked(client, "button", "Count: 1")
+                self.assertEqual(taps, [1], error)
+
+
+class StandaloneBundleTests(unittest.TestCase):
+    def test_sentinel_requires_unique_complete_current_observation(self):
+        expected = "ashnazg.hermes.v1"
+        node = {"testId": "bundle-sentinel", "text": expected}
+        assert_sentinel({"nodes": [node], "truncated": False}, expected)
+        for nodes, truncated in (([], False), ([node], True), ([node, node], False),
+                                 ([dict(node, text="ashnazg.expo.v1")], False),
+                                 ([dict(node, testId="title")], False), ([node], None)):
+            with self.subTest(nodes=nodes, truncated=truncated), self.assertRaises(IntegrationFailure):
+                assert_sentinel({"nodes": nodes, "truncated": truncated}, expected)
+
+    @patch("scripts.integration.check_bundle")
+    @patch("scripts.integration.subprocess.run")
+    def test_preflight_checks_pin_package_and_abi_coverage(self, doctor, inspect):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            apk = root / "artifacts/fixtures/hermes.apk"
+            apk.parent.mkdir(parents=True)
+            apk.touch()
+            approved = "a" * 64
+            report = {"package": "com.ashnazg.fixture.hermes", "sha256": approved,
+                      "version_name": "1", "abis": ["x86_64", "arm64-v8a"]}
+            for mismatch in ({"sha256": "b" * 64}, {"package": "com.ashnazg.fixture.expo"}):
+                doctor.return_value.stdout = json.dumps({**report, **mismatch})
+                with self.assertRaises(IntegrationFailure):
+                    bundled_preflight("cli", root, "hermes", approved)
+            inspect.assert_not_called()
+            doctor.return_value.stdout = json.dumps(report)
+            for abis, count in ((["x86_64"], 1), (report["abis"], 0), (report["abis"], 2)):
+                inspect.return_value = {"abis": abis, "entries": [{"role": "javascript_bundle"}] * count}
+                with self.assertRaises(IntegrationFailure):
+                    bundled_preflight("cli", root, "hermes", approved)
+            inspect.return_value = {"abis": report["abis"], "entries": [{"role": "javascript_bundle"}]}
+            path, info = bundled_preflight("cli", root, "hermes", approved)
+            self.assertEqual((path, info["sentinel"]), (apk, "ashnazg.hermes.v1"))
 
 
 class McpIntegrationTests(unittest.TestCase):
@@ -26,7 +106,13 @@ class McpIntegrationTests(unittest.TestCase):
                            ("ui_snapshot", "ui_act", "ui_screenshot", "app_logs", "app_install")]}
             elif params.get("name") == "ui_screenshot":
                 result = {"content": [{"type": "image", "mimeType": "image/png",
-                                       "data": base64.b64encode(b"png").decode("ascii")}]}
+                                       "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+                                               "AAAADUlEQVQIW2NgYGD4DwABBAEAHnOcQAAAAABJRU5ErkJggg=="}]}
+                if "crop" in params["arguments"]:
+                    metadata = {"frameId": 1, "cropRect": [4, 2, 5, 3], "width": 1, "height": 1,
+                                "trace": {"phases": [{"name": "screenshot.capture"},
+                                                     {"name": "screenshot.encode"}]}}
+                    result["content"].append({"type": "text", "text": json.dumps(metadata)})
             elif params.get("name") == "app_install" and params["arguments"]["launch"]:
                 result = {"structuredContent": {"installed": True, "package": "dev.ashnazg.fixture"}}
             elif params.get("name") == "ui_snapshot":

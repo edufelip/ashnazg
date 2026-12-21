@@ -1,0 +1,90 @@
+{
+  "actions": [
+    {
+      "action": "seed",
+      "guest": 0,
+      "observed": "all_match"
+    },
+    {
+      "action": "inspect",
+      "guest": 1,
+      "observed": "empty"
+    },
+    {
+      "action": "seed",
+      "guest": 1,
+      "observed": "all_match"
+    },
+    {
+      "action": "inspect",
+      "guest": 0,
+      "observed": "all_match"
+    },
+    {
+      "action": "clear",
+      "guest": 0,
+      "observed": "foreign"
+    },
+    {
+      "action": "inspect",
+      "guest": 0,
+      "observed": "all_match"
+    },
+    {
+      "action": "clear",
+      "guest": 1,
+      "observed": "foreign"
+    },
+    {
+      "action": "inspect",
+      "guest": 1,
+      "observed": "all_match"
+    },
+    {
+      "action": "clear",
+      "guest": 0,
+      "observed": "empty"
+    },
+    {
+      "action": "inspect",
+      "guest": 0,
+      "observed": "empty"
+    },
+    {
+      "action": "inspect",
+      "guest": 1,
+      "observed": "all_match"
+    },
+    {
+      "action": "clear",
+      "guest": 1,
+      "observed": "empty"
+    },
+    {
+      "action": "inspect",
+      "guest": 1,
+      "observed": "empty"
+    }
+  ],
+  "channels": [
+    "private_file",
+    "synthetic_account",
+    "preferences",
+    "mock_token",
+    "clipboard"
+  ],
+  "distinct_agent_tokens": true,
+  "distinct_boots": true,
+  "distinct_leases": true,
+  "foreign_clear_refused": 2,
+  "observed_after_activity_restart": 2,
+  "own_markers_cleared": 2,
+  "schema": 1,
+  "scope": "Two disposable headless API 35 Android fixtures",
+  "sha256": {
+    "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "binary": "64f4ac3f557339d0a71978b51386eca29f6c11c3f34293a0acd633df122f87ba",
+    "fixture": "68953c9e3521ede4e870836e03d9eaec5b975b3b0edbf88a79d15c2deb04246c"
+  },
+  "verified_releases": 2
+}

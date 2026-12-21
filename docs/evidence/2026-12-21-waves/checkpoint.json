@@ -1,0 +1,22 @@
+{
+  "branch_sha256": [
+    "2351e6199a1369af2012735df2f27943304ce4c91564cb4c9a87cfa74ea79250",
+    "523a3dbaec5961843e6b75e9368464c1db1d29b80f5c96c12c6417e6b8b9d9ef"
+  ],
+  "counts_after_independent_writes": {
+    "left": 1,
+    "original": 0,
+    "right": 2
+  },
+  "kind": "disposable_mock",
+  "live_execution": "not_performed",
+  "parent_sha256": "fdc35998b8f4496b2c21f72230fd4d0b21e33ea75b50eb02c59ac714a2dc24f6",
+  "published_invalid_generation": false,
+  "schema": 1,
+  "starting_assertion": {
+    "screen": "home",
+    "status": "passed",
+    "visible": "counter"
+  },
+  "state_sha256": "fe1fc219c8a7758e7918b992f41d261bddcb1a230d0d99bc0ce838079ffabb58"
+}

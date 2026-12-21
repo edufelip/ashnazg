@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "session_id": "opaque-session-2",
+  "generation": 1,
+  "owner_id": "suite-worker",
+  "backend": "android-vm",
+  "mode": "retained",
+  "readiness": {"state": "unknown"},
+  "reserve": {"admitted": false},
+  "cleanup": {"state": "unknown"}
+}

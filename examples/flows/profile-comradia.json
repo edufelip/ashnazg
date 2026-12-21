@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "case_id": "profile.comradia.signed_out",
+  "requires": ["ui.tree", "ui.tap"],
+  "steps": [
+    {"id": "welcome.initial", "op": "assert_visible", "target": {"testId": "welcome-cta-start"}},
+    {"id": "welcome-cta-login", "op": "tap", "target": {"testId": "welcome-cta-login"}},
+    {"id": "register-phone-input", "op": "assert_visible", "target": {"testId": "register-phone-input"}},
+    {"id": "register-back", "op": "tap", "target": {"testId": "register-back"}},
+    {"id": "welcome-cta-start", "op": "assert_visible", "target": {"testId": "welcome-cta-start"}}
+  ]
+}

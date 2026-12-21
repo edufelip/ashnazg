@@ -32,6 +32,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -47,7 +48,12 @@ final class UiController {
     private final Object logLock = new Object();
     private final Object accessibilityEventMonitor = new Object();
     private final AtomicLong lastAccessibilityEventAtMs = new AtomicLong();
+    private final AtomicLong accessibilityEventGeneration = new AtomicLong();
     private final AtomicLong windowEventGeneration = new AtomicLong();
+    private final AtomicLong nextFrameId = new AtomicLong();
+    private final LinkedHashMap<Integer, SnapshotState> history = new LinkedHashMap<Integer, SnapshotState>() {
+        @Override protected boolean removeEldestEntry(Map.Entry<Integer, SnapshotState> eldest) { return size() > 8; }
+    };
     private ParcelFileDescriptor logPipe;
     private final LogSourceState logSource = new LogSourceState();
     private Thread logThread;
@@ -57,13 +63,21 @@ final class UiController {
     private long lastReadyWindowGeneration = -1;
     private WindowGeometryStability.Bounds lastReadyWindowBounds;
     private Snapshot current;
+    private final ActivityGovernor governor;
 
     UiController(UiAutomation automation, Instrumentation instrumentation, String secretToken) {
+        this(automation, instrumentation, secretToken, null);
+    }
+
+    UiController(UiAutomation automation, Instrumentation instrumentation, String secretToken,
+                 ActivityGovernor governor) {
+        this.governor = governor;
         this.automation = automation;
         this.instrumentation = instrumentation;
         this.secretToken = secretToken;
         automation.setOnAccessibilityEventListener(event -> {
             lastAccessibilityEventAtMs.set(SystemClock.elapsedRealtime());
+            accessibilityEventGeneration.incrementAndGet();
             int type = event.getEventType();
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
                 windowEventGeneration.incrementAndGet();
@@ -78,10 +92,45 @@ final class UiController {
         return capture(includeInvisible).json;
     }
 
-    synchronized JSONObject act(JSONObject params) throws Exception {
+    synchronized JSONObject snapshot(JSONObject params) throws JSONException {
+        boolean includeInvisible = booleanParam(params, "includeInvisible", false);
+        boolean traceRequested = booleanParam(params, "trace", false);
+        Long since = params.has("sinceSnapshotId") ? longParam(params, "sinceSnapshotId", -1) : null;
+        Long maxBytes = params.has("maxBytes") ? longParam(params, "maxBytes", -1) : null;
+        if (maxBytes != null && (maxBytes < SnapshotBudget.MIN_BYTES || maxBytes > SnapshotBudget.MAX_BYTES))
+            throw new IllegalArgumentException("maxBytes must be between 32768 and 7500000");
+        PhaseTrace trace = traceRequested ? new PhaseTrace(SystemClock::elapsedRealtimeNanos) : null;
+        PhaseTrace.Scope phase = trace == null ? () -> {} : trace.begin("snapshot.capture");
+        Snapshot snap;
+        try { snap = capture(includeInvisible, maxBytes, since != null || maxBytes != null); }
+        finally { phase.close(); }
+        JSONObject result = snap.json;
+        JSONArray fullNodes = result.getJSONArray("nodes");
+        if (since != null) result = withDiff(result, snap, since, includeInvisible);
+        if (trace != null) result.put("trace", trace.toJson());
+        if (maxBytes != null && (since != null || trace != null)
+                && SnapshotBudget.fitResponse(result, fullNodes, maxBytes)) {
+            snap.truncated = true;
+            snap.budgetLimited = true;
+            remember(snap, includeInvisible);
+        }
+        return result;
+    }
+
+    synchronized JSONObject act(JSONObject params, DispatchProgress progress) throws Exception {
+        try (ActionDisplayLease display = new ActionDisplayLease(governor)) {
+            return performAction(params, display, progress);
+        }
+    }
+
+    private JSONObject performAction(JSONObject params, ActionDisplayLease display, DispatchProgress progress) throws Exception {
         String action = stringParam(params, "action", "");
         if (!List.of("tap", "long_press", "type", "clear", "scroll_to", "back", "deep_link").contains(action))
             throw new IllegalArgumentException("unsupported action");
+        boolean traceRequested = booleanParam(params, "trace", false);
+        UiExpectation expectation = params.has("expect") ? UiExpectation.parse(params.optJSONObject("expect")) : null;
+        PhaseTrace trace = traceRequested ? new PhaseTrace(SystemClock::elapsedRealtimeNanos) : null;
+        PhaseTrace.Scope resolvePhase = beginPhase(trace, "target.resolve");
         boolean requiresTarget = List.of("tap", "long_press", "type", "clear", "scroll_to").contains(action);
         if (params.has("target") && !(params.opt("target") instanceof JSONObject)) throw new IllegalArgumentException("target must be an object");
         JSONObject targetJson = params.optJSONObject("target");
@@ -92,61 +141,123 @@ final class UiController {
             before = current;
         } else if (target != null) before = ("tap".equals(action) || "long_press".equals(action)) ? null : capture(false);
         else before = current;
+        boolean pointerAction = "tap".equals(action) || "long_press".equals(action);
+        long pointerDeadline = pointerAction ? SystemClock.elapsedRealtime() + 2000 : 0;
+        Record selected = null;
+        if (pointerAction || "type".equals(action) || "clear".equals(action)) {
+            selected = selectRecord(before == null ? capturePointerSnapshot(pointerDeadline) : before, target);
+        }
+        resolvePhase.close();
 
         boolean acted = false;
         boolean navigationObserved = true;
         boolean mutationObserved = true;
         long[] navigationDeadline = {0};
-        switch (action) {
-            case "tap": case "long_press": case "type": case "clear": {
-                if ("tap".equals(action) || "long_press".equals(action)) {
-                    PointerCoordinates pointer = preparePointerInput(before, target);
-                    injectTap(pointer.x, pointer.y, "long_press".equals(action) ? 800 : 80);
-                } else {
-                    Record record = resolve(before, target);
-                    mutationObserved = edit(record, "type".equals(action), stringParam(params, "text", null));
-                }
-                acted = true;
-                break;
-            }
-            case "scroll_to": {
-                String direction = stringParam(params, "direction", "down");
-                if (!List.of("up", "down", "left", "right").contains(direction)) throw new IllegalArgumentException("invalid scroll direction");
-                for (int i = 0; i <= MAX_SCROLLS; i++) {
-                    before = target.id == null ? capture(false) : before;
-                    try { resolve(before, target); acted = true; break; }
-                    catch (SelectorResolver.SelectorException e) {
-                        if (e.failure != SelectorResolver.Failure.NOT_FOUND || i == MAX_SCROLLS) throw e;
-                        swipe(direction);
-                        settle();
+        DispatchOutcome outcome = DispatchOutcome.beforeDispatch();
+        PhaseTrace.Scope geometryPhase = beginPhase(trace, "target.geometry");
+        try {
+            switch (action) {
+                case "tap": case "long_press": case "type": case "clear": {
+                    if (pointerAction) {
+                        PointerCoordinates pointer = preparePointerInput(selected, target, pointerDeadline);
+                        geometryPhase.close();
+                        PhaseTrace.Scope dispatchPhase = beginPhase(trace, "dispatch");
+                        outcome = progress.attempt(() -> injectTap(pointer.x, pointer.y, "long_press".equals(action) ? 800 : 80));
+                        dispatchPhase.close();
+                    } else {
+                        refreshRecord(selected);
+                        geometryPhase.close();
+                        PhaseTrace.Scope dispatchPhase = beginPhase(trace, "dispatch");
+                        MutationResult mutation = edit(selected, "type".equals(action), stringParam(params, "text", null), progress);
+                        outcome = mutation.outcome;
+                        dispatchPhase.close();
+                        mutationObserved = mutation.observed;
+                        acted = mutation.attempted;
                     }
+                    if (pointerAction) acted = true;
+                    break;
                 }
-                break;
+                case "scroll_to": {
+                    String direction = stringParam(params, "direction", "down");
+                    if (!List.of("up", "down", "left", "right").contains(direction)) throw new IllegalArgumentException("invalid scroll direction");
+                    for (int i = 0; i <= MAX_SCROLLS; i++) {
+                        before = target.id == null ? capture(false) : before;
+                        try { resolve(before, target); break; }
+                        catch (SelectorResolver.SelectorException e) {
+                            if (e.failure != SelectorResolver.Failure.NOT_FOUND || i == MAX_SCROLLS) throw e;
+                            DispatchOutcome scroll = swipe(direction, progress);
+                            display.observe(scroll);
+                            outcome = DispatchOutcome.combine(outcome, scroll);
+                            acted = true;
+                            settle();
+                        }
+                    }
+                    geometryPhase.close();
+                    break;
+                }
+                case "back": {
+                    boolean[] backAccepted = new boolean[1];
+                    boolean[] invoked = new boolean[1];
+                    navigationObserved = awaitNavigation(() -> {
+                        invoked[0] = true;
+                        backAccepted[0] = progress.attempt(() -> DispatchOutcome.fromInjection(
+                                automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))) == DispatchOutcome.ACCEPTED;
+                        display.observe(DispatchOutcome.fromInjection(backAccepted[0]));
+                    }, navigationDeadline);
+                    outcome = invoked[0] ? DispatchOutcome.fromInjection(backAccepted[0]) : DispatchOutcome.NOT_ATTEMPTED;
+                    acted = invoked[0];
+                    geometryPhase.close();
+                    break;
+                }
+                case "deep_link": {
+                    String link = stringParam(params, "text", "");
+                    Uri uri = Uri.parse(link);
+                    if (uri.getScheme() == null) throw new IllegalArgumentException("deep_link text must be an absolute URI");
+                    Intent intent = new Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    boolean[] invoked = new boolean[1];
+                    navigationObserved = awaitNavigation(() -> {
+                        invoked[0] = true;
+                        progress.attempt(() -> {
+                            instrumentation.getTargetContext().startActivity(intent);
+                            return DispatchOutcome.ACCEPTED;
+                        });
+                        display.observe(DispatchOutcome.ACCEPTED);
+                    }, navigationDeadline);
+                    outcome = invoked[0] ? DispatchOutcome.ACCEPTED : DispatchOutcome.NOT_ATTEMPTED;
+                    acted = invoked[0];
+                    geometryPhase.close();
+                    break;
+                }
             }
-            case "back":
-                boolean[] backAccepted = new boolean[1];
-                navigationObserved = awaitNavigation(() -> backAccepted[0] = automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK), navigationDeadline);
-                if (!backAccepted[0]) throw new IllegalStateException("back action was not accepted");
-                acted = true;
-                break;
-            case "deep_link": {
-                String link = stringParam(params, "text", "");
-                Uri uri = Uri.parse(link);
-                if (uri.getScheme() == null) throw new IllegalArgumentException("deep_link text must be an absolute URI");
-                Intent intent = new Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                navigationObserved = awaitNavigation(() -> instrumentation.getTargetContext().startActivity(intent), navigationDeadline);
-                acted = true;
-                break;
-            }
-        }
+        } finally { geometryPhase.close(); }
+        if (navigationDeadline[0] == 0 && !"scroll_to".equals(action)) display.observe(outcome);
         long actionCompletedAtMs = SystemClock.elapsedRealtime();
         long quietDeadline = navigationDeadline[0] == 0 ? actionCompletedAtMs + 2000 : navigationDeadline[0];
+        PhaseTrace.Scope postPhase = beginPhase(trace, "postcondition");
         boolean quiet = !acted || awaitQuietWindow(actionCompletedAtMs, quietDeadline);
         boolean settled = !acted || (NavigationBarrier.settled(navigationObserved, true) &&
                 NavigationBarrier.afterMutation(mutationObserved, true) && quiet);
-        automation.clearCache();
-        JSONObject fresh = capture(false).json;
-        return new JSONObject().put("snapshot", fresh).put("settled", settled);
+        Snapshot freshSnapshot;
+        JSONObject postcondition = null;
+        if (expectation != null) {
+            ExpectationResult result = awaitExpectation(expectation, capture(false));
+            freshSnapshot = result.snapshot;
+            postcondition = result.json;
+        } else {
+            freshSnapshot = null;
+        }
+        postPhase.close();
+        PhaseTrace.Scope afterPhase = beginPhase(trace, "snapshot.after");
+        // A matched predicate already owns its final snapshot. Reuse that observation.
+        if (freshSnapshot == null) freshSnapshot = capture(false);
+        JSONObject response = new JSONObject().put("snapshot", freshSnapshot.json).put("settled", settled)
+                .put("dispatch", new JSONObject().put("outcome", outcome.wireName()));
+        if (postcondition != null) response.put("postcondition", postcondition);
+        afterPhase.close();
+        if (trace != null) response.put("trace", trace.toJson());
+        if (settled && outcome == DispatchOutcome.ACCEPTED &&
+                (postcondition == null || postcondition.optBoolean("matched"))) display.settled();
+        return response;
     }
 
     synchronized JSONObject screenshot(JSONObject params) throws Exception {
@@ -154,7 +265,23 @@ final class UiController {
         if (!format.equals("webp") && !format.equals("png")) throw new IllegalArgumentException("format must be webp or png");
         boolean overlay = booleanParam(params, "somOverlay", false);
         Snapshot snap = capture(false);
+        JSONObject cropJson = params.optJSONObject("crop");
+        SelectorResolver.Target cropTarget = null;
+        Rect observedBounds = null;
+        int paddingPx = 0;
+        if (cropJson != null) {
+            cropTarget = parseTarget(cropJson.optJSONObject("target"));
+            paddingPx = Math.toIntExact(longParam(cropJson, "paddingPx", -1));
+            if (paddingPx < 0 || paddingPx > 512) throw new IllegalArgumentException("paddingPx must be between 0 and 512");
+            Record record = selectRecord(snap, cropTarget);
+            observedBounds = stabilizeBounds(record, SystemClock.elapsedRealtime() + 2000);
+            if (observedBounds.isEmpty()) throw new IllegalStateException("target has no actionable bounds");
+        }
+        boolean traceRequested = booleanParam(params, "trace", false);
+        PhaseTrace trace = traceRequested ? new PhaseTrace(SystemClock::elapsedRealtimeNanos) : null;
+        PhaseTrace.Scope capturePhase = beginPhase(trace, "screenshot.capture");
         Bitmap bitmap = automation.takeScreenshot();
+        capturePhase.close();
         if (bitmap == null) throw new IllegalStateException("UiAutomation.takeScreenshot returned no image");
         int width = bitmap.getWidth(), height = bitmap.getHeight();
         if (overlay) {
@@ -165,13 +292,28 @@ final class UiController {
         }
         JSONArray marks = new JSONArray();
         if (overlay) drawOverlay(bitmap, snap, marks);
+        Rect cropRect = null;
+        if (observedBounds != null) {
+            cropRect = FrameCrop.around(observedBounds, paddingPx, width, height);
+            Bitmap cropped = Bitmap.createBitmap(bitmap, cropRect.left, cropRect.top, cropRect.width(), cropRect.height());
+            bitmap.recycle();
+            bitmap = cropped;
+            width = cropRect.width();
+            height = cropRect.height();
+        }
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Bitmap.CompressFormat compression = format.equals("png") ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.WEBP_LOSSY;
+        PhaseTrace.Scope encodePhase = beginPhase(trace, "screenshot.encode");
         if (!bitmap.compress(compression, format.equals("png") ? 100 : 82, out)) throw new IllegalStateException("screenshot encoding failed");
+        encodePhase.close();
         bitmap.recycle();
         String mime = format.equals("png") ? "image/png" : "image/webp";
-        return new JSONObject().put("mimeType", mime).put("data", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+        JSONObject response = new JSONObject().put("mimeType", mime).put("data", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
                 .put("snapshotId", snap.id).put("marks", marks).put("width", width).put("height", height);
+        if (cropRect != null) response.put("frameId", nextFrameId.incrementAndGet())
+                .put("cropRect", new JSONArray().put(cropRect.left).put(cropRect.top).put(cropRect.right).put(cropRect.bottom));
+        if (trace != null) response.put("trace", trace.toJson());
+        return response;
     }
 
     JSONObject logs(JSONObject params) throws JSONException {
@@ -192,19 +334,25 @@ final class UiController {
     }
 
     private Snapshot capture(boolean includeInvisible) throws JSONException {
+        return capture(includeInvisible, null, false);
+    }
+
+    private Snapshot capture(boolean includeInvisible, Long maxBytes, boolean keyed) throws JSONException {
         releaseCurrent();
         int id = nextSnapshotId++;
         Snapshot snap = new Snapshot(id);
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) throw new NoActiveWindowException();
-        walk(root, 0, snap, includeInvisible);
+        walk(root, 0, snap, includeInvisible, 0, "0");
         root.recycle();
-        snap.json = toJson(snap);
+        snap.json = toJson(snap, maxBytes, keyed);
+        remember(snap, includeInvisible);
         current = snap;
         return snap;
     }
 
-    private void walk(AccessibilityNodeInfo node, int depth, Snapshot snap, boolean includeInvisible) throws JSONException {
+    private void walk(AccessibilityNodeInfo node, int depth, Snapshot snap, boolean includeInvisible,
+                      int parentId, String path) throws JSONException {
         if (depth > MAX_DEPTH || snap.visited >= MAX_NODES) { snap.truncated = true; return; }
         snap.visited++;
         boolean visible = node.isVisibleToUser();
@@ -225,6 +373,7 @@ final class UiController {
         boolean editable = node.isEditable();
         boolean meaningful = !text.isEmpty() || !contentDescription.isEmpty() || viewId != null || clickable || node.isLongClickable() || editable || node.isCheckable() || node.isScrollable();
         if (text.isEmpty() && !password && !node.isShowingHintText() && !contentDescription.isEmpty()) text = contentDescription;
+        int semanticParent = parentId;
         if (meaningful && (includeInvisible || visible)) {
             int nodeId = snap.records.size() + 1;
             AccessibilityNodeInfo retained = AccessibilityNodeInfo.obtain(node);
@@ -233,18 +382,24 @@ final class UiController {
             String packageName = rawPackage == null ? null : rawPackage.toString();
             Record record = new Record(nodeId, viewId, text, role(node, editable), packageName, rect, enabled, node.isFocused(), clickable,
                     editable, password, node.isCheckable(), node.isChecked(), node.isSelected(), node.isScrollable(), node.isLongClickable(),
-                    hint, contentDescription, retained);
+                    hint, contentDescription, retained, parentId, node.getWindowId(), path);
             snap.records.add(record);
+            semanticParent = nodeId;
         }
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
-            if (child != null) { walk(child, depth + 1, snap, includeInvisible); child.recycle(); }
+            if (child != null) {
+                walk(child, depth + 1, snap, includeInvisible, semanticParent, path + "/" + i);
+                child.recycle();
+            }
             if (snap.visited >= MAX_NODES) { snap.truncated = true; break; }
         }
     }
 
-    private JSONObject toJson(Snapshot snap) throws JSONException {
+    private JSONObject toJson(Snapshot snap, Long maxBytes, boolean keyed) throws JSONException {
         JSONArray nodes = new JSONArray();
+        Map<String, Integer> occurrences = new HashMap<>();
+        SnapshotBudget budget = maxBytes == null ? null : new SnapshotBudget(Math.toIntExact(maxBytes));
         for (Record record : snap.records) {
             JSONObject item = new JSONObject().put("id", record.id).put("role", record.role).put("text", record.text)
                     .put("rect", new JSONArray().put(record.rect.left).put(record.rect.top).put(record.rect.right).put(record.rect.bottom))
@@ -254,9 +409,46 @@ final class UiController {
             if (record.testId != null && !record.testId.isEmpty()) item.put("testId", record.testId);
             if (!record.hint.isEmpty()) item.put("hint", record.hint);
             if (!record.contentDescription.isEmpty()) item.put("contentDescription", record.contentDescription);
+            if (keyed) item.put("key", semanticKey(record, occurrences));
+            if (budget != null && !budget.accept(item.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length)) {
+                snap.truncated = true;
+                break;
+            }
             nodes.put(item);
         }
-        return new JSONObject().put("snapshotId", snap.id).put("nodes", nodes).put("truncated", snap.truncated);
+        JSONObject result = snapshotJson(snap, nodes, budget);
+        if (budget != null) {
+            while (true) {
+                int encodedBytes = result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                if (budget.responseFits(encodedBytes)) {
+                    JSONObject finalResult = snapshotJson(snap, nodes, budget);
+                    int finalBytes = finalResult.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                    if (budget.responseFits(finalBytes) && finalBytes == encodedBytes) {
+                        result = snapshotJson(snap, nodes, budget);
+                        break;
+                    }
+                    result = finalResult;
+                    continue;
+                }
+                if (!budget.removeLastNode())
+                    throw new IllegalStateException("snapshot response envelope exceeds maxBytes");
+                nodes.remove(nodes.length() - 1);
+                snap.truncated = true;
+                result = snapshotJson(snap, nodes, budget);
+            }
+            snap.budgetLimited = budget.truncated();
+        }
+        return result;
+    }
+
+    private JSONObject snapshotJson(Snapshot snap, JSONArray nodes, SnapshotBudget budget) throws JSONException {
+        JSONObject result = new JSONObject().put("snapshotId", snap.id).put("nodes", nodes).put("truncated", snap.truncated);
+        if (budget != null) {
+            result.put("budget", new JSONObject().put("requestedBytes", budget.requestedBytes())
+                    .put("usedBytes", budget.usedBytes()).put("truncated", budget.truncated())
+                    .put("reason", budget.reason()).put("recovery", "raise_maxBytes_or_request_a_smaller_scope"));
+        }
+        return result;
     }
 
     private Record resolve(Snapshot snap, SelectorResolver.Target target) {
@@ -269,7 +461,19 @@ final class UiController {
         if (snap == null) throw new SelectorResolver.SelectorException(SelectorResolver.Failure.STALE, "take a snapshot before using an ID selector");
         List<SelectorResolver.Node> nodes = new ArrayList<>();
         Map<Integer, Record> byId = new HashMap<>();
-        for (Record record : snap.records) { nodes.add(new SelectorResolver.Node(record.id, record.testId, record.text, record.enabled)); byId.put(record.id, record); }
+        List<SelectorScope.Node> scopedNodes = new ArrayList<>();
+        for (Record record : snap.records) {
+            nodes.add(new SelectorResolver.Node(record.id, record.testId, record.text, record.enabled));
+            scopedNodes.add(new SelectorScope.Node(record.id, record.testId, record.text, record.role,
+                    record.parentId, record.windowId));
+            byId.put(record.id, record);
+        }
+        if (target.scope != null) {
+            int selectedId = SelectorScope.resolve(scopedNodes, target, snap.records.isEmpty() ? -1 : snap.records.get(0).windowId);
+            Record record = byId.get(selectedId);
+            if (record == null || !record.enabled) throw new SelectorResolver.SelectorException(SelectorResolver.Failure.DISABLED, "target node is disabled");
+            return record;
+        }
         SelectorResolver.Node selected = SelectorResolver.resolve(nodes, target, snap.id);
         return byId.get(selected.id);
     }
@@ -298,17 +502,10 @@ final class UiController {
     }
 
     private SelectorResolver.Target parseTarget(JSONObject json) {
-        if (json == null) throw new IllegalArgumentException("target is required");
-        String testId = stringParam(json, "testId", null);
-        String text = stringParam(json, "text", null);
-        Integer id = json.has("id") ? integerParam(json, "id") : null;
-        Integer snapshotId = json.has("snapshotId") ? integerParam(json, "snapshotId") : null;
-        return new SelectorResolver.Target(testId, text, id, snapshotId);
+        return SelectorResolver.parseTarget(json);
     }
 
-    private PointerCoordinates preparePointerInput(Snapshot initial, SelectorResolver.Target target) throws JSONException {
-        long deadline = SystemClock.elapsedRealtime() + 2000;
-        Record record = selectRecord(initial == null ? capturePointerSnapshot(deadline) : initial, target);
+    private PointerCoordinates preparePointerInput(Record record, SelectorResolver.Target target, long deadline) throws JSONException {
         SemanticIdentity originalIdentity = identity(record);
         String originalPackage = record.packageName;
         int reacquisitions = 0;
@@ -359,28 +556,35 @@ final class UiController {
         return new SelectorResolver.SelectorException(SelectorResolver.Failure.STALE, message, true);
     }
 
-    private boolean edit(Record record, boolean append, String value) throws Exception {
+    private MutationResult edit(Record record, boolean append, String value, DispatchProgress progress) throws Exception {
         if (!record.editable) throw new IllegalArgumentException("target is not editable");
         if (append && value == null) throw new IllegalArgumentException("type requires text");
-        if (NodeText.isNoop(record.node.getText(), append, value, record.password, record.node.isShowingHintText())) return true;
+        if (NodeText.isNoop(record.node.getText(), append, value, record.password, record.node.isShowingHintText()))
+            return new MutationResult(DispatchOutcome.NOT_ATTEMPTED, true, false);
         String newText = value == null ? "" : value;
         if (append) {
             String existing = NodeText.appendBase(record.node.getText(), record.password, record.node.isShowingHintText());
             newText = existing + newText;
         }
         Bundle args = new Bundle(); args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText);
-        if (!record.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
-            throw new IllegalStateException("node rejected ACTION_SET_TEXT");
-        return awaitExpectedText(record, newText);
+        if (progress.attempt(() -> DispatchOutcome.fromInjection(
+                record.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))) == DispatchOutcome.REJECTED)
+            return new MutationResult(DispatchOutcome.REJECTED, false, true);
+        return new MutationResult(DispatchOutcome.ACCEPTED, awaitExpectedText(record, newText), true);
     }
 
-    private void swipe(String direction) {
-        Rect bounds = new Rect();
-        if (current != null) for (Record r : current.records) if (r.node.isScrollable()) { bounds = stabilizeBounds(r); break; }
-        if (bounds.isEmpty()) {
-            android.util.DisplayMetrics metrics = instrumentation.getTargetContext().getResources().getDisplayMetrics();
-            bounds = new Rect(0, 0, metrics.widthPixels, metrics.heightPixels);
+    private DispatchOutcome swipe(String direction, DispatchProgress progress) {
+        Record scrollable = null;
+        if (current != null) for (Record record : current.records) {
+            if (record.node.isScrollable()) { scrollable = record; break; }
         }
+        if (scrollable == null) throw new IllegalStateException("no stable scrollable target is available");
+        Rect bounds = stabilizeBounds(scrollable);
+        if (bounds.isEmpty()) throw new IllegalStateException("scrollable target has no actionable bounds");
+        return progress.attempt(() -> injectSwipe(direction, bounds));
+    }
+
+    private DispatchOutcome injectSwipe(String direction, Rect bounds) {
         float cx = bounds.centerX(), cy = bounds.centerY(), fromX = cx, fromY = cy, toX = cx, toY = cy;
         switch (direction) {
             case "down": fromY = bounds.top + bounds.height() * .8f; toY = bounds.top + bounds.height() * .2f; break;
@@ -389,28 +593,31 @@ final class UiController {
             case "right": fromX = bounds.left + bounds.width() * .2f; toX = bounds.left + bounds.width() * .8f; break;
         }
         long downTime = SystemClock.uptimeMillis();
-        injectMotion(downTime, downTime, MotionEvent.ACTION_DOWN, fromX, fromY);
+        DispatchOutcome outcome = injectMotion(downTime, downTime, MotionEvent.ACTION_DOWN, fromX, fromY);
         for (int i = 1; i <= 12; i++) {
             float fraction = i / 12f;
             long eventTime = downTime + i * 25L;
-            injectMotion(downTime, eventTime, MotionEvent.ACTION_MOVE, fromX + (toX - fromX) * fraction, fromY + (toY - fromY) * fraction);
+            outcome = DispatchOutcome.combine(outcome, injectMotion(downTime, eventTime, MotionEvent.ACTION_MOVE, fromX + (toX - fromX) * fraction, fromY + (toY - fromY) * fraction));
             SystemClock.sleep(25);
         }
-        injectMotion(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, toX, toY);
+        return DispatchOutcome.combine(outcome, injectMotion(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, toX, toY));
     }
 
-    private void injectTap(float x, float y, long durationMs) {
+    private DispatchOutcome injectTap(float x, float y, long durationMs) {
         long downTime = SystemClock.uptimeMillis();
-        injectMotion(downTime, downTime, MotionEvent.ACTION_DOWN, x, y);
+        DispatchOutcome outcome = injectMotion(downTime, downTime, MotionEvent.ACTION_DOWN, x, y);
         SystemClock.sleep(durationMs);
-        injectMotion(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y);
+        return DispatchOutcome.combine(outcome, injectMotion(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y));
     }
-    private void injectMotion(long downTime, long eventTime, int action, float x, float y) {
+    private DispatchOutcome injectMotion(long downTime, long eventTime, int action, float x, float y) {
         MotionEvent event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0);
-        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-        boolean accepted = automation.injectInputEvent(event, true);
-        event.recycle();
-        if (!accepted) throw new IllegalStateException("input event was not accepted");
+        try {
+            event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            boolean accepted = automation.injectInputEvent(event, true);
+            return DispatchOutcome.fromInjection(accepted);
+        } finally {
+            event.recycle();
+        }
     }
 
     private boolean settle() {
@@ -426,8 +633,11 @@ final class UiController {
     }
 
     private Rect stabilizeBounds(Record record, long deadline, TargetWindowWaitPolicy windowWait) {
-        WindowGeometryStability stability = new WindowGeometryStability(lastReadyWindowId, lastReadyWindowGeneration, lastReadyWindowBounds);
-        while (SystemClock.elapsedRealtime() <= deadline) {
+        long started = SystemClock.elapsedRealtime();
+        StableTargetObservation stability = new StableTargetObservation(
+                Math.max(0, deadline - started), lastReadyWindowId, lastReadyWindowGeneration,
+                lastReadyWindowBounds);
+        while (SystemClock.elapsedRealtime() < deadline) {
             long generationBefore = windowEventGeneration.get();
             automation.clearCache();
             Rect nodeScreen = refreshRecord(record);
@@ -446,14 +656,18 @@ final class UiController {
             }
             if (windowDecision == TargetWindowWaitPolicy.Decision.EXPIRED)
                 throw new IllegalStateException("target accessibility window did not become available within 2 seconds");
-            boolean ready = stability.observe(window.id, generationBefore, generationAfter,
+            StableTargetObservation.Decision decision = stability.observe(window.id, generationBefore, generationAfter,
                     geometry(nodeScreen), geometry(nodeWindowRect), window.bounds,
-                    window.active, window.focused, now);
-            if (ready && windowEventGeneration.get() == generationAfter) {
+                    window.active, window.focused, now - started);
+            if (decision == StableTargetObservation.Decision.REJECT)
+                throw new SelectorResolver.SelectorException(SelectorResolver.Failure.STALE,
+                        "target accessibility window changed while stabilizing geometry");
+            if (decision == StableTargetObservation.Decision.EXPIRED) break;
+            if (decision == StableTargetObservation.Decision.READY && windowEventGeneration.get() == generationAfter) {
                 lastReadyWindowId = window.id;
                 lastReadyWindowGeneration = generationAfter;
                 lastReadyWindowBounds = window.bounds;
-                return new Rect(record.rect);
+                return new Rect(nodeScreen);
             }
             SystemClock.sleep(16);
         }
@@ -657,6 +871,140 @@ final class UiController {
         }
     }
 
+    private PhaseTrace.Scope beginPhase(PhaseTrace trace, String name) {
+        return trace == null ? () -> {} : trace.begin(name);
+    }
+
+    private ExpectationResult awaitExpectation(UiExpectation expectation, Snapshot initial) throws JSONException {
+        long started = SystemClock.elapsedRealtime();
+        long deadline = started + expectation.timeoutMs;
+        Snapshot sample = initial;
+        while (true) {
+            UiWaitCondition.Result match = UiWaitCondition.matches(waitSnapshot(sample), "visible", expectation.target, null);
+            rejectStaleWait(match);
+            if (match.matched) {
+                return new ExpectationResult(sample, new JSONObject().put("condition", "visible")
+                        .put("matched", true).put("elapsedMs", Math.max(0, SystemClock.elapsedRealtime() - started)));
+            }
+            long now = SystemClock.elapsedRealtime();
+            if (now >= deadline) break;
+            long generation = accessibilityEventGeneration.get();
+            synchronized (accessibilityEventMonitor) {
+                if (accessibilityEventGeneration.get() != generation) continue;
+                long remaining = deadline - SystemClock.elapsedRealtime();
+                if (remaining > 0) {
+                    try { accessibilityEventMonitor.wait(remaining); }
+                    catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+                }
+            }
+            if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
+        }
+        // Always take one final semantic sample after the deadline. The event is
+        // only a wake-up; it never proves the postcondition by itself.
+        Snapshot finalSample = expectation.target.id != null ? sample : capture(false);
+        UiWaitCondition.Result finalResult = UiWaitCondition.matches(waitSnapshot(finalSample), "visible", expectation.target, null);
+        rejectStaleWait(finalResult);
+        if (finalResult.matched) {
+            return new ExpectationResult(finalSample, new JSONObject().put("condition", "visible")
+                    .put("matched", true).put("elapsedMs", Math.max(0, SystemClock.elapsedRealtime() - started)));
+        }
+        return new ExpectationResult(finalSample, new JSONObject().put("condition", "visible")
+                .put("matched", false).put("reason", "timeout").put("timeoutMs", expectation.timeoutMs));
+    }
+
+    private UiWaitCondition.Snapshot waitSnapshot(Snapshot snapshot) {
+        List<UiWaitCondition.Node> nodes = new ArrayList<>();
+        for (Record record : snapshot.records) {
+            String selector = record.testId == null ? record.text : record.testId;
+            nodes.add(new UiWaitCondition.Node(selector, record.testId, record.role, record.text, true,
+                    record.focused, record.enabled, record.id, record.parentId, record.windowId));
+        }
+        int windowId = snapshot.records.isEmpty() ? -1 : snapshot.records.get(0).windowId;
+        return new UiWaitCondition.Snapshot(nodes, snapshot.id, windowId);
+    }
+
+    synchronized JSONObject waitFor(JSONObject params) throws Exception {
+        String condition = stringParam(params, "condition", "");
+        SelectorResolver.Target target = parseTarget(params.optJSONObject("target"));
+        String value = stringParam(params, "value", null);
+        if ("value".equals(condition) && value == null) throw new IllegalArgumentException("value is required for the value condition");
+        if (!"value".equals(condition) && params.has("value")) throw new IllegalArgumentException("value is only valid for the value condition");
+        if (!List.of("visible", "disappeared", "focused", "value").contains(condition)) throw new IllegalArgumentException("unsupported wait condition");
+        long timeoutMs = params.has("timeoutMs") ? longParam(params, "timeoutMs", -1) : UiWaitCondition.DEFAULT_TIMEOUT_MS;
+        if (timeoutMs < 0 || timeoutMs > UiWaitCondition.MAX_TIMEOUT_MS) throw new IllegalArgumentException("timeoutMs must be between 0 and 5000");
+        long started = SystemClock.elapsedRealtime();
+        long deadline = started + timeoutMs;
+        Snapshot sample = target.id != null && current != null && target.snapshotId != null
+                && target.snapshotId == current.id ? current : capture(false);
+        while (true) {
+            UiWaitCondition.Result result = UiWaitCondition.matches(waitSnapshot(sample), condition, target, value);
+            rejectStaleWait(result);
+            if (result.matched) return new JSONObject().put("matched", true).put("reason", "matched")
+                    .put("elapsedMs", Math.max(0, SystemClock.elapsedRealtime() - started)).put("snapshot", sample.json);
+            if (SystemClock.elapsedRealtime() >= deadline) break;
+            long generation = accessibilityEventGeneration.get();
+            synchronized (accessibilityEventMonitor) {
+                if (accessibilityEventGeneration.get() != generation) continue;
+                long remaining = deadline - SystemClock.elapsedRealtime();
+                if (remaining > 0) {
+                    try { accessibilityEventMonitor.wait(remaining); }
+                    catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+                }
+            }
+            if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
+        }
+        Snapshot finalSample = target.id != null ? sample : capture(false);
+        UiWaitCondition.Result finalResult = UiWaitCondition.matches(waitSnapshot(finalSample), condition, target, value);
+        rejectStaleWait(finalResult);
+        if (finalResult.matched) return new JSONObject().put("matched", true).put("reason", "matched")
+                .put("elapsedMs", Math.max(0, SystemClock.elapsedRealtime() - started)).put("snapshot", finalSample.json);
+        return new JSONObject().put("matched", false).put("reason", "timeout")
+                .put("elapsedMs", timeoutMs).put("snapshot", finalSample.json);
+    }
+
+    private void rejectStaleWait(UiWaitCondition.Result result) {
+        if (result != null && "stale".equals(result.reason))
+            throw new SelectorResolver.SelectorException(SelectorResolver.Failure.STALE,
+                    "numeric target is bound to a different snapshot");
+    }
+
+    private static String semanticKey(Record record, Map<String, Integer> occurrences) {
+        String base = record.testId == null || record.testId.isEmpty()
+                ? "path:" + record.path + ":" + record.role
+                : "testId:" + record.testId + ":" + record.role;
+        return base + ":" + occurrences.merge(base, 1, Integer::sum);
+    }
+
+    private void remember(Snapshot snap, boolean includeInvisible) {
+        Map<String, SemanticDiff.Node> nodes = new LinkedHashMap<>();
+        Map<String, Integer> occurrences = new HashMap<>();
+        for (Record record : snap.records) {
+            String key = semanticKey(record, occurrences);
+            nodes.put(key, new SemanticDiff.Node(record.role, record.text, record.enabled, record.focused, record.selected));
+        }
+        boolean duplicate = occurrences.size() != nodes.size();
+        history.put(snap.id, new SnapshotState(nodes, snap.truncated, snap.budgetLimited, includeInvisible, duplicate));
+    }
+
+    private JSONObject withDiff(JSONObject full, Snapshot snap, long since, boolean includeInvisible) throws JSONException {
+        SnapshotState base = since > Integer.MAX_VALUE ? null : history.get((int) since);
+        SnapshotState currentState = history.get(snap.id);
+        String reason = base == null ? "base_unavailable" :
+                base.truncated || base.budgetLimited || snap.truncated || snap.budgetLimited ? "base_incomplete" :
+                base.includeInvisible != includeInvisible ? "visibility_mode_changed" :
+                base.duplicate || currentState == null || currentState.duplicate ? "duplicate_key" : null;
+        if (reason != null) {
+            full.put("diff", new JSONObject().put("mode", "full").put("baseSnapshotId", since)
+                    .put("recovery", "full").put("reason", reason));
+            return full;
+        }
+        SemanticDiff.Result diff = SemanticDiff.compute(base.nodes, currentState.nodes);
+        JSONObject delta = diff.toJson().put("mode", "delta").put("baseSnapshotId", since).put("snapshotId", snap.id);
+        full.remove("nodes");
+        full.put("diff", delta);
+        return full;
+    }
+
     private void drawOverlay(Bitmap bitmap, Snapshot snap, JSONArray marks) throws JSONException {
         Canvas canvas = new Canvas(bitmap);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG); paint.setColor(Color.MAGENTA); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(3);
@@ -742,8 +1090,27 @@ final class UiController {
 
     private void releaseCurrent() { if (current != null) { for (Record record : current.records) record.node.recycle(); current = null; } }
     private static final class Snapshot {
-        final int id; final List<Record> records = new ArrayList<>(); int visited; boolean truncated; JSONObject json;
+        final int id; final List<Record> records = new ArrayList<>(); int visited; boolean truncated; boolean budgetLimited; JSONObject json;
         Snapshot(int id) { this.id = id; }
+    }
+    private static final class SnapshotState {
+        final Map<String, SemanticDiff.Node> nodes;
+        final boolean truncated, budgetLimited, includeInvisible, duplicate;
+        SnapshotState(Map<String, SemanticDiff.Node> nodes, boolean truncated, boolean budgetLimited,
+                      boolean includeInvisible, boolean duplicate) {
+            this.nodes = Map.copyOf(nodes); this.truncated = truncated; this.budgetLimited = budgetLimited;
+            this.includeInvisible = includeInvisible; this.duplicate = duplicate;
+        }
+    }
+    private static final class ExpectationResult {
+        final Snapshot snapshot; final JSONObject json;
+        ExpectationResult(Snapshot snapshot, JSONObject json) { this.snapshot = snapshot; this.json = json; }
+    }
+    private static final class MutationResult {
+        final DispatchOutcome outcome; final boolean observed, attempted;
+        MutationResult(DispatchOutcome outcome, boolean observed, boolean attempted) {
+            this.outcome = outcome; this.observed = observed; this.attempted = attempted;
+        }
     }
     private static final class PointerCoordinates {
         final float x, y;
@@ -761,9 +1128,9 @@ final class UiController {
         }
     }
     private static final class Record {
-        final int id; final String testId, text, role, packageName, hint, contentDescription; final Rect rect; final boolean enabled, focused, clickable, editable, password, checkable, checked, selected, scrollable, longClickable; final AccessibilityNodeInfo node;
-        Record(int id, String testId, String text, String role, String packageName, Rect rect, boolean enabled, boolean focused, boolean clickable, boolean editable, boolean password, boolean checkable, boolean checked, boolean selected, boolean scrollable, boolean longClickable, String hint, String contentDescription, AccessibilityNodeInfo node) {
-            this.id=id; this.testId=testId; this.text=text; this.role=role; this.packageName=packageName; this.rect=rect; this.enabled=enabled; this.focused=focused; this.clickable=clickable; this.editable=editable; this.password=password; this.checkable=checkable; this.checked=checked; this.selected=selected; this.scrollable=scrollable; this.longClickable=longClickable; this.hint=hint; this.contentDescription=contentDescription; this.node=node;
+        final int id; final String testId, text, role, packageName, hint, contentDescription, path; final Rect rect; final boolean enabled, focused, clickable, editable, password, checkable, checked, selected, scrollable, longClickable; final AccessibilityNodeInfo node; final int parentId, windowId;
+        Record(int id, String testId, String text, String role, String packageName, Rect rect, boolean enabled, boolean focused, boolean clickable, boolean editable, boolean password, boolean checkable, boolean checked, boolean selected, boolean scrollable, boolean longClickable, String hint, String contentDescription, AccessibilityNodeInfo node, int parentId, int windowId, String path) {
+            this.id=id; this.testId=testId; this.text=text; this.role=role; this.packageName=packageName; this.rect=rect; this.enabled=enabled; this.focused=focused; this.clickable=clickable; this.editable=editable; this.password=password; this.checkable=checkable; this.checked=checked; this.selected=selected; this.scrollable=scrollable; this.longClickable=longClickable; this.hint=hint; this.contentDescription=contentDescription; this.node=node; this.parentId=parentId; this.windowId=windowId; this.path=path;
         }
     }
 }

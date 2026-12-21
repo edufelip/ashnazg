@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "session_id": "opaque-session",
+  "owner_id": "runner",
+  "backend": "apple-sim",
+  "mode": "fresh",
+  "readiness": {"state": "unknown"},
+  "reserve": {"admitted": false},
+  "cleanup": {"state": "unknown"}
+}

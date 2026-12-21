@@ -1,0 +1,21 @@
+{
+  "add_to_coverage": [
+    "fixture.increment"
+  ],
+  "change_indexes": [
+    0
+  ],
+  "full_suite_ran": true,
+  "manifest_sha256": "8b8537a6d366627ea25cf365b7efde8579025fe6c263bf1f44e632bde8977b47",
+  "mapping_valid": true,
+  "missed": [
+    "fixture.increment#0"
+  ],
+  "mode": "shadow",
+  "require_full": true,
+  "run_id": "7a1313d4f78e4fa4b6b6521e1cf9de8d",
+  "schema": 1,
+  "selected": [
+    "fixture.unicode#0"
+  ]
+}

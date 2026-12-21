@@ -69,3 +69,14 @@ client factory. The newer [native MCP restart acceptance](native-mcp.md) covers
 library-level `app_install` using that session factory. Automatic CLI setup and
 release acquisition remain separate.
 There is no new cold-start, release, comparative performance or CPU claim.
+
+## Android install capacity negotiation
+
+The legacy client remains capped at 128 MiB. The offline capacity model in
+`scripts/android_install_capacity.py` is advisory until a backend returns an
+explicit receipt bound to its backend ID and opaque session ID. A negotiated
+limit is the smaller of the client and peer limits and never exceeds the
+512 MiB hard safety bound. A mismatched backend/session gate, stale generation,
+bad digest, cancellation, or unavailable storage must fail before upload and
+must not be represented as a successful install. Byte arithmetic from the APK
+doctor or ABI estimator alone never negotiates this limit.

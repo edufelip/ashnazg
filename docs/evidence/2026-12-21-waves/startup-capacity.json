@@ -1,0 +1,61 @@
+{
+  "binary_sha256": "64f4ac3f557339d0a71978b51386eca29f6c11c3f34293a0acd633df122f87ba",
+  "case": {
+    "changed_files": [
+      {
+        "bytes_after": 2383887830,
+        "bytes_before": 2383887754,
+        "changed_files": 14,
+        "index": 0
+      }
+    ],
+    "counts": {
+      "admitted_instances": 1,
+      "cgroup_samples": 2,
+      "leak_free_instances": 1,
+      "ready_instances": 1,
+      "released_instances": 1,
+      "rss_samples": 2,
+      "stopped_instances": 1
+    },
+    "footprints": [
+      {
+        "admission_after_current_bytes": 3689590784,
+        "admission_after_peak_bytes": 3689590784,
+        "admission_ready_current_bytes": 3664297984,
+        "admission_ready_peak_bytes": 3668385792,
+        "index": 0,
+        "rss_after_kb": 2820784,
+        "rss_ready_kb": 2759176,
+        "scope_limit_bytes": 4831838208,
+        "startup_headroom_bytes": 14238363648,
+        "vm_peak_after_kb": 5755788,
+        "vm_peak_ready_kb": 5749100
+      }
+    ],
+    "instance_count": 1,
+    "instance_timings": [
+      {
+        "admission_ms": {
+          "admitted_to_ready": 28693.994,
+          "ready_sample_gap": 175.619,
+          "ready_to_released": 7720.292,
+          "request_to_admitted": 5607.713
+        },
+        "elapsed_ms": 28683.372,
+        "index": 0
+      }
+    ],
+    "mode": "cold",
+    "snapshot_names": [],
+    "verified": true
+  },
+  "launcher_sha256": "964288cd5a126b2f91ae72755729d9df02c447a8d5cb16eced8084b7766daf70",
+  "policy": "scope-v1",
+  "schema": 1,
+  "scope": "Single Android boot with the full scope memory check. The previously used fixture profile is excluded from clean-state measurements.",
+  "source_config_sha256": "34ba23813ccaf523cf37ec6f92a401c9c541a4e9c96e120eaf2d64ab211728b3",
+  "system_image_sha256": "c06a5966e70bb34645e68e7fe0038ed4396bad30e7a378dbdbb1c26d6a351171",
+  "template_files_sha256": "da5de153147bf397caf073f01e7689d79384f2cd7893a20bb9a20a4f0c7d01d4",
+  "template_unchanged": true
+}

@@ -22,6 +22,168 @@ pub(crate) fn package_name(
     package_name_with_checkpoint(bytes, deadline, cancel, |_, _| {})
 }
 
+/// A small, validated view of the elements in an Android binary manifest.
+///
+/// `package_name` remains the narrow legacy parser used by installation.  The
+/// doctor needs a few more facts, so it calls that parser first and then walks
+/// the already-validated document to collect strings and typed values.  The
+/// second walk never trusts an offset or count without checking it against the
+/// same bounded input.
+#[derive(Clone, Debug)]
+pub(crate) struct ManifestInfo {
+    pub package: String,
+    pub elements: Vec<ManifestElement>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ManifestElement {
+    pub name: String,
+    pub ancestors: Vec<String>,
+    pub attributes: Vec<ManifestAttribute>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ManifestAttribute {
+    pub name: String,
+    pub raw: Option<String>,
+    pub value: ManifestValue,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum ManifestValue {
+    String(String),
+    Typed { kind: u8, value: u32 },
+}
+
+pub(crate) fn manifest_info(
+    bytes: &[u8],
+    deadline: Instant,
+    cancel: &CancellationToken,
+) -> Result<ManifestInfo> {
+    let package = package_name(bytes, deadline, cancel)?;
+    let mut work = Work {
+        deadline,
+        cancel,
+        remaining: MAX_INPUT * 2,
+    };
+    work.check()?;
+    let (pool_kind, pool_header, pool_size, pool_end) = chunk(bytes, 8)?;
+    if pool_kind != 0x0001 {
+        bail!("missing string pool");
+    }
+    let pool = StringPool::new(bytes, 8, pool_header, pool_size)?;
+    let mut cursor = pool_end;
+    let mut tags = Vec::new();
+    let mut elements = Vec::new();
+    let mut chunks = 1usize;
+    while cursor < bytes.len() {
+        work.check()?;
+        chunks += 1;
+        if chunks > MAX_CHUNKS {
+            bail!("too many binary XML chunks");
+        }
+        let (kind, header, size, end) = chunk(bytes, cursor)?;
+        let body = cursor
+            .checked_add(header)
+            .ok_or_else(|| anyhow::anyhow!("invalid chunk bounds"))?;
+        match kind {
+            0x0102 => {
+                if header != 16 || size < 36 {
+                    bail!("invalid start element");
+                }
+                let namespace = u32_at(bytes, body)?;
+                let name_index = u32_at(bytes, body + 4)?;
+                let attribute_start = usize::from(u16_at(bytes, body + 8)?);
+                let attribute_size = usize::from(u16_at(bytes, body + 10)?);
+                let attribute_count = usize::from(u16_at(bytes, body + 12)?);
+                if namespace != NO_INDEX {
+                    pool.validate_index(namespace)?;
+                }
+                pool.validate_index(name_index)?;
+                pool.validate_string(name_index, &mut work)?;
+                if attribute_count > MAX_ATTRIBUTES || attribute_size < 20 || attribute_start < 20 {
+                    bail!("invalid attribute table");
+                }
+                let attrs = body
+                    .checked_add(attribute_start)
+                    .ok_or_else(|| anyhow::anyhow!("invalid attribute bounds"))?;
+                let attr_bytes = attribute_count
+                    .checked_mul(attribute_size)
+                    .ok_or_else(|| anyhow::anyhow!("invalid attribute bounds"))?;
+                let attrs_end = attrs
+                    .checked_add(attr_bytes)
+                    .ok_or_else(|| anyhow::anyhow!("invalid attribute bounds"))?;
+                if attrs > end || attrs_end > end {
+                    bail!("attribute table exceeds chunk");
+                }
+                let name = pool.string_value(name_index, &mut work)?;
+                let mut attributes = Vec::with_capacity(attribute_count);
+                for i in 0..attribute_count {
+                    work.check()?;
+                    let at = attrs + i * attribute_size;
+                    let attr_namespace = u32_at(bytes, at)?;
+                    let attr_name = u32_at(bytes, at + 4)?;
+                    let raw = u32_at(bytes, at + 8)?;
+                    let value_size = u16_at(bytes, at + 12)?;
+                    let value_type = bytes[at + 15];
+                    let value = u32_at(bytes, at + 16)?;
+                    if attr_namespace != NO_INDEX {
+                        pool.validate_index(attr_namespace)?;
+                    }
+                    pool.validate_index(attr_name)?;
+                    pool.validate_string(attr_name, &mut work)?;
+                    if raw != NO_INDEX {
+                        pool.validate_index(raw)?;
+                    }
+                    if value_size < 8 || bytes[at + 14] != 0 {
+                        bail!("invalid typed attribute value");
+                    }
+                    let raw = if raw == NO_INDEX {
+                        None
+                    } else {
+                        Some(pool.string_value(raw, &mut work)?)
+                    };
+                    let value = if value_type == 3 {
+                        pool.validate_index(value)?;
+                        ManifestValue::String(pool.string_value(value, &mut work)?)
+                    } else {
+                        ManifestValue::Typed {
+                            kind: value_type,
+                            value,
+                        }
+                    };
+                    attributes.push(ManifestAttribute {
+                        name: pool.string_value(attr_name, &mut work)?,
+                        raw,
+                        value,
+                    });
+                }
+                elements.push(ManifestElement {
+                    name: name.clone(),
+                    ancestors: tags.clone(),
+                    attributes,
+                });
+                tags.push(name);
+            }
+            0x0103 if header != 16 || size != 24 => bail!("invalid end element"),
+            0x0103 => {
+                tags.pop()
+                    .ok_or_else(|| anyhow::anyhow!("invalid end element"))?;
+            }
+            _ => {}
+        }
+        if end <= cursor {
+            bail!("binary XML made no progress");
+        }
+        cursor = end;
+    }
+    work.check()?;
+    if !tags.is_empty() {
+        bail!("incomplete binary XML document");
+    }
+    Ok(ManifestInfo { package, elements })
+}
+
 fn package_name_with_checkpoint(
     bytes: &[u8],
     deadline: Instant,
@@ -533,6 +695,56 @@ impl<'a> StringPool<'a> {
             Ok(equal)
         }
     }
+
+    fn string_value(&self, index: u32, work: &mut Work<'_>) -> Result<String> {
+        let (at, limit) = self.item(index)?;
+        if self.utf8 {
+            let (units, p) = length8(self.bytes, at, limit)?;
+            let (len, p) = length8(self.bytes, p, limit)?;
+            let end = p
+                .checked_add(len)
+                .ok_or_else(|| anyhow::anyhow!("invalid string length"))?;
+            if end >= limit || self.bytes[end] != 0 {
+                bail!("invalid UTF-8 string terminator");
+            }
+            work.charge(len)?;
+            let text = std::str::from_utf8(&self.bytes[p..end])
+                .map_err(|_| anyhow::anyhow!("invalid UTF-8 string"))?;
+            if text.encode_utf16().count() != units {
+                bail!("invalid UTF-8 string length");
+            }
+            work.check()?;
+            Ok(text.to_owned())
+        } else {
+            let (units, p) = length16(self.bytes, at, limit)?;
+            let len = units
+                .checked_mul(2)
+                .ok_or_else(|| anyhow::anyhow!("invalid UTF-16 string length"))?;
+            let end = p
+                .checked_add(len)
+                .ok_or_else(|| anyhow::anyhow!("invalid UTF-16 string length"))?;
+            if end.checked_add(2).is_none_or(|term| term > limit) || u16_at(self.bytes, end)? != 0 {
+                bail!("invalid UTF-16 string terminator");
+            }
+            work.charge(len)?;
+            let (units, remainder) = self.bytes[p..end].as_chunks::<2>();
+            if !remainder.is_empty() {
+                bail!("invalid UTF-16 string length");
+            }
+            let mut value = String::new();
+            for (i, decoded) in
+                char::decode_utf16(units.iter().map(|unit| u16::from_le_bytes(*unit))).enumerate()
+            {
+                if i % 128 == 0 {
+                    work.check()?;
+                }
+                value.push(decoded.map_err(|_| anyhow::anyhow!("invalid UTF-16 string"))?);
+            }
+            work.check()?;
+            Ok(value)
+        }
+    }
+
     fn package_string(&self, index: u32, work: &mut Work<'_>) -> Result<String> {
         let (at, limit) = self.item(index)?;
         let mut value = String::new();
@@ -687,6 +899,23 @@ mod tests {
             let bytes = std::fs::read(format!("{FIXTURE_DIR}/{file}")).unwrap();
             assert_eq!(parse(&bytes).unwrap(), expected, "{file}");
         }
+    }
+
+    #[test]
+    fn exposes_manifest_elements_for_offline_diagnostics() {
+        let bytes = std::fs::read(format!("{FIXTURE_DIR}/native.axml")).unwrap();
+        let info = super::manifest_info(
+            &bytes,
+            Instant::now() + Duration::from_secs(2),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(info.package, "dev.ashnazg.fixture");
+        assert!(
+            info.elements
+                .iter()
+                .any(|element| element.name == "manifest")
+        );
     }
 
     #[test]

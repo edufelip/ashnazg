@@ -1,0 +1,164 @@
+{
+  "framework": {
+    "mcp_checks": 21,
+    "rpc_checks": 38,
+    "screenshots": {
+      "compose.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "85c43953c8ec3d4b26145ae1797ead49bb7d386affe85fdb6e24d8109b0615c3"
+      },
+      "expo.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "c8d6f1453300456a5015d16fde71c72c0b0da8d4df9823ddd9eb17e8c90b1e6e"
+      },
+      "fixture-overlay.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "d1747b291de1e72df171ce7da1bb513f1f6e30b2ae61964fa64f3f5c0b8ad615"
+      },
+      "fixture.webp": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "1f528e75eecd5d8601d2f010ebc617cc9914927a14723dbf4f2c99bafd927b35"
+      },
+      "hermes.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "5c491def0683471668e547683609f0428f21f6d0c77bc1ed682ef089a621ff27"
+      },
+      "mcp-crop.png": {
+        "dimensions": [
+          978,
+          140
+        ],
+        "sha256": "cdee4d8b6d6f6cacc19670b1671e6bbdf66d03d18f4271e79919d10dd5c276af"
+      },
+      "mcp-screenshot.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "bc3522d3db2e50311b52e7cd04eee4dedc6d464c32021e1f6993f755510a3136"
+      },
+      "react-native.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "363ea1aa3514327f322be011ccaf0d1647a8d3de6f1338397824a77650dacb21"
+      }
+    },
+    "standalone": {
+      "expo": {
+        "counter_snapshot_id": 75,
+        "package": "com.ashnazg.fixture.expo",
+        "ready_snapshot_id": 72,
+        "sentinel": "ashnazg.expo.v1",
+        "sha256": "665d0f381bf17246709fc40bd0e583de2c7b0eca3df528d10071193046aa2cfa"
+      },
+      "hermes": {
+        "counter_snapshot_id": 64,
+        "package": "com.ashnazg.fixture.hermes",
+        "ready_snapshot_id": 61,
+        "sentinel": "ashnazg.hermes.v1",
+        "sha256": "cf08cf84baabc6fe5b5fcf107345e2952516271a369db6692fe4a1a988b6c6f1"
+      }
+    }
+  },
+  "interrupted_binary_sha256": "ae03874a91c3cda35918b496e8296ff7a260eed357978f4c52fd3deeb727d032",
+  "prior_repeat": {
+    "distinct_rerun": true,
+    "endpoints_closed": true,
+    "exit_code": 2,
+    "expected": 16,
+    "incomplete_case": "fixture.unicode#1",
+    "passed": 15,
+    "status": "incomplete",
+    "targeted_reconciliation": true
+  },
+  "quality": {
+    "android": {
+      "assemble_debug": true,
+      "errors": 0,
+      "failures": 0,
+      "lint": true,
+      "skipped": 0,
+      "tests": 98
+    },
+    "python": {
+      "discovered": 984,
+      "passed": 984,
+      "skipped": 0
+    },
+    "rust": {
+      "clippy_all_targets_deny_warnings": true,
+      "debug": {
+        "failed": 0,
+        "ignored": 5,
+        "passed": 421
+      },
+      "fmt_check": true,
+      "release": {
+        "failed": 0,
+        "ignored": 5,
+        "passed": 421
+      },
+      "release_systemd": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 5
+      }
+    }
+  },
+  "queued_interruption": {
+    "distinct_rerun": true,
+    "exit_code": 2,
+    "expected": 16,
+    "grant_unassigned": true,
+    "passed": 6,
+    "status": "incomplete",
+    "targeted_reconciliation": true
+  },
+  "schema": 1,
+  "sha256": {
+    "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "binary": "64f4ac3f557339d0a71978b51386eca29f6c11c3f34293a0acd633df122f87ba",
+    "fixture": "68953c9e3521ede4e870836e03d9eaec5b975b3b0edbf88a79d15c2deb04246c"
+  },
+  "suites": [
+    {
+      "elapsed_ns": 53962922135,
+      "first_result_ns": 8292841902,
+      "largest_cross_worker_overlap_ns": 4010254077,
+      "peak_workers": 2,
+      "refill_ns": null,
+      "strategy": "split",
+      "verified_cases": 8,
+      "verified_releases": 8,
+      "workload_sha256": "cec07abd080b69a20de53a55446d5e9840ea12c746bba58d654b744dcb0a3542"
+    },
+    {
+      "elapsed_ns": 92495900145,
+      "first_result_ns": 7433460849,
+      "largest_cross_worker_overlap_ns": 3881241044,
+      "peak_workers": 2,
+      "refill_ns": null,
+      "strategy": "repeat",
+      "verified_cases": 16,
+      "verified_releases": 16,
+      "workload_sha256": "cec07abd080b69a20de53a55446d5e9840ea12c746bba58d654b744dcb0a3542"
+    }
+  ]
+}

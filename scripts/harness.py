@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import json
+import re
 import secrets
 import shutil
 import socket
@@ -26,7 +27,7 @@ def adb_path() -> str:
     return value
 
 
-def select_device(adb: str | None = None) -> str:
+def select_device(adb: str | None = None, *, serial: str | None = None) -> str:
     """Use ANDROID_SERIAL or select the sole running emulator; never guess among devices."""
     adb = adb or adb_path()
     result = subprocess.run([adb, "devices", "-l"], check=True, text=True, capture_output=True)
@@ -35,7 +36,7 @@ def select_device(adb: str | None = None) -> str:
         fields = line.split()
         if len(fields) >= 2 and fields[1] == "device":
             devices.append((fields[0], line))
-    selected = os.environ.get("ANDROID_SERIAL")
+    selected = serial if serial is not None else os.environ.get("ANDROID_SERIAL")
     if selected:
         if not any(serial == selected for serial, _ in devices):
             raise HarnessError(f"ANDROID_SERIAL={selected!r} is not an online adb device")
@@ -50,17 +51,18 @@ def select_device(adb: str | None = None) -> str:
 
 
 class DeviceHarness:
-    def __init__(self, readiness_timeout: float = 45.0, *, local_port: int = 7777):
+    def __init__(self, readiness_timeout: float = 45.0, *, local_port: int = 7777, serial: str | None = None):
         if type(local_port) is not int or not 0 <= local_port <= 65535:
             raise HarnessError("invalid local ADB forwarding port")
         self.local_port = local_port
         self.adb = adb_path()
-        self.serial = select_device(self.adb)
+        self.serial = select_device(self.adb) if serial is None else select_device(self.adb, serial=serial)
         self.token = secrets.token_urlsafe(32)
         self.readiness_timeout = readiness_timeout
         self.instrumentation: subprocess.Popen | None = None
         self.instrument_log = tempfile.TemporaryFile(mode="w+b")
         self.forward_created = False
+        self.launched_fixtures: set[str] = set()
         self.started_at: float | None = None
         self.ready_at: float | None = None
 
@@ -70,6 +72,14 @@ class DeviceHarness:
             [self.adb, "-s", self.serial, *args], check=check,
             capture_output=capture_output, text=text, timeout=timeout, stdin=subprocess.DEVNULL,
         )
+
+    def launch_fixture(self, package: str, activity: str) -> None:
+        if package not in {"dev.ashnazg.fixture", "com.ashnazg.fixture.compose",
+                           "com.ashnazg.fixture.reactnative", "com.ashnazg.fixture.hermes",
+                           "com.ashnazg.fixture.expo"}:
+            raise HarnessError("unknown integration fixture")
+        self.launched_fixtures.add(package)
+        self.adb_cmd("shell", "am", "start", "-W", "-n", f"{package}/{activity}", timeout=60)
 
     def install(self, agent_apk: Path, fixture_apk: Path) -> None:
         for apk in (agent_apk, fixture_apk):
@@ -87,6 +97,35 @@ class DeviceHarness:
             serial, local, remote = fields
             if local == f"tcp:{self.local_port}" or (serial == self.serial and remote == "tcp:7777"):
                 raise HarnessError(f"ADB agent port is already forwarded for {serial}; refusing to overwrite it")
+
+    def _configuration(self) -> tuple[float, str]:
+        result = self.adb_cmd("shell", "cat /proc/uptime; dumpsys window | grep -m1 mGlobalConfiguration=",
+                              check=False, timeout=20)
+        lines = result.stdout.splitlines()
+        sequence = re.search(r" s\.([0-9]+)\b", lines[1]) if len(lines) > 1 else None
+        if result.returncode != 0 or sequence is None:
+            raise HarnessError("guest configuration could not be observed")
+        return float(lines[0].split()[0]), sequence.group(1)
+
+    def wait_for_stable_configuration(self, *, quiet: float = 20.0, boot_window: float = 120.0) -> None:
+        """Wait out late boot changes, which destroy and recreate a running app.
+
+        Android applies wallpaper colors and other overlays well after it reports
+        sys.boot_completed. A guest older than boot_window is not delayed.
+        """
+        uptime = float(self.adb_cmd("shell", "cat", "/proc/uptime", timeout=20).stdout.split()[0])
+        if uptime >= boot_window:
+            return
+        uptime, sequence = self._configuration()
+        changed = uptime
+        deadline = time.monotonic() + boot_window + quiet
+        while uptime - changed < quiet:
+            if time.monotonic() >= deadline:
+                raise HarnessError("guest configuration did not settle after boot")
+            time.sleep(0.5)
+            uptime, current = self._configuration()
+            if current != sequence:
+                sequence, changed = current, uptime
 
     @property
     def agent_addr(self) -> str:
@@ -217,6 +256,10 @@ class DeviceHarness:
 
         try:
             attempt("instrumentation process", stop_instrumentation)
+            for package in sorted(getattr(self, "launched_fixtures", ())):
+                attempt("fixture cleanup", lambda p=package: self.adb_cmd(
+                    "shell", "am", "force-stop", p, timeout=20))
+                self.launched_fixtures.remove(package)
             if self.instrumentation is not None:
                 attempt("agent force-stop", lambda: self.adb_cmd(
                     "shell", "am", "force-stop", "dev.ashnazg.agent", check=False, timeout=20))

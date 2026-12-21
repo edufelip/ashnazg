@@ -1,0 +1,157 @@
+{
+  "abi": "x86_64",
+  "activity": ".MainActivity",
+  "api": 35,
+  "back": {
+    "dispatch": "accepted",
+    "frame": {
+      "dimensions": [
+        1080,
+        2340
+      ],
+      "phase": "back",
+      "pixel_marker": 0,
+      "reads": 1,
+      "semantic": {
+        "count": 0,
+        "deep_link": false,
+        "route_nodes": 0,
+        "snapshot_id": 19
+      },
+      "sha256": "22a05cc4a5728d6774b20da3b234ec8eb8a728bbe3f1c275c9f2b5b6f040f94c",
+      "snapshot_ids": [
+        17,
+        19
+      ]
+    },
+    "lifecycle": [
+      "onPause",
+      "onRestart",
+      "onStart",
+      "onResume",
+      "onStop",
+      "onDestroy"
+    ],
+    "route_semantics": "home"
+  },
+  "backend": {
+    "cleanup_protocol": "adb-v1",
+    "kind": "adb",
+    "mode": "relaunch",
+    "worker": "AndroidWorker"
+  },
+  "cold": {
+    "frame": {
+      "dimensions": [
+        1080,
+        2340
+      ],
+      "phase": "cold",
+      "pixel_marker": 0,
+      "reads": 1,
+      "semantic": {
+        "count": 0,
+        "deep_link": false,
+        "route_nodes": 0,
+        "snapshot_id": 7
+      },
+      "sha256": "8f797fa9fab0baa8ee3b2dc52679745bb455869a0354b3f964b58521e34dd2c1",
+      "snapshot_ids": [
+        5,
+        7
+      ]
+    },
+    "lifecycle": [
+      "onCreate",
+      "onStart",
+      "onResume"
+    ]
+  },
+  "crash": {
+    "crash_count": 0,
+    "crashes": [],
+    "qualified": false,
+    "source": "adb_logcat_crash_read_only",
+    "status": "unobserved",
+    "unscoped_native_crashes": 0
+  },
+  "external_intent": {
+    "dispatch": {
+      "Activity": "dev.ashnazg.fixture/.MainActivity",
+      "Status": "ok"
+    },
+    "frame": {
+      "dimensions": [
+        1080,
+        2340
+      ],
+      "phase": "external-link",
+      "pixel_marker": 0,
+      "reads": 1,
+      "semantic": {
+        "count": 0,
+        "deep_link": true,
+        "route_nodes": 1,
+        "snapshot_id": 15
+      },
+      "sha256": "00b0406a0fa05e64165a4762f42f77cdf70be9ab69c794f8fbf8abf57ff35f0b",
+      "snapshot_ids": [
+        13,
+        15
+      ]
+    },
+    "lifecycle": [
+      "onPause",
+      "onCreate",
+      "onStart",
+      "onResume"
+    ],
+    "resolved_activity": "dev.ashnazg.fixture/.MainActivity",
+    "resolver": "android.intent.action.VIEW",
+    "route_semantics": "deep_link"
+  },
+  "package": "dev.ashnazg.fixture",
+  "qualification_scope": "observed lifecycle and OS-local intent behavior only",
+  "schema": 1,
+  "scope": "one disposable Native fixture on Android API 35 x86_64",
+  "sha256": {
+    "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "binary": "59f1c046a34e415e2e2412f86b3c4ca098fd348ea6287869b13a270562dc8ac4",
+    "fixture": "18b23f46bff230ca911c3ee8abbe1cbe48ea361aeb090b276a079f1274d3ef01"
+  },
+  "teardown": "clean",
+  "uri": "ashnazg://fixture",
+  "version": null,
+  "warm": {
+    "foreground_lifecycle": [
+      "onRestart",
+      "onStart",
+      "onResume"
+    ],
+    "frame": {
+      "dimensions": [
+        1080,
+        2340
+      ],
+      "phase": "warm",
+      "pixel_marker": 0,
+      "reads": 1,
+      "semantic": {
+        "count": 0,
+        "deep_link": false,
+        "route_nodes": 0,
+        "snapshot_id": 11
+      },
+      "sha256": "22a05cc4a5728d6774b20da3b234ec8eb8a728bbe3f1c275c9f2b5b6f040f94c",
+      "snapshot_ids": [
+        9,
+        11
+      ]
+    },
+    "home_lifecycle": [
+      "onPause",
+      "onStop"
+    ],
+    "pid_reused": true
+  }
+}

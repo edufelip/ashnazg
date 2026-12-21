@@ -1,0 +1,15 @@
+{
+  "environment": "disposable-mock",
+  "seed": 23,
+  "flow": {
+    "schema": 1,
+    "case_id": "guest.home",
+    "steps": [
+      {"id": "enter", "op": "tap", "target": {"testId": "login-guest-cta"}},
+      {"id": "irrelevant-a", "op": "assert_visible", "target": {"testId": "optional-a"}},
+      {"id": "submit", "op": "tap", "target": {"testId": "submit"}},
+      {"id": "irrelevant-b", "op": "assert_visible", "target": {"testId": "optional-b"}},
+      {"id": "original-failure", "op": "assert_visible", "target": {"testId": "broken"}}
+    ]
+  }
+}

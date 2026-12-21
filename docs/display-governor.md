@@ -1,10 +1,11 @@
-# Experimental display probe
+# Experimental display probe and activity policy
 
 This is a bounded experiment for learning whether the platform SurfaceFlinger
-display policy can serve as a governor control point. It is a buildable
-read-only-by-default probe, not a governor, product feature, or performance
-result. The pinned Linux image has passed the one-shot framework-control
-qualification below; a production activity governor remains unimplemented.
+display policy can serve as a governor control point. The probe remains a
+buildable, read-only-by-default experiment, not a product feature or
+performance result. A bounded guest activity policy now exists, but it is
+disabled unless a caller explicitly enables it after a capability audit. No
+live governor trial is claimed by this document.
 
 The probe is a one-shot Java `app_process` program. It caches reflection handles
 once, outside any rendering or frame loop. The pinned Android API evidence is
@@ -18,12 +19,47 @@ version-sensitive platform API and is not a production contract.
 
 ## Lease policy core
 
-The service's pure Java `LeasePolicy` now implements a bounded 16-lease state
+The service's pure Java `LeasePolicy` implements a bounded 16-lease state
 machine with a 30-second renewable TTL and a two-second quiet grace. Its tests
 use an injected monotonic clock, including wraparound, expiry, overlap, renewal
-ordering and concurrency. It chooses a desired rate only. Authentication,
-privileged service integration, agent response-flush hooks and physical mode
-acknowledgement are still required before this becomes an activity governor.
+ordering and concurrency. `ActivityGovernor` in the display service and the
+Android agent expose the same bounded action lifecycle around that policy:
+canonical lowercase UUID action IDs, one active-config request per burst,
+matching settle/failure release, and idle config only after the quiet grace.
+The agent constructor is default-off; a caller must pass an explicit feature
+flag and a display adapter. An unauthenticated, malformed, foreign or expired
+token is ignored.
+
+## Offline activity policy
+
+The host-side `scripts/display_governor.py` module mirrors the bounded policy for
+offline checks. Its injected display sink must return an explicit
+`acknowledged: true` readback with the requested `selected_config`; a missing,
+malformed or mismatched acknowledgement disables the instance and never
+synthesizes a selected mode. `scripts/display_governor_acceptance.py` accepts
+already-collected pool/HWC JSON and reports `incomplete` when an acknowledgement,
+before-mode observation, pool-ready marker or snapshot-neutrality observation is
+absent or malformed. Neither script launches ADB, Docker or SurfaceFlinger.
+
+## Guest integration boundary
+
+The policy classes are deliberately independent of Android and shell APIs. The
+remaining integration gates are real gaps, not implied by the offline tests:
+
+- `UiController` can receive an injected governor. Accepted dispatches acquire
+  a guest-generated ID, repeated scroll inputs renew it, and settlement or
+  failure releases it. Reads, rejected actions and no-ops do not acquire it.
+  The default controller has no adapter. A service integrating one must also
+  drive the monotonic expiry and quiet-period tick when no input arrives.
+- The owned HWC adapter must provide config `0`/`1` requests and a selected-config
+  acknowledgement plus request sequence. Without that readback the governor
+  remains unavailable and the guest must not enter a ready governor pool.
+- The live acceptance runner needs a lease-owned, immutable guest profile and
+  retained before/during/after HWC receipts. No device, Docker, Binderfs or
+  network run was performed for this policy implementation.
+
+The one-shot `runtime/display-governor/probe` remains read-only and is not used
+as the activity governor adapter.
 
 ## Build
 
@@ -111,8 +147,9 @@ and the tested mode-switch/restoration path.
 
 This experiment is outside the existing HWC path and does not modify it. There
 is no frame hot loop, CPU governor call, scheduler tuning, power claim, latency
-claim, or performance claim. A governor and any agent/native integration require
-a separate task after platform control is proven.
+claim, or performance claim. The policy code is only a bounded, default-off
+control seam; it does not prove physical mode changes, lower CPU use, or a
+production agent/HWC integration.
 
 ## Qualified framework-control path
 

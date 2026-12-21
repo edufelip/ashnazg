@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scripts.harness import DeviceHarness, HarnessError
 from scripts.integration import (FIXTURE_LOG_TAG, IntegrationFailure, artifact_evidence,
@@ -58,6 +58,38 @@ class DeviceOwnershipTests(unittest.TestCase):
         harness.token = token
         harness.serial = "emulator-5554"
         return harness
+
+    def settle(self, start, changes, *, output=None):
+        """Drive the boot gate with a guest whose configuration changes at given uptimes."""
+        now = [float(start)]
+        harness = self.bare_harness()
+
+        def adb(*args, **_kwargs):
+            text = f"{now[0]} 1.0\n"
+            if "dumpsys" in args[1]:
+                sequence = 8 + sum(now[0] >= at for at in changes)
+                text += (output if output is not None else
+                         f"  mGlobalConfiguration={{1.0 310mcc260mnc [en_US] winConfig={{ mRotation=ROTATION_0}} "
+                         f"s.{sequence} fontWeightAdjustment=0}}\n")
+            return subprocess.CompletedProcess(args, 0, text, "")
+
+        harness.adb_cmd = Mock(side_effect=adb)
+        with patch("scripts.harness.time.monotonic", side_effect=lambda: now[0]), \
+             patch("scripts.harness.time.sleep", side_effect=lambda seconds: now.__setitem__(0, now[0] + seconds)):
+            harness.wait_for_stable_configuration()
+        return now[0], harness.adb_cmd.call_count
+
+    def test_fresh_guest_is_not_ready_until_boot_configuration_settles(self):
+        # Uptimes observed on an API 35 guest that already reported boot_completed.
+        self.assertEqual(self.settle(21.5, (27.5, 28.5, 36.5, 43.5, 44))[0], 64)
+        # A loaded host left 13 quiet seconds before the last change.
+        self.assertEqual(self.settle(24, (35, 48))[0], 68)
+        self.assertEqual(self.settle(500, (501,)), (500, 1))
+        with self.assertRaisesRegex(HarnessError, "did not settle"):
+            self.settle(10, range(10, 400, 5))
+        for unknown in ("", "  mGlobalConfiguration={1.0 no sequence}\n"):
+            with self.assertRaisesRegex(HarnessError, "could not be observed"):
+                self.settle(10, (), output=unknown)
 
     def test_forward_collision_refuses_before_install_and_cleanup(self):
         devices = subprocess.CompletedProcess([], 0, "List of devices attached\nemulator-5554 device\n", "")

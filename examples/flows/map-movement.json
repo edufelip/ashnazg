@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "case_id": "guest.map.movement",
+  "requires": ["ui.tree", "ui.tap", "ui.screenshot"],
+  "steps": [
+    {"id": "map.present", "op": "assert_visible", "target": {"testId": "home-map-view"}},
+    {"id": "map.search_here.before", "op": "assert_absent", "target": {"testId": "search-here"}},
+    {"id": "map.before", "op": "screenshot"},
+    {"id": "map.pan", "op": "swipe", "target": {"testId": "home-map-view"}, "direction": "up", "timeout_ms": 5000},
+    {"id": "map.search_here", "op": "assert_visible", "target": {"testId": "search-here"}},
+    {"id": "map.tap_search_here", "op": "tap", "target": {"testId": "search-here"}},
+    {"id": "map.search_here.dismissed", "op": "assert_absent", "target": {"testId": "search-here"}},
+    {"id": "map.after", "op": "screenshot"}
+  ]
+}

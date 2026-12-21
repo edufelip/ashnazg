@@ -1,0 +1,144 @@
+{
+  "claims": "Diagnostic only. Requested rates do not measure delivered FPS. No latency or throughput guarantee.",
+  "final_pixel_checks": 9,
+  "measurements_by_requested_hz": {
+    "0": {
+      "actions": 6,
+      "blocks": [
+        {
+          "action_ms": [
+            370.738,
+            835.697
+          ],
+          "bytes": 0,
+          "screenshots": 0,
+          "shown": 0
+        },
+        {
+          "action_ms": [
+            373.462,
+            373.617
+          ],
+          "bytes": 0,
+          "screenshots": 0,
+          "shown": 0
+        },
+        {
+          "action_ms": [
+            363.39,
+            372.974
+          ],
+          "bytes": 0,
+          "screenshots": 0,
+          "shown": 0
+        }
+      ],
+      "median_action_ms": 373.218,
+      "screenshot_bytes": 0,
+      "screenshots": 0
+    },
+    "5": {
+      "actions": 6,
+      "blocks": [
+        {
+          "action_ms": [
+            374.219,
+            398.039
+          ],
+          "bytes": 524755,
+          "screenshots": 5,
+          "shown": 4
+        },
+        {
+          "action_ms": [
+            367.028,
+            383.069
+          ],
+          "bytes": 514567,
+          "screenshots": 5,
+          "shown": 4
+        },
+        {
+          "action_ms": [
+            371.621,
+            379.831
+          ],
+          "bytes": 518376,
+          "screenshots": 5,
+          "shown": 4
+        }
+      ],
+      "median_action_ms": 377.025,
+      "screenshot_bytes": 1557698,
+      "screenshots": 15
+    },
+    "30": {
+      "actions": 6,
+      "blocks": [
+        {
+          "action_ms": [
+            380.967,
+            383.726
+          ],
+          "bytes": 620990,
+          "screenshots": 6,
+          "shown": 5
+        },
+        {
+          "action_ms": [
+            361.333,
+            365.65
+          ],
+          "bytes": 618614,
+          "screenshots": 6,
+          "shown": 6
+        },
+        {
+          "action_ms": [
+            382.195,
+            426.269
+          ],
+          "bytes": 623966,
+          "screenshots": 6,
+          "shown": 6
+        }
+      ],
+      "median_action_ms": 381.581,
+      "screenshot_bytes": 1863570,
+      "screenshots": 18
+    }
+  },
+  "method": "Three 1.5 second samples per rate. Each contains two verified counter taps. Bytes count viewer PNG payloads only. Confirmation frames excluded.",
+  "requested_hz_in_order": [
+    [
+      0,
+      5,
+      30
+    ],
+    [
+      5,
+      30,
+      0
+    ],
+    [
+      30,
+      0,
+      5
+    ]
+  ],
+  "schema": 1,
+  "sha256": {
+    "agent": "3dd7c5a3222a966e3262858edcb9ddc163009d0aa730d8daa36d763880fb257c",
+    "binary": "34187233a8db70f1da92c449ab0e5a2f99b1666c97c8046c55823fd3fef2c1bf",
+    "fixture": "af9028547761cc70825173b6385f4332c98bcd209fc60c62e83d099bead45685"
+  },
+  "teardown": {
+    "forward_removed": true,
+    "packages_stopped": [
+      "dev.ashnazg.agent",
+      "dev.ashnazg.fixture"
+    ],
+    "released": true
+  },
+  "trial": "Android Native, same session, independent read-only viewer MCP"
+}

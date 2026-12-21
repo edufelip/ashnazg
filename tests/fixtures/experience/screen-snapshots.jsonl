@@ -1,0 +1,2 @@
+{"screen":"login","nodes":[{"testId":"login-guest-cta","role":"button","visible":true,"enabled":true,"clickable":true}]}
+{"screen":"home","nodes":[{"testId":"home-feed","role":"list","visible":true,"enabled":true,"clickable":false}]}

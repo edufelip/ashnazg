@@ -1,0 +1,45 @@
+{
+  "app_install": {"$ref": "mcp-tools.schema.json#/app_install"},
+  "app_logs": {"$ref": "mcp-tools.schema.json#/app_logs"},
+  "ui_act": {"$ref": "mcp-tools.schema.json#/ui_act"},
+  "ui_screenshot": {"$ref": "mcp-tools.schema.json#/ui_screenshot"},
+  "ui_snapshot": {"$ref": "mcp-tools.schema.json#/ui_snapshot"},
+  "ui_wait": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+      "ScopeParams": {
+        "additionalProperties": false,
+        "properties": {
+          "ancestor": {"anyOf": [{"$ref": "#/$defs/Target"}, {"type": "null"}]},
+          "dialog": {"anyOf": [{"$ref": "#/$defs/Target"}, {"type": "null"}]},
+          "row": {"anyOf": [{"$ref": "#/$defs/Target"}, {"type": "null"}]}
+        },
+        "type": "object"
+      },
+      "Target": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {"format": "uint64", "minimum": 0, "type": ["integer", "null"]},
+          "scope": {"anyOf": [{"$ref": "#/$defs/ScopeParams"}, {"type": "null"}]},
+          "snapshotId": {"format": "uint64", "minimum": 0, "type": ["integer", "null"]},
+          "testId": {"type": ["string", "null"]},
+          "text": {"type": ["string", "null"]}
+        },
+        "type": "object"
+      },
+      "WaitCondition": {
+        "enum": ["visible", "disappeared", "focused", "value"],
+        "type": "string"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "condition": {"$ref": "#/$defs/WaitCondition"},
+      "target": {"$ref": "#/$defs/Target"},
+      "timeoutMs": {"format": "uint64", "minimum": 0, "type": ["integer", "null"]},
+      "value": {"type": ["string", "null"]}
+    },
+    "required": ["condition", "target"],
+    "type": "object"
+  }
+}

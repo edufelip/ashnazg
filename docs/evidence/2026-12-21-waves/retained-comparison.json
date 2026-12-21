@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "comparison_kind": "retained_android_runner_evidence",
+  "source_evidence": "retained_runner_artifacts",
+  "live_execution": "not_performed_by_comparison",
+  "matched_trials": {
+    "platform_profile": "android-35-x86_64",
+    "strategy": "split",
+    "requested_workers": 2,
+    "same_agent_apk_digest": true,
+    "same_fixture_apk_digest": true,
+    "baseline": {
+      "label": "run-14",
+      "kind": "split",
+      "run_id": "636f4366f3d4422295e993bbad551d0c",
+      "status": "passed",
+      "offline_verdict": "passed"
+    },
+    "controlled_failure": {
+      "label": "run-16",
+      "kind": "negative-control",
+      "run_id": "7a1313d4f78e4fa4b6b6521e1cf9de8d",
+      "status": "failed",
+      "offline_verdict": "failed"
+    }
+  },
+  "first_divergence": {
+    "case_id": "fixture.increment",
+    "replica": 0,
+    "step_id": "count-1",
+    "kind": "status",
+    "baseline_status": "passed",
+    "controlled_status": "failed",
+    "baseline_assertion": {"id": "count-1", "status": "passed"},
+    "controlled_assertion": {"id": "count-1", "status": "failed"},
+    "baseline_frame_sha256": "482df99a22d4361e217fba2dba6ed8563b92334acb1e92cbcd9d8de41ae8d6c8",
+    "controlled_frame_sha256": "203adfba1b42f4a7a46be49a011ea27a5a9df5e01ec01d82dbd0a76ae2831839",
+    "baseline_elapsed_ns": 3718521419,
+    "controlled_elapsed_ns": 10302240617,
+    "flow_sha256": {
+      "baseline": "6b68dbeb53ffae325c10d104781e2316a2dc829b505018208db010d16f0eee6e",
+      "controlled": "8784949f8eda99193f7518889e40b8548de5db88e5c73cc7602d20a4fc267af0"
+    }
+  },
+  "grid_locator": {
+    "entry_index": 0,
+    "baseline": {
+      "worker_id": "w0",
+      "observed_step_id": null,
+      "frame_id": "counter",
+      "status": "passed"
+    },
+    "controlled_failure": {
+      "worker_id": "w1",
+      "observed_step_id": "count-1",
+      "frame_id": "counter",
+      "status": "failed"
+    }
+  },
+  "verification": {
+    "baseline_runner_artifact": "verified",
+    "controlled_runner_artifact": "verified",
+    "frame_evidence": "observed_hash_only",
+    "grid": "read_only",
+    "replay": {
+      "execution_kind": "deterministic_verified_runner_replay",
+      "adapter": "disposable_offline_semantic_guest",
+      "artifact_identity": "verified_for_fixture.increment_replica_0",
+      "baseline_status": "passed",
+      "controlled_status": "failed",
+      "live_execution": "not_performed"
+    }
+  }
+}

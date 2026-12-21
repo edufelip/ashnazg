@@ -22,6 +22,8 @@ const RPC_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum GuestError {
+    #[error("invalid UI parameters, request was not dispatched")]
+    InvalidParams,
     #[error("guest connection failed")]
     Connect(#[source] std::io::Error),
     #[error("guest RPC timed out")]
@@ -35,7 +37,11 @@ pub enum GuestError {
     #[error("guest response ID did not match request")]
     Correlation,
     #[error("guest RPC error {code}: {message}")]
-    Remote { code: i64, message: String },
+    Remote {
+        code: i64,
+        message: String,
+        data: Option<Value>,
+    },
     #[error("guest response omitted result")]
     MissingResult,
 }
@@ -160,6 +166,7 @@ impl GuestClient {
                 return Err(GuestError::Remote {
                     code,
                     message: message.to_owned(),
+                    data: error.get("data").cloned(),
                 });
             }
             parsed

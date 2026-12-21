@@ -46,6 +46,14 @@ pub fn validate_loopback_addr(input: &str) -> anyhow::Result<SocketAddr> {
 
 pub fn validate_ui_act(params: &Value) -> anyhow::Result<()> {
     let object = params.as_object().context("params must be an object")?;
+    for key in object.keys() {
+        if !matches!(
+            key.as_str(),
+            "action" | "target" | "text" | "direction" | "expect" | "trace"
+        ) {
+            bail!("unknown ui_act field: {key}");
+        }
+    }
     let action = object
         .get("action")
         .and_then(Value::as_str)
@@ -56,29 +64,7 @@ pub fn validate_ui_act(params: &Value) -> anyhow::Result<()> {
                 .get("target")
                 .and_then(Value::as_object)
                 .context("target is required")?;
-            let selectors = ["testId", "text", "id"]
-                .iter()
-                .filter(|k| target.get(**k).is_some_and(|v| !v.is_null()))
-                .count();
-            if selectors != 1 {
-                bail!("target must contain exactly one of testId, text, or id");
-            }
-            if target.contains_key("id")
-                && target.get("snapshotId").and_then(Value::as_u64).is_none()
-            {
-                bail!("id targets require snapshotId");
-            }
-            if target.contains_key("snapshotId") && !target.contains_key("id") {
-                bail!("snapshotId is only valid with an id selector");
-            }
-            for key in ["testId", "text"] {
-                if target.get(key).is_some_and(|v| !v.is_string()) {
-                    bail!("{key} selector must be a string");
-                }
-            }
-            if target.get("id").is_some_and(|v| !v.is_u64()) {
-                bail!("id selector must be an unsigned integer");
-            }
+            validate_target(target, true)?;
         }
         "back" => {
             if object.contains_key("target") {
@@ -125,9 +111,236 @@ pub fn validate_ui_act(params: &Value) -> anyhow::Result<()> {
     {
         bail!("scroll_to requires a valid direction");
     }
+    if let Some(trace) = object.get("trace")
+        && !trace.is_boolean()
+    {
+        bail!("trace must be a boolean");
+    }
+    if let Some(expect) = object.get("expect") {
+        let expect = expect.as_object().context("expect must be an object")?;
+        let visible = expect
+            .get("visible")
+            .and_then(Value::as_object)
+            .context("expect.visible is required")?;
+        validate_target(visible, true)?;
+        if let Some(timeout) = expect.get("timeoutMs").filter(|value| !value.is_null()) {
+            let timeout = timeout
+                .as_u64()
+                .context("expect.timeoutMs must be an unsigned integer")?;
+            if timeout > 5_000 {
+                bail!("expect.timeoutMs must be between 0 and 5000");
+            }
+        }
+        for key in expect.keys() {
+            if !matches!(key.as_str(), "visible" | "timeoutMs") {
+                bail!("unknown expectation field: {key}");
+            }
+        }
+    }
     let encoded = serde_json::to_vec(params)?;
     if encoded.len() > MAX_RPC_BYTES {
         bail!("params exceed 8 MiB limit");
+    }
+    Ok(())
+}
+
+pub fn validate_ui_snapshot(params: &Value) -> anyhow::Result<()> {
+    let object = params.as_object().context("params must be an object")?;
+    for key in object.keys() {
+        if !matches!(
+            key.as_str(),
+            "includeInvisible" | "sinceSnapshotId" | "maxBytes" | "trace"
+        ) {
+            bail!("unknown ui_snapshot field: {key}");
+        }
+    }
+    if let Some(include) = object.get("includeInvisible")
+        && !include.is_boolean()
+    {
+        bail!("includeInvisible must be a boolean");
+    }
+    if let Some(id) = object
+        .get("sinceSnapshotId")
+        .filter(|value| !value.is_null())
+        && !id.is_u64()
+    {
+        bail!("sinceSnapshotId must be an unsigned integer");
+    }
+    if let Some(max) = object.get("maxBytes").filter(|value| !value.is_null()) {
+        let max = max
+            .as_u64()
+            .context("maxBytes must be an unsigned integer")?;
+        if !(32_768..=7_500_000).contains(&max) {
+            bail!("maxBytes must be between 32768 and 7500000");
+        }
+    }
+    if let Some(trace) = object.get("trace")
+        && !trace.is_boolean()
+    {
+        bail!("trace must be a boolean");
+    }
+    Ok(())
+}
+
+pub fn validate_ui_screenshot(params: &Value) -> anyhow::Result<()> {
+    let object = params.as_object().context("params must be an object")?;
+    for key in object.keys() {
+        if !matches!(key.as_str(), "format" | "somOverlay" | "trace" | "crop") {
+            bail!("unknown ui_screenshot field: {key}");
+        }
+    }
+    if let Some(format) = object.get("format")
+        && !format.is_null()
+        && !matches!(format.as_str(), Some("png" | "webp"))
+    {
+        bail!("format must be webp or png");
+    }
+    if let Some(overlay) = object.get("somOverlay")
+        && !overlay.is_boolean()
+    {
+        bail!("somOverlay must be a boolean");
+    }
+    if let Some(trace) = object.get("trace")
+        && !trace.is_boolean()
+    {
+        bail!("trace must be a boolean");
+    }
+    if let Some(crop) = object.get("crop") {
+        let crop = crop.as_object().context("crop must be an object")?;
+        let target = crop
+            .get("target")
+            .and_then(Value::as_object)
+            .context("crop.target is required")?;
+        validate_target(target, true)?;
+        let padding = crop
+            .get("paddingPx")
+            .and_then(Value::as_u64)
+            .context("crop.paddingPx must be an unsigned integer")?;
+        if padding > 512 {
+            bail!("crop.paddingPx must be between 0 and 512");
+        }
+        for key in crop.keys() {
+            if !matches!(key.as_str(), "target" | "paddingPx") {
+                bail!("unknown crop field: {key}");
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_ui_wait(params: &Value) -> anyhow::Result<()> {
+    let object = params.as_object().context("params must be an object")?;
+    for key in object.keys() {
+        if !matches!(key.as_str(), "condition" | "target" | "value" | "timeoutMs") {
+            bail!("unknown ui_wait field: {key}");
+        }
+    }
+    let condition = object
+        .get("condition")
+        .and_then(Value::as_str)
+        .context("condition is required")?;
+    if !matches!(condition, "visible" | "disappeared" | "focused" | "value") {
+        bail!("unsupported wait condition");
+    }
+    let target = object
+        .get("target")
+        .and_then(Value::as_object)
+        .context("target is required")?;
+    validate_target(target, true)?;
+    match (condition, object.get("value")) {
+        ("value", Some(value)) if value.is_string() => {}
+        ("value", _) => bail!("value is required for the value condition"),
+        (_, Some(_)) => bail!("value is only valid for the value condition"),
+        _ => {}
+    }
+    if let Some(timeout) = object.get("timeoutMs").filter(|value| !value.is_null()) {
+        let timeout = timeout
+            .as_u64()
+            .context("timeoutMs must be an unsigned integer")?;
+        if timeout > 5_000 {
+            bail!("timeoutMs must be between 0 and 5000");
+        }
+    }
+    Ok(())
+}
+
+fn validate_target(
+    target: &serde_json::Map<String, Value>,
+    allow_scope: bool,
+) -> anyhow::Result<()> {
+    for key in target.keys() {
+        if !matches!(
+            key.as_str(),
+            "testId" | "text" | "id" | "snapshotId" | "scope"
+        ) {
+            bail!("unknown target field: {key}");
+        }
+    }
+    let selectors = ["testId", "text", "id"]
+        .iter()
+        .filter(|k| target.get(**k).is_some_and(|v| !v.is_null()))
+        .count();
+    if selectors != 1 {
+        bail!("target must contain exactly one of testId, text, or id");
+    }
+    if target.contains_key("id") && target.get("snapshotId").and_then(Value::as_u64).is_none() {
+        bail!("id targets require snapshotId");
+    }
+    if target.contains_key("snapshotId") && !target.contains_key("id") {
+        bail!("snapshotId is only valid with an id selector");
+    }
+    for key in ["testId", "text"] {
+        if target.get(key).is_some_and(|v| !v.is_string()) {
+            bail!("{key} selector must be a string");
+        }
+    }
+    if target.get("id").is_some_and(|v| !v.is_u64()) {
+        bail!("id selector must be an unsigned integer");
+    }
+    if !allow_scope && target.contains_key("scope") {
+        bail!("scope is not supported here");
+    }
+    if let Some(scope) = target.get("scope") {
+        let scope = scope.as_object().context("scope must be an object")?;
+        let anchors = ["row", "dialog", "ancestor"]
+            .iter()
+            .filter(|key| scope.get(**key).is_some_and(|value| !value.is_null()))
+            .count();
+        if anchors != 1 {
+            bail!("scope must contain exactly one of row, dialog, or ancestor");
+        }
+        let anchor = ["row", "dialog", "ancestor"]
+            .iter()
+            .find_map(|key| scope.get(*key).and_then(Value::as_object))
+            .context("scope anchor must be an object")?;
+        if anchor.contains_key("id")
+            || anchor.contains_key("snapshotId")
+            || anchor.contains_key("scope")
+        {
+            bail!("scope anchors only support testId or text");
+        }
+        let count = ["testId", "text"]
+            .iter()
+            .filter(|key| anchor.get(**key).is_some_and(|value| !value.is_null()))
+            .count();
+        if count != 1 {
+            bail!("scope anchor must contain exactly one of testId or text");
+        }
+        for key in ["testId", "text"] {
+            if anchor.get(key).is_some_and(|value| !value.is_string()) {
+                bail!("scope {key} must be a string");
+            }
+        }
+        for key in scope.keys() {
+            if !matches!(key.as_str(), "row" | "dialog" | "ancestor") {
+                bail!("unknown scope field: {key}");
+            }
+        }
+        for key in anchor.keys() {
+            if !matches!(key.as_str(), "testId" | "text") {
+                bail!("unknown scope anchor field: {key}");
+            }
+        }
     }
     Ok(())
 }

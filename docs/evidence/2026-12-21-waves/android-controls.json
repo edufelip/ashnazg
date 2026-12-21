@@ -1,0 +1,235 @@
+{
+  "abi": "x86_64",
+  "api": 35,
+  "cleanup": {
+    "forward_removed": true,
+    "packages_stopped": 2,
+    "released": true
+  },
+  "lost_reply": {
+    "android": "accepted",
+    "client": "unknown",
+    "confirmed_by_pixels": true,
+    "counter_after": 1,
+    "counter_before": 0,
+    "requests": 1,
+    "transport": "drop_correlated_guest_reply_after_accepted_native_tap"
+  },
+  "moving": {
+    "confirmed_by_pixels": true,
+    "counter_after": 0,
+    "dispatch": "not_attempted",
+    "distinct_positions": 3,
+    "duration_ms": 2020.721
+  },
+  "phases": {
+    "clock": "host_monotonic_ns",
+    "errors": [],
+    "final_count": 11,
+    "fixture": {
+      "counter_test_id": "dev.ashnazg.fixture:id/increment",
+      "package": "dev.ashnazg.fixture"
+    },
+    "guest": {
+      "operations": {
+        "ui_act": {
+          "phases": {
+            "dispatch": {
+              "count": 10,
+              "max_ms": 148.0,
+              "mean_ms": 126.1,
+              "min_ms": 107.0,
+              "p50_ms": 119.0,
+              "p95_ms": 148.0
+            },
+            "postcondition": {
+              "count": 10,
+              "max_ms": 131.0,
+              "mean_ms": 122.8,
+              "min_ms": 120.0,
+              "p50_ms": 120.0,
+              "p95_ms": 131.0
+            },
+            "snapshot.after": {
+              "count": 10,
+              "max_ms": 107.0,
+              "mean_ms": 30.3,
+              "min_ms": 4.0,
+              "p50_ms": 20.0,
+              "p95_ms": 107.0
+            },
+            "target.geometry": {
+              "count": 10,
+              "max_ms": 145.0,
+              "mean_ms": 132.3,
+              "min_ms": 126.0,
+              "p50_ms": 131.0,
+              "p95_ms": 145.0
+            },
+            "target.resolve": {
+              "count": 10,
+              "max_ms": 12.0,
+              "mean_ms": 4.3,
+              "min_ms": 1.0,
+              "p50_ms": 3.0,
+              "p95_ms": 12.0
+            }
+          }
+        },
+        "ui_screenshot": {
+          "phases": {
+            "screenshot.capture": {
+              "count": 10,
+              "max_ms": 88.0,
+              "mean_ms": 60.7,
+              "min_ms": 34.0,
+              "p50_ms": 60.0,
+              "p95_ms": 88.0
+            },
+            "screenshot.encode": {
+              "count": 10,
+              "max_ms": 129.0,
+              "mean_ms": 82.6,
+              "min_ms": 61.0,
+              "p50_ms": 79.0,
+              "p95_ms": 129.0
+            }
+          }
+        },
+        "ui_snapshot": {
+          "phases": {
+            "snapshot.capture": {
+              "count": 10,
+              "max_ms": 18.0,
+              "mean_ms": 5.8,
+              "min_ms": 1.0,
+              "p50_ms": 3.0,
+              "p95_ms": 18.0
+            }
+          }
+        }
+      },
+      "phases": {
+        "dispatch": {
+          "count": 10,
+          "max_ms": 148.0,
+          "mean_ms": 126.1,
+          "min_ms": 107.0,
+          "p50_ms": 119.0,
+          "p95_ms": 148.0
+        },
+        "postcondition": {
+          "count": 10,
+          "max_ms": 131.0,
+          "mean_ms": 122.8,
+          "min_ms": 120.0,
+          "p50_ms": 120.0,
+          "p95_ms": 131.0
+        },
+        "screenshot.capture": {
+          "count": 10,
+          "max_ms": 88.0,
+          "mean_ms": 60.7,
+          "min_ms": 34.0,
+          "p50_ms": 60.0,
+          "p95_ms": 88.0
+        },
+        "screenshot.encode": {
+          "count": 10,
+          "max_ms": 129.0,
+          "mean_ms": 82.6,
+          "min_ms": 61.0,
+          "p50_ms": 79.0,
+          "p95_ms": 129.0
+        },
+        "snapshot.after": {
+          "count": 10,
+          "max_ms": 107.0,
+          "mean_ms": 30.3,
+          "min_ms": 4.0,
+          "p50_ms": 20.0,
+          "p95_ms": 107.0
+        },
+        "snapshot.capture": {
+          "count": 10,
+          "max_ms": 18.0,
+          "mean_ms": 5.8,
+          "min_ms": 1.0,
+          "p50_ms": 3.0,
+          "p95_ms": 18.0
+        },
+        "target.geometry": {
+          "count": 10,
+          "max_ms": 145.0,
+          "mean_ms": 132.3,
+          "min_ms": 126.0,
+          "p50_ms": 131.0,
+          "p95_ms": 145.0
+        },
+        "target.resolve": {
+          "count": 10,
+          "max_ms": 12.0,
+          "mean_ms": 4.3,
+          "min_ms": 1.0,
+          "p50_ms": 3.0,
+          "p95_ms": 12.0
+        }
+      }
+    },
+    "host": {
+      "operations": {
+        "sample": {
+          "count": 10,
+          "max_ms": 831.291,
+          "mean_ms": 629.352,
+          "min_ms": 517.002,
+          "p50_ms": 620.962,
+          "p95_ms": 831.291
+        },
+        "ui_act": {
+          "count": 10,
+          "max_ms": 527.461,
+          "mean_ms": 424.885,
+          "min_ms": 381.836,
+          "p50_ms": 410.386,
+          "p95_ms": 527.461
+        },
+        "ui_screenshot": {
+          "count": 10,
+          "max_ms": 290.771,
+          "mean_ms": 190.816,
+          "min_ms": 125.57,
+          "p50_ms": 203.716,
+          "p95_ms": 290.771
+        },
+        "ui_snapshot": {
+          "count": 10,
+          "max_ms": 27.234,
+          "mean_ms": 13.179,
+          "min_ms": 4.996,
+          "p50_ms": 12.354,
+          "p95_ms": 27.234
+        }
+      }
+    },
+    "initial_count": 1,
+    "iterations_completed": 10,
+    "iterations_requested": 10,
+    "metadata_only": true,
+    "raw_payloads": false,
+    "schema_version": 1,
+    "status": "passed",
+    "trace_requested": true
+  },
+  "sha256": {
+    "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "binary": "0c75e112cb65bab6ff6d21e79bbe5320c47e134b055bac2156218912faaedbb8",
+    "fixture": "af9028547761cc70825173b6385f4332c98bcd209fc60c62e83d099bead45685"
+  },
+  "stale": {
+    "counter_after": 0,
+    "dispatch": "not_attempted",
+    "numeric_id_reused": true
+  },
+  "version": 1
+}

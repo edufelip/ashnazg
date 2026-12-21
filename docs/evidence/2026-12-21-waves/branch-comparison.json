@@ -1,0 +1,57 @@
+{
+  "expected_counts": [
+    1,
+    2
+  ],
+  "first_divergence": [
+    "fixture.increment",
+    0,
+    "count-1"
+  ],
+  "frame_comparison": {
+    "different_pixels": 0,
+    "path": "recordings/0/frames/count-1.png",
+    "ratio": 0.0,
+    "status": "same"
+  },
+  "observed_count": 1,
+  "schema": 1,
+  "scope": "Native fixture expectation branches on Android API 35 x86_64",
+  "sha256": {
+    "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "binary": "0c75e112cb65bab6ff6d21e79bbe5320c47e134b055bac2156218912faaedbb8",
+    "fixture": "af9028547761cc70825173b6385f4332c98bcd209fc60c62e83d099bead45685"
+  },
+  "trials": [
+    {
+      "branch": "baseline",
+      "dimensions": [
+        970,
+        132
+      ],
+      "frame": "count-1",
+      "manifest_sha256": "09c337ffe2048aa06a56829976923ca07bc59a08320ab120183e5238bf34757f",
+      "owner_matches": true,
+      "run_id": "83dd64c6ec174ad79a36ce6431b9ddc4",
+      "sha256": "ba1838e6aebffecae9ff3afc74590b01a92b3410bbebe8b673c81b8264797e5a",
+      "status": "passed",
+      "step": null,
+      "worker": "w0"
+    },
+    {
+      "branch": "wrong-count",
+      "dimensions": [
+        970,
+        132
+      ],
+      "frame": "count-1",
+      "manifest_sha256": "0fd2477c9f778732723e538755318eb0e1a5d554463e644c5b0d4dc869d2a672",
+      "owner_matches": true,
+      "run_id": "393249e45d6a464bb5bc5cb6bfdafcd0",
+      "sha256": "ba1838e6aebffecae9ff3afc74590b01a92b3410bbebe8b673c81b8264797e5a",
+      "status": "failed",
+      "step": "count-1",
+      "worker": "w0"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"request":{"method":"GET","path":"/mobile/config","headers":{"X-App":"fixture"}},"response":{"status":200,"headers":{"content-type":"application/json"},"body":{"fixture":true}}}

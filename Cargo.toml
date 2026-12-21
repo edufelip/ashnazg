@@ -45,7 +45,6 @@ tower-http = { version = "0.6", features = ["limit"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-[dev-dependencies]
 tempfile = "3"
 
 [[test]]
@@ -59,3 +58,19 @@ path = "rust-tests/build_identity.rs"
 [[test]]
 name = "cli_bootstrap"
 path = "rust-tests/cli_bootstrap.rs"
+
+[[test]]
+name = "session"
+path = "rust-tests/session.rs"
+
+[[test]]
+name = "session_contract"
+path = "rust-tests/session_contract.rs"
+
+[[test]]
+name = "pool"
+path = "rust-tests/pool.rs"
+
+[[test]]
+name = "session_cli"
+path = "rust-tests/session_cli.rs"

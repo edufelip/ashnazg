@@ -1,6 +1,16 @@
 <resources>
+    <item name="fixture_title" type="id" />
+    <item name="profile_continue" type="id" />
     <item name="increment" type="id" />
     <item name="frame_marker" type="id" />
     <item name="input" type="id" />
     <item name="password" type="id" />
+    <item name="left_panel" type="id" />
+    <item name="right_panel" type="id" />
+    <item name="saved_label" type="id" />
+    <item name="guest_isolation_status" type="id" />
+    <item name="guest_isolation_inspect" type="id" />
+    <item name="guest_isolation_seed" type="id" />
+    <item name="guest_isolation_clear" type="id" />
+    <item name="deep_link_route" type="id" />
 </resources>

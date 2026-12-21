@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "case_id": "fixture.increment",
+  "requires": [
+    "ui.tree",
+    "ui.tap"
+  ],
+  "steps": [
+    {
+      "op": "assert_text",
+      "id": "count-0",
+      "target": {
+        "testId": "dev.ashnazg.fixture:id/increment"
+      },
+      "equals": "Count: 0"
+    },
+    {
+      "op": "tap",
+      "id": "increment",
+      "target": {
+        "testId": "dev.ashnazg.fixture:id/increment"
+      }
+    },
+    {
+      "op": "assert_text",
+      "id": "count-1",
+      "target": {
+        "testId": "dev.ashnazg.fixture:id/increment"
+      },
+      "equals": "Count: 1"
+    }
+  ]
+}

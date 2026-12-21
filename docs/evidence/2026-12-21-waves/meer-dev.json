@@ -1,0 +1,271 @@
+{
+  "app": "com.edufelip.meer.dev",
+  "attempts": [
+    {
+      "accepted_actions": 0,
+      "apk_sha256": "124bea55f2e45f07e2af1671c1f80f4dccf99a884087d444890ec7cb1b3bb00d",
+      "attempt": 1,
+      "backend": "adb",
+      "checkpoints": [],
+      "failure": "JourneyError",
+      "map": "disabled",
+      "observed": {
+        "bundle": 0,
+        "metro_manifest": 0,
+        "mock_login": 0
+      },
+      "reason": "existing Meer installation preserved",
+      "services": "local_test_double",
+      "stage": "preflight",
+      "status": "incomplete",
+      "verified_install": false,
+      "verified_release": true,
+      "verified_uninstall": false
+    },
+    {
+      "accepted_actions": 0,
+      "apk_sha256": "7c19b865c3068d1e462c9e2986a4f6c56811b12b8f28eb358f001bdf30256baf",
+      "attempt": 2,
+      "backend": "adb",
+      "checkpoints": [],
+      "failure": "HarnessError",
+      "map": "disabled",
+      "observed": {
+        "bundle": 0,
+        "metro_manifest": 0,
+        "mock_login": 0
+      },
+      "services": "local_test_double",
+      "stage": "preflight",
+      "status": "incomplete",
+      "verified_install": false,
+      "verified_release": true,
+      "verified_uninstall": false
+    },
+    {
+      "accepted_actions": 0,
+      "apk_sha256": "7c19b865c3068d1e462c9e2986a4f6c56811b12b8f28eb358f001bdf30256baf",
+      "attempt": 3,
+      "backend": "adb",
+      "checkpoints": [],
+      "failure": "JourneyError",
+      "last_markers": [
+        "app-root",
+        "login-email-input",
+        "login-password-input",
+        "login-submit-button"
+      ],
+      "map": "disabled",
+      "observed": {
+        "bundle": 1,
+        "bundle_bytes": 20408660,
+        "bundle_transport_sha256": "9ff81edf927fdd20cf2e578d2390a0328c541f944ed45a948b21d6e27c1c5990",
+        "metro_manifest": 1,
+        "mock_login": 0
+      },
+      "reason": "required unique selectors were not observed",
+      "services": "local_test_double",
+      "stage": "metro_readiness",
+      "status": "incomplete",
+      "verified_install": true,
+      "verified_release": true,
+      "verified_uninstall": true
+    },
+    {
+      "accepted_actions": 0,
+      "apk_sha256": "7c19b865c3068d1e462c9e2986a4f6c56811b12b8f28eb358f001bdf30256baf",
+      "attempt": 4,
+      "backend": "adb",
+      "checkpoints": [],
+      "failure": "IntegrationFailure",
+      "last_markers": [],
+      "last_observation": {
+        "complete": true,
+        "duplicates": [],
+        "nodes": 2
+      },
+      "map": "disabled",
+      "observed": {
+        "bundle": 0,
+        "metro_manifest": 1,
+        "mock_login": 0
+      },
+      "services": "local_test_double",
+      "stage": "metro_readiness",
+      "status": "incomplete",
+      "verified_install": true,
+      "verified_release": true,
+      "verified_uninstall": true
+    },
+    {
+      "accepted_actions": 3,
+      "apk_sha256": "7c19b865c3068d1e462c9e2986a4f6c56811b12b8f28eb358f001bdf30256baf",
+      "attempt": 5,
+      "backend": "adb",
+      "checkpoints": [
+        {
+          "frame_sha256": "2bbe53fa5f1eaf896ea6132b2e3bc76ae755f9a835b08e23799d0f967db11817",
+          "name": "login",
+          "snapshot_id": 14
+        }
+      ],
+      "failure": "JourneyError",
+      "last_markers": [],
+      "last_observation": {
+        "complete": true,
+        "duplicates": [],
+        "nodes": 8
+      },
+      "map": "disabled",
+      "observed": {
+        "bundle": 1,
+        "bundle_bytes": 20408661,
+        "bundle_transport_sha256": "7bc1439285bc788288a5a90551d5fa95f9a0ff5b104e26041f36aff7f20d7080",
+        "metro_manifest": 1,
+        "mock_login": 1
+      },
+      "reason": "required unique selectors were not observed",
+      "services": "local_test_double",
+      "source_after": "1b11e48428beda2bb7ed882d2d090f560f270eb3ca6885528c3bc0f1c52d0f54",
+      "source_before": "1b11e48428beda2bb7ed882d2d090f560f270eb3ca6885528c3bc0f1c52d0f54",
+      "stage": "mock_login",
+      "status": "incomplete",
+      "verified_install": true,
+      "verified_release": true,
+      "verified_uninstall": true
+    },
+    {
+      "accepted_actions": 6,
+      "apk_sha256": "7c19b865c3068d1e462c9e2986a4f6c56811b12b8f28eb358f001bdf30256baf",
+      "attempt": 6,
+      "backend": "adb",
+      "checkpoints": [
+        {
+          "frame_sha256": "2bbe53fa5f1eaf896ea6132b2e3bc76ae755f9a835b08e23799d0f967db11817",
+          "name": "login",
+          "snapshot_id": 22
+        },
+        {
+          "frame_sha256": "96b6cdb94877a824e5017036d61db97eea26d3d9d650bfac5f5e8e79d71fe93f",
+          "name": "mock_login",
+          "snapshot_id": 54
+        },
+        {
+          "frame_sha256": "cb00a6f9c548055ece5f034f1b84018f71797e493d64c8e02c12e1241404d8f2",
+          "name": "search",
+          "snapshot_id": 61
+        },
+        {
+          "frame_sha256": "cdb48b517c716a280523f4e352eaf6df0f735adc923df117298a66e18a80f00e",
+          "name": "home",
+          "snapshot_id": 65
+        }
+      ],
+      "last_markers": [
+        "app-root",
+        "home-search-button"
+      ],
+      "last_observation": {
+        "complete": true,
+        "duplicates": [],
+        "focused": true,
+        "nodes": 75
+      },
+      "map": "disabled",
+      "notification_denied": true,
+      "observed": {
+        "bundle": 1,
+        "bundle_bytes": 20409068,
+        "bundle_transport_sha256": "49269bcc38ee42b7be05fd0090c224dde5c703997b53308c7f6e668f49b957e9",
+        "metro_manifest": 1,
+        "mock_login": 1
+      },
+      "services": "local_test_double",
+      "source_after": "1b11e48428beda2bb7ed882d2d090f560f270eb3ca6885528c3bc0f1c52d0f54",
+      "source_before": "1b11e48428beda2bb7ed882d2d090f560f270eb3ca6885528c3bc0f1c52d0f54",
+      "stage": "complete",
+      "status": "passed",
+      "verified_install": true,
+      "verified_release": true,
+      "verified_uninstall": true,
+      "worker_status": {
+        "admitted": true,
+        "backend": "adb",
+        "cleanup": {
+          "device_empty": true,
+          "helpers_empty": true,
+          "state": "clean"
+        },
+        "readiness": "ready"
+      }
+    },
+    {
+      "accepted_actions": 6,
+      "apk_sha256": "7c19b865c3068d1e462c9e2986a4f6c56811b12b8f28eb358f001bdf30256baf",
+      "attempt": 7,
+      "backend": "adb",
+      "checkpoints": [
+        {
+          "frame_sha256": "2bbe53fa5f1eaf896ea6132b2e3bc76ae755f9a835b08e23799d0f967db11817",
+          "name": "login",
+          "snapshot_id": 17
+        },
+        {
+          "frame_sha256": "54827ac38e5eb55bcc54332d2a1bced2acc8b288b08ab83b6fa44763bf86593f",
+          "name": "mock_login",
+          "snapshot_id": 61
+        },
+        {
+          "frame_sha256": "086ae716973c0fc284434aae9bb27bdae9c4c0868413e247cd8e57ebfc8c63d3",
+          "name": "search",
+          "snapshot_id": 65
+        },
+        {
+          "frame_sha256": "a134c451d7a8782d56838c81c8f94205966c4cd420af5090b86586389fd611b7",
+          "name": "home",
+          "snapshot_id": 69
+        }
+      ],
+      "last_markers": [
+        "app-root",
+        "home-search-button"
+      ],
+      "last_observation": {
+        "complete": true,
+        "duplicates": [],
+        "focused": true,
+        "nodes": 75
+      },
+      "map": "disabled",
+      "notification_denied": true,
+      "observed": {
+        "bundle": 1,
+        "bundle_bytes": 20409068,
+        "bundle_transport_sha256": "e019576311576d4d8d1b01673b5309b3354cb8d1cd0cf86cb5ac3e3bcc6cdc0c",
+        "metro_manifest": 1,
+        "mock_login": 1
+      },
+      "services": "local_test_double",
+      "source_after": "1b11e48428beda2bb7ed882d2d090f560f270eb3ca6885528c3bc0f1c52d0f54",
+      "source_before": "1b11e48428beda2bb7ed882d2d090f560f270eb3ca6885528c3bc0f1c52d0f54",
+      "stage": "complete",
+      "status": "passed",
+      "verified_install": true,
+      "verified_release": true,
+      "verified_uninstall": true,
+      "worker_status": {
+        "admitted": true,
+        "backend": "adb",
+        "cleanup": {
+          "device_empty": true,
+          "helpers_empty": true,
+          "state": "clean"
+        },
+        "readiness": "ready"
+      }
+    }
+  ],
+  "export_revision": "a02995896f4b411d6b4f19b16fea9dbfcdec77d4",
+  "schema": 1,
+  "scope": "isolated development client with local service doubles"
+}

@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "session_id": "opaque-session-3",
+  "generation": 7,
+  "owner_id": "runner-clean",
+  "backend": "apple-sim",
+  "mode": "reuse",
+  "readiness": {"state": "stopped", "checked_at": "2026-12-21T00:00:00Z"},
+  "reserve": {"admitted": true, "load_1m": 0},
+  "cleanup": {"state": "clean", "device_empty": true, "helpers_empty": true}
+}

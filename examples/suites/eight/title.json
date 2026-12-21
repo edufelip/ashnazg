@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "case_id": "fixture.title",
+  "requires": [
+    "ui.tree"
+  ],
+  "steps": [
+    {
+      "id": "title",
+      "op": "assert_visible",
+      "target": {
+        "text": "Ashnazg fixture"
+      }
+    }
+  ]
+}

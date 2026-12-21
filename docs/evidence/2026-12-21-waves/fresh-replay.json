@@ -1,0 +1,294 @@
+{
+  "clean_rerun": {
+    "assertions_reproduced": true,
+    "cli_sha256": "34187233a8db70f1da92c449ab0e5a2f99b1666c97c8046c55823fd3fef2c1bf",
+    "elapsed_ns": 242270060099,
+    "first_result_ns": 39568903878,
+    "fresh_sessions": 8,
+    "host_samples": 1206,
+    "host_telemetry_attributable": false,
+    "manifest_sha256": "52a7a615bf5cbbf649214ef0c63959620438be7707afbddc5fb089c1481de1ef",
+    "measurement_scope": "prebooted Android emulator, one worker, through lease release",
+    "run_id": "9b1c5804d77643329fb5768604f07163",
+    "status": "passed",
+    "suite_exit_code": 0,
+    "timings": [
+      {
+        "case": "fixture.increment",
+        "since_request_ms": {
+          "accepted_reply": 38778.486,
+          "admission": 35397.558,
+          "bundle_ready": 36093.708,
+          "capacity_released": 39491.142,
+          "cleanup": 38961.059,
+          "confirmed_state": 38778.504,
+          "first_useful_snapshot": 36967.661,
+          "fresh_pixels": 38946.357,
+          "guest_ready": 35477.991,
+          "input_requested": 37979.343,
+          "install": 35478.154,
+          "last_assertion": 38957.499,
+          "provisioning": 35399.025,
+          "request": 0.0,
+          "startup_pixels": 37587.934
+        }
+      },
+      {
+        "case": "fixture.input",
+        "since_request_ms": {
+          "admission": 39983.346,
+          "bundle_ready": 40529.447,
+          "capacity_released": 46811.985,
+          "cleanup": 42582.307,
+          "first_useful_snapshot": 41376.282,
+          "guest_ready": 40082.042,
+          "install": 40082.289,
+          "last_assertion": 42578.128,
+          "provisioning": 39985.46,
+          "request": 0.0,
+          "startup_pixels": 42005.965
+        }
+      },
+      {
+        "case": "fixture.marker",
+        "since_request_ms": {
+          "admission": 37616.479,
+          "bundle_ready": 38344.676,
+          "capacity_released": 43038.086,
+          "cleanup": 41998.845,
+          "first_useful_snapshot": 39305.081,
+          "guest_ready": 37702.665,
+          "install": 37702.789,
+          "last_assertion": 41995.421,
+          "provisioning": 37618.453,
+          "request": 0.0,
+          "startup_pixels": 39984.188
+        }
+      },
+      {
+        "case": "fixture.password",
+        "since_request_ms": {
+          "admission": 3473.416,
+          "bundle_ready": 4044.543,
+          "capacity_released": 10035.325,
+          "cleanup": 8696.375,
+          "first_useful_snapshot": 4817.962,
+          "guest_ready": 3565.926,
+          "install": 3566.148,
+          "last_assertion": 8692.432,
+          "provisioning": 3474.62,
+          "request": 0.0,
+          "startup_pixels": 5460.449
+        }
+      },
+      {
+        "case": "fixture.start",
+        "since_request_ms": {
+          "admission": 3076.036,
+          "bundle_ready": 3680.536,
+          "capacity_released": 12183.251,
+          "cleanup": 8013.378,
+          "first_useful_snapshot": 4474.365,
+          "guest_ready": 3172.882,
+          "install": 3173.178,
+          "last_assertion": 8009.567,
+          "provisioning": 3077.597,
+          "request": 0.0,
+          "startup_pixels": 5105.254
+        }
+      },
+      {
+        "case": "fixture.title",
+        "since_request_ms": {
+          "admission": 11374.055,
+          "bundle_ready": 11926.313,
+          "capacity_released": 17355.953,
+          "cleanup": 15701.579,
+          "first_useful_snapshot": 12918.011,
+          "guest_ready": 11467.732,
+          "install": 11467.943,
+          "last_assertion": 15698.753,
+          "provisioning": 11376.98,
+          "request": 0.0,
+          "startup_pixels": 13493.709
+        }
+      },
+      {
+        "case": "fixture.twice",
+        "since_request_ms": {
+          "accepted_reply": 10853.337,
+          "admission": 5927.148,
+          "bundle_ready": 7064.151,
+          "capacity_released": 12166.474,
+          "cleanup": 11043.115,
+          "confirmed_state": 10853.355,
+          "first_useful_snapshot": 7979.361,
+          "fresh_pixels": 11033.314,
+          "guest_ready": 6148.862,
+          "input_requested": 10487.727,
+          "install": 6149.073,
+          "last_assertion": 11039.315,
+          "provisioning": 5928.95,
+          "request": 0.0,
+          "startup_pixels": 8634.827
+        }
+      },
+      {
+        "case": "fixture.unicode",
+        "since_request_ms": {
+          "accepted_reply": 54517.941,
+          "admission": 49698.419,
+          "bundle_ready": 50439.819,
+          "capacity_released": 61034.822,
+          "cleanup": 54525.451,
+          "first_useful_snapshot": 51399.924,
+          "guest_ready": 49794.401,
+          "input_requested": 54277.123,
+          "install": 49794.678,
+          "last_assertion": 54522.61,
+          "provisioning": 49700.414,
+          "request": 0.0,
+          "startup_pixels": 52038.641
+        }
+      }
+    ],
+    "unmeasured": [
+      "preboot",
+      "pool_refill",
+      "cooldown"
+    ],
+    "visual_equivalence": "unassessed",
+    "workload_sha256": "98b1b675fc545a6d7b3fa17cfe3827d1618a327e34326bf1f494ca764adf6a38"
+  },
+  "failure_expected": true,
+  "first_divergence": {
+    "assertions": {
+      "base": [
+        {
+          "id": "count-0",
+          "status": "passed"
+        },
+        {
+          "id": "count-1",
+          "status": "passed"
+        }
+      ],
+      "branch": [
+        {
+          "id": "count-0",
+          "status": "passed"
+        },
+        {
+          "id": "count-1",
+          "status": "failed"
+        }
+      ]
+    },
+    "flow_sha256": {
+      "base": "6b68dbeb53ffae325c10d104781e2316a2dc829b505018208db010d16f0eee6e",
+      "branch": "8784949f8eda99193f7518889e40b8548de5db88e5c73cc7602d20a4fc267af0"
+    },
+    "key": [
+      "fixture.increment",
+      0,
+      "count-1"
+    ],
+    "kind": "status",
+    "status": {
+      "base": "passed",
+      "branch": "failed"
+    }
+  },
+  "frame_hashes_identical_across_failure_runs": false,
+  "inputs": {
+    "abi": "x86_64",
+    "agent": "969207f511c779745a2e7823409be2d237a0faa0e963d9c5ac431633df3e20b0",
+    "api": 35,
+    "backend": "adb",
+    "cleanup_protocol": "adb-v1",
+    "fixture": "d8430647d2d689350aaa58bd305ca26457e4a2517b18615a0635fc6923835f31",
+    "mode": "relaunch",
+    "profile": "android-35-x86_64"
+  },
+  "rerun_check": {
+    "assertions_reproduced": true,
+    "fresh_sessions": 8,
+    "status": "failed",
+    "suite_exit_code": 1,
+    "visual_equivalence": "unassessed",
+    "workload_sha256": "f206c5a42a458fc620e77ea527c10169997aad3334f4657d753ef18fe5fda13f"
+  },
+  "schema": 1,
+  "scope": "Android Native fixture, matching APKs, same ordered suite, one worker",
+  "trials": [
+    {
+      "elapsed_ns": 25886089215,
+      "exit_code": 0,
+      "grid": {
+        "frame_id": "counter",
+        "status": "passed",
+        "step_id": null,
+        "worker_id": "w0"
+      },
+      "increment_frame_hashes": [
+        "706c93ec5e20d3b50cedd97429028f4ad34d83f30ac1e9a8890cdeeebb2668f0",
+        "d8ae388f2b475d46394ac89159b3f0ff3c4cc98b2d76e32cfdfb7c424dbc14ce"
+      ],
+      "kind": "baseline",
+      "manifest_sha256": "92caa202b999ccbe5aa838f8cce26832646edb707f5b5cdb53b05b6be2c03a4d",
+      "passed": 8,
+      "run_id": "e1b47119db6c471299e5ecd625e0da55",
+      "verdict": "passed",
+      "verified_teardowns": 8,
+      "worker_sessions": 8,
+      "workload_sha256": "98b1b675fc545a6d7b3fa17cfe3827d1618a327e34326bf1f494ca764adf6a38"
+    },
+    {
+      "cli_sha256": "34187233a8db70f1da92c449ab0e5a2f99b1666c97c8046c55823fd3fef2c1bf",
+      "elapsed_ns": 132741049638,
+      "exit_code": 1,
+      "grid": {
+        "frame_id": "counter",
+        "status": "failed",
+        "step_id": "count-1",
+        "worker_id": "w0"
+      },
+      "increment_frame_hashes": [
+        "b5176f9b3dfef26a365c768fb0dc2f156da3d1b7545fb0e165528a6aaa947ebe",
+        "fa196f14613fae25025939e53759c9de1f133c1d7a45df149f447cc7b00c4589"
+      ],
+      "kind": "controlled_failure",
+      "manifest_sha256": "ca48b9ddebdb2369c17d9dbd02d2304cab174be593900c4fe324fe970fcc68ab",
+      "passed": 7,
+      "run_id": "4c4a32080bc843b59412a08edce4d580",
+      "verdict": "failed",
+      "verified_teardowns": 8,
+      "worker_sessions": 8,
+      "workload_sha256": "f206c5a42a458fc620e77ea527c10169997aad3334f4657d753ef18fe5fda13f"
+    },
+    {
+      "cli_sha256": "34187233a8db70f1da92c449ab0e5a2f99b1666c97c8046c55823fd3fef2c1bf",
+      "elapsed_ns": 75252458328,
+      "exit_code": 1,
+      "grid": {
+        "frame_id": "counter",
+        "status": "failed",
+        "step_id": "count-1",
+        "worker_id": "w0"
+      },
+      "increment_frame_hashes": [
+        "a896c6e02770c77864e2460e95c632673ac2eee6cdf7fe47dc9e4bf9e11609f2",
+        "a96ff4ced0e7fb244ecb1b8f1e9a41ade53060eebbab5660fa621c0825e1c2c0"
+      ],
+      "kind": "fresh_rerun",
+      "manifest_sha256": "6aa2e9d2438aa1844d1bcf67d9071ca85a72005a63ab66019d5e8b066fa27199",
+      "passed": 7,
+      "run_id": "b9e31208076b4d1a958a2afcf28f811b",
+      "verdict": "failed",
+      "verified_teardowns": 8,
+      "worker_sessions": 8,
+      "workload_sha256": "f206c5a42a458fc620e77ea527c10169997aad3334f4657d753ef18fe5fda13f"
+    }
+  ],
+  "visual_equivalence": "unassessed"
+}

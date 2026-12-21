@@ -1,0 +1,82 @@
+{
+  "block_seconds": 1.5,
+  "by_requested_hz": {
+    "0": {
+      "actions": 18,
+      "elapsed_seconds": 13.500701,
+      "groups": 9,
+      "late_frames": 0,
+      "runs": 3,
+      "screenshots": 0,
+      "semantic_latency_ms": {
+        "count": 18,
+        "max_ms": 906.726,
+        "mean_ms": 587.516,
+        "min_ms": 429.033,
+        "p50_ms": 520.222,
+        "p95_ms": 906.726
+      },
+      "status": "passed",
+      "traffic_bytes": 0,
+      "traffic_bytes_per_second": 0.0,
+      "valid_bytes": 0,
+      "viewer_requests": 0
+    },
+    "30": {
+      "actions": 18,
+      "elapsed_seconds": 18.052058,
+      "groups": 9,
+      "late_frames": 9,
+      "runs": 3,
+      "screenshots": 27,
+      "semantic_latency_ms": {
+        "count": 18,
+        "max_ms": 601.469,
+        "mean_ms": 515.456,
+        "min_ms": 432.767,
+        "p50_ms": 500.681,
+        "p95_ms": 601.469
+      },
+      "status": "passed",
+      "traffic_bytes": 2888799,
+      "traffic_bytes_per_second": 160026.016,
+      "valid_bytes": 2888799,
+      "viewer_requests": 27
+    },
+    "5": {
+      "actions": 18,
+      "elapsed_seconds": 18.45916,
+      "groups": 9,
+      "late_frames": 9,
+      "runs": 3,
+      "screenshots": 28,
+      "semantic_latency_ms": {
+        "count": 18,
+        "max_ms": 725.625,
+        "mean_ms": 532.916,
+        "min_ms": 439.397,
+        "p50_ms": 504.447,
+        "p95_ms": 725.625
+      },
+      "status": "passed",
+      "traffic_bytes": 2965462,
+      "traffic_bytes_per_second": 160649.889,
+      "valid_bytes": 2965462,
+      "viewer_requests": 28
+    }
+  },
+  "claims": "Diagnostic only. Requested rates are upper bounds on attempts. No latency equivalence or traffic saving is established.",
+  "final_counts": [
+    18,
+    18,
+    18
+  ],
+  "runs": 3,
+  "schema": 1,
+  "sha256": {
+    "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "binary": "59f1c046a34e415e2e2412f86b3c4ca098fd348ea6287869b13a270562dc8ac4",
+    "fixture": "18b23f46bff230ca911c3ee8abbe1cbe48ea361aeb090b276a079f1274d3ef01"
+  },
+  "status": "passed"
+}

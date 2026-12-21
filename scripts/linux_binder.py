@@ -12,11 +12,61 @@ import stat
 import struct
 import subprocess
 import uuid
+import hashlib
+import re
 
 NAMES = ('binder', 'hwbinder', 'vndbinder')
 # Linux UAPI binderfs.h: _IOWR('b', 1, struct binderfs_device).
 # char name[256], __u32 major, __u32 minor; Linux generic ioctl encoding.
 BINDER_CTL_ADD = (3 << 30) | (264 << 16) | (ord('b') << 8) | 1
+PRIVATE_POOL_MODE = 'private-guest-binderfs'
+
+
+def validate_pool_fixture(state: dict, *, slot_id: str, bootstrap: Path,
+                          adb_port: int, used_ports: set[int] | None = None) -> dict:
+    """Validate a slot-local Binderfs receipt before a pooled guest launches.
+
+    This is intentionally read-only.  It does not mount Binderfs, create nodes
+    or inspect a host device.  The caller may use the returned digest in the
+    launch receipt and must still perform the actual guest bootstrap check.
+    """
+    if not isinstance(state, dict):
+        raise RuntimeError('Binder fixture receipt must be an object')
+    if not isinstance(slot_id, str) or not re.fullmatch(r'slot-[0-9]{2}', slot_id):
+        raise RuntimeError('invalid Binder fixture slot identity')
+    if state.get('slot_id') != slot_id:
+        raise RuntimeError('Binder fixture slot identity does not match receipt')
+    try:
+        run_id = str(uuid.UUID(str(state.get('run_id'))))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise RuntimeError('invalid Binder fixture run identity') from exc
+    if type(adb_port) is not int or not 1 <= adb_port <= 65535:
+        raise RuntimeError('invalid Binder fixture ADB port')
+    if used_ports is not None and adb_port in used_ports:
+        raise RuntimeError('duplicate Binder fixture ADB port')
+    bootstrap = Path(bootstrap)
+    if bootstrap.is_symlink():
+        raise RuntimeError('Binder bootstrap symlink is not trusted')
+    try:
+        info = bootstrap.lstat()
+    except OSError as exc:
+        raise RuntimeError('Binder bootstrap is unavailable') from exc
+    if not stat.S_ISREG(info.st_mode) or not os.access(bootstrap, os.X_OK):
+        raise RuntimeError('Binder bootstrap must be a regular executable')
+    if any(char in str(bootstrap) for char in ',\n\r'):
+        raise RuntimeError('Binder bootstrap path is unsafe')
+    if state.get('binder_mode') != PRIVATE_POOL_MODE:
+        raise RuntimeError('shared host Binder device is not allowed for a pool slot')
+    if state.get('bootstrap') is not None and Path(state['bootstrap']) != bootstrap:
+        raise RuntimeError('Binder bootstrap path does not match receipt')
+    digest = hashlib.sha256(bootstrap.read_bytes()).hexdigest()
+    if state.get('bootstrap_sha256') not in (None, digest):
+        raise RuntimeError('Binder bootstrap digest does not match receipt')
+    if state.get('mountpoint') and Path(str(state['mountpoint'])).is_symlink():
+        raise RuntimeError('Binder fixture mountpoint is a symlink')
+    return {'qualified': True, 'slot_id': slot_id, 'run_id': run_id,
+            'binder_mode': PRIVATE_POOL_MODE, 'adb_port': adb_port,
+            'bootstrap': str(bootstrap), 'bootstrap_sha256': digest}
 
 
 def is_character(path: Path) -> bool:
