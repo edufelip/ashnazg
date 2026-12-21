@@ -1,0 +1,19 @@
+{
+  "base": {
+    "sha256": "36091efacd083c1cf5a8c837272530bff4fc72db1fbfdef559f52de0d890bca4",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/alpine-minirootfs-3.22.8-aarch64.tar.gz"
+  },
+  "indexes": [
+    {
+      "filename": "APKINDEX.3ec923cb.tar.gz",
+      "repository": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main",
+      "sha256": "4e8351dc2616f4f206ffffdf86d266a537e22a9ddfea3890533fa28178e25944"
+    },
+    {
+      "filename": "APKINDEX.96d0d294.tar.gz",
+      "repository": "https://dl-cdn.alpinelinux.org/alpine/v3.22/community",
+      "sha256": "2023c4a13f6e14313bb5a33475d1c0da55e2cae882363898e6f7b72042e7a87e"
+    }
+  ],
+  "source": "Alpine v3.22 repositories; native apk update authenticated the original indexes using the pinned rootfs keys; native apk add verified package signatures and dependency closure offline."
+}
