@@ -19,14 +19,24 @@ not edit the repository or claim to be a reviewed lock.
 ## Current authenticated snapshot
 
 `runtime/microvm/packages.lock.json` preserves the unaltered 133-package proposal
-from [native ARM64 run 43749525239](https://github.com/edufelip/ashnazg/actions/runs/43749525239)
-on source `25ac74901621aa856b24fda234fcdbcbfe0f2452`. Its SHA-256 is
-`3d7ffc8aee731e11df9edcbdee5efb8fbdf90bcb953177305133d0ac2b9b30d3`.
+from [native ARM64 run 50919943486](https://github.com/edufelip/ashnazg/actions/runs/50919943486)
+on source `4f4822bffc6b6b840c967f795d38d6f46b6c1f60`. Its SHA-256 is
+`78b4b4c11d65f3446e5b584b4c943ca82e2fe279e956159d762ff46a71c46cce`.
 The run authenticated both repository indexes and completed the offline signed
 installation. An independent portable fetch also verified every locked APK
 against its recorded size, SHA-256, and `.PKGINFO` identity. Raw summary and index evidence are retained under
-`docs/evidence/guest-packages-43749525239/`. This snapshot unblocks the guest build;
+`docs/evidence/guest-packages-50919943486/`. This snapshot unblocks the guest build;
 it does not establish a successful kernel build or VM boot.
+
+It replaces the snapshot from [run 43749525239](https://github.com/edufelip/ashnazg/actions/runs/43749525239),
+whose evidence stays under `docs/evidence/guest-packages-43749525239/`. Alpine
+removes superseded package files from its v3.22 repositories, so an older lock
+stops downloading and the guest build fails with HTTP 404. Run the proposal
+workflow again when that happens.
+
+`runtime/microvm/sources.lock.json` still describes the previous snapshot. The
+release source sidecar checks that binding and refuses this lock until the
+source collection is repeated for it. Do that before preparing a release.
 
 ## Use a reviewed lock
 
