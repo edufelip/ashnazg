@@ -1,0 +1,6 @@
+{
+  "workflow_run": "https://github.com/edufelip/ashnazg/actions/runs/50919943486",
+  "source_sha": "4f4822bffc6b6b840c967f795d38d6f46b6c1f60",
+  "lock_sha256": "78b4b4c11d65f3446e5b584b4c943ca82e2fe279e956159d762ff46a71c46cce",
+  "qualification": "Authenticated native package resolution and offline signature/dependency installation; no kernel build or VM boot proof."
+}

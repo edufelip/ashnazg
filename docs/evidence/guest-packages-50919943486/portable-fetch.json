@@ -1,0 +1,6 @@
+{
+  "package_count": 133,
+  "architecture": "aarch64",
+  "lock_sha256": "78b4b4c11d65f3446e5b584b4c943ca82e2fe279e956159d762ff46a71c46cce",
+  "verification": "Independent HTTPS fetch plus exact size, SHA-256 and .PKGINFO identity checks for every locked APK; native signature validation is provided by the hosted proposal run, not this Linux x86_64 check."
+}
