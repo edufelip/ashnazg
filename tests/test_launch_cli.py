@@ -51,7 +51,7 @@ class LaunchCliTests(unittest.TestCase):
         if hold:
             args.append("--hold-ready")
         if executing:
-            # An existing output directory causes refusal before admission.
+            # Even with all dependencies installed, refuse before admission.
             args += ["--serial", "emulator-5590", "--output", "flows"]
         result = subprocess.run([self.binary, "run", *args], cwd=self.root, env=self.env,
                                 input="", timeout=15, capture_output=True, text=True)
@@ -60,13 +60,26 @@ class LaunchCliTests(unittest.TestCase):
         self.assertFalse((self.root / ".ashnazg-admission").exists())
         return json.loads(result.stdout)
 
+    def assert_preflight_refusal(self, *, hold=False):
+        # The CLI uses isolated python3 from PATH, which can have different
+        # packages from the test process. Pixel support is checked before output.
+        probe = subprocess.run(
+            ["python3", "-I", "-B", "-c",
+             "try:\n    from PIL import Image\nexcept ImportError:\n    raise SystemExit(2)"],
+            cwd=self.root, env=self.env, timeout=15, capture_output=True, text=True)
+        self.assertIn(probe.returncode, (0, 2), probe.stderr)
+        reason = "FileExistsError" if probe.returncode == 0 else "PillowRequired"
+        result = self.launch(executing=True, hold=hold, expected=2)
+        self.assertEqual(result, {"status": "blocked", "reason": reason})
+        self.assertEqual(list(self.flow.parent.iterdir()), [self.flow])
+
     def test_only_explicit_adb_can_reach_live_preflight(self):
         plan = self.launch()
         self.assertTrue(plan["eligible_for_launch"])
         self.assertTrue(plan["requires_live_preflight"])
         self.assertEqual(plan["backend"], "adb")
         self.assertIsNone(plan["endpoints"])
-        self.assertEqual(self.launch(executing=True, expected=2)["reason"], "FileExistsError")
+        self.assert_preflight_refusal()
         for backend in ("google-apksim", "aglose-apksim", "auto", "redroid"):
             self.request["backend"] = backend
             self.assertFalse(self.launch(expected=2)["eligible_for_launch"])
@@ -80,7 +93,7 @@ class LaunchCliTests(unittest.TestCase):
         refusal = self.launch(True, True, 2)
         self.assertIn("held_launch_requires_workload_sha256", refusal["reasons"])
         self.request["workload_sha256"] = held["workload_sha256"]
-        self.assertEqual(self.launch(True, True, 2)["reason"], "FileExistsError")
+        self.assert_preflight_refusal(hold=True)
         self.flow.write_bytes(self.flow.read_bytes().replace(b"Count: 1", b"Count: 2"))
         self.assertFalse(self.launch(True, True, 2)["eligible_for_launch"])
 
