@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "scope": "Private Linux x86Sim pool trial",
+  "engine": "0.13.1",
+  "status": "blocked",
+  "admission": {
+    "active_ci_workers": 0,
+    "load_1m": 6.06,
+    "memory_available_kib": 19355816,
+    "admitted": true
+  },
+  "observations": [
+    {
+      "step": "pool template creation",
+      "result": "read-only runtime rejected a LaunchAngels template write"
+    },
+    {
+      "step": "first boot using a private writable copy of LaunchAngels",
+      "result": "Darling user namespace unavailable before guest readiness"
+    },
+    {
+      "step": "stock installed engine in the isolated environment",
+      "result": "namespace preflight refused to start a device"
+    }
+  ],
+  "namespace_checks": {
+    "host": ["passed", "passed"],
+    "isolated_trial": ["operation not permitted", "operation not permitted"]
+  },
+  "verified_allocations": 0,
+  "erase_verified": false,
+  "reacquisition_verified": false,
+  "host_policy_changed": false,
+  "shared_pool_used": false
+}

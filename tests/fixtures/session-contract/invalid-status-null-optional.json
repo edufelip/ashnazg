@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "session_id": "opaque-session",
+  "generation": 1,
+  "owner_id": "runner",
+  "backend": "x86sim",
+  "mode": "fresh",
+  "build": null,
+  "readiness": {"state": "unknown", "checked_at": null},
+  "reserve": {"admitted": false},
+  "cleanup": {"state": "unknown"}
+}

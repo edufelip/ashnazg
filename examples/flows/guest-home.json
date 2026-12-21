@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "case_id": "guest.home",
+  "requires": ["ui.tree", "ui.tap"],
+  "steps": [
+    {"id": "enter", "op": "tap", "target": {"testId": "login-guest-cta"}},
+    {"id": "ready", "op": "assert_visible", "target": {"testId": "home-feed"}, "timeout_ms": 5000,
+     "platforms": {"ios": {"target": {"testId": "home-location-place"}}}}
+  ]
+}

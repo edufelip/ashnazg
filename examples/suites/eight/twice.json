@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "case_id": "fixture.twice",
+  "requires": [
+    "ui.tree",
+    "ui.tap"
+  ],
+  "steps": [
+    {
+      "op": "assert_text",
+      "id": "count-0",
+      "target": {
+        "testId": "dev.ashnazg.fixture:id/increment"
+      },
+      "equals": "Count: 0"
+    },
+    {
+      "op": "tap",
+      "id": "once",
+      "target": {
+        "testId": "dev.ashnazg.fixture:id/increment"
+      }
+    },
+    {
+      "op": "assert_text",
+      "id": "count-1",
+      "target": {
+        "testId": "dev.ashnazg.fixture:id/increment"
+      },
+      "equals": "Count: 1"
+    },
+    {
+      "op": "tap",
+      "id": "twice",
+      "target": {
+        "testId": "dev.ashnazg.fixture:id/increment"
+      }
+    },
+    {
+      "op": "assert_text",
+      "id": "count-2",
+      "target": {
+        "testId": "dev.ashnazg.fixture:id/increment"
+      },
+      "equals": "Count: 2"
+    }
+  ]
+}

@@ -69,6 +69,28 @@
         ],
         "type": "string"
       },
+      "ExpectParams": {
+        "additionalProperties": false,
+        "properties": {
+          "timeoutMs": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": ["integer", "null"]
+          },
+          "visible": {"$ref": "#/$defs/Target"}
+        },
+        "required": ["visible"],
+        "type": "object"
+      },
+      "ScopeParams": {
+        "additionalProperties": false,
+        "properties": {
+          "ancestor": {"anyOf": [{"$ref": "#/$defs/Target"}, {"type": "null"}]},
+          "dialog": {"anyOf": [{"$ref": "#/$defs/Target"}, {"type": "null"}]},
+          "row": {"anyOf": [{"$ref": "#/$defs/Target"}, {"type": "null"}]}
+        },
+        "type": "object"
+      },
       "Target": {
         "additionalProperties": false,
         "properties": {
@@ -98,6 +120,12 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "scope": {
+            "anyOf": [
+              {"$ref": "#/$defs/ScopeParams"},
+              {"type": "null"}
             ]
           }
         },
@@ -135,6 +163,16 @@
           "string",
           "null"
         ]
+      },
+      "expect": {
+        "anyOf": [
+          {"$ref": "#/$defs/ExpectParams"},
+          {"type": "null"}
+        ]
+      },
+      "trace": {
+        "default": false,
+        "type": "boolean"
       }
     },
     "required": [
@@ -144,12 +182,45 @@
   },
   "ui_screenshot": {
     "$defs": {
+      "CropParams": {
+        "additionalProperties": false,
+        "properties": {
+          "paddingPx": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "target": {"$ref": "#/$defs/Target"}
+        },
+        "required": ["target", "paddingPx"],
+        "type": "object"
+      },
       "ScreenshotFormat": {
         "enum": [
           "webp",
           "png"
         ],
         "type": "string"
+      },
+      "ScopeParams": {
+        "additionalProperties": false,
+        "properties": {
+          "ancestor": {"anyOf": [{"$ref": "#/$defs/Target"}, {"type": "null"}]},
+          "dialog": {"anyOf": [{"$ref": "#/$defs/Target"}, {"type": "null"}]},
+          "row": {"anyOf": [{"$ref": "#/$defs/Target"}, {"type": "null"}]}
+        },
+        "type": "object"
+      },
+      "Target": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {"format": "uint64", "minimum": 0, "type": ["integer", "null"]},
+          "scope": {"anyOf": [{"$ref": "#/$defs/ScopeParams"}, {"type": "null"}]},
+          "snapshotId": {"format": "uint64", "minimum": 0, "type": ["integer", "null"]},
+          "testId": {"type": ["string", "null"]},
+          "text": {"type": ["string", "null"]}
+        },
+        "type": "object"
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -163,11 +234,22 @@
           {
             "type": "null"
           }
-        ]
+        ],
+        "default": null
       },
       "somOverlay": {
         "default": false,
         "type": "boolean"
+      },
+      "trace": {
+        "default": false,
+        "type": "boolean"
+      },
+      "crop": {
+        "anyOf": [
+          {"$ref": "#/$defs/CropParams"},
+          {"type": "null"}
+        ]
       }
     },
     "type": "object"
@@ -177,6 +259,20 @@
     "additionalProperties": false,
     "properties": {
       "includeInvisible": {
+        "default": false,
+        "type": "boolean"
+      },
+      "maxBytes": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": ["integer", "null"]
+      },
+      "sinceSnapshotId": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": ["integer", "null"]
+      },
+      "trace": {
         "default": false,
         "type": "boolean"
       }

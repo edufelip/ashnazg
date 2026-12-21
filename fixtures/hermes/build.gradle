@@ -1,0 +1,47 @@
+plugins {
+    id "com.android.application"
+    id "com.facebook.react"
+}
+
+// This target shares the lockfile and Java host with the RN fixture. It has
+// its own application ID, JS entry point, Hermes bytecode and app data.
+react {
+    root = file("../reactnative")
+    reactNativeDir = file("../reactnative/node_modules/react-native")
+    codegenDir = file("../reactnative/node_modules/@react-native/codegen")
+    cliFile = file("../reactnative/node_modules/react-native/cli.js")
+    entryFile = file("index.js")
+    bundleConfig = file("metro.config.js")
+    debuggableVariants = []
+    extraPackagerArgs = ["--max-workers", "2"]
+    autolinkLibrariesWithApp()
+}
+
+android {
+    namespace "com.ashnazg.fixture.reactnative"
+    compileSdk 35
+    ndkVersion "27.1.12297006"
+    buildToolsVersion "35.0.0"
+
+    defaultConfig {
+        applicationId "com.ashnazg.fixture.hermes"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "0.1.0"
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs = ["../reactnative/src/main/java"]
+            res.srcDirs = ["../reactnative/src/main/res"]
+            manifest.srcFile("../reactnative/src/main/AndroidManifest.xml")
+        }
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:1.7.0"
+    implementation "com.facebook.react:react-android"
+    implementation "com.facebook.react:hermes-android"
+}

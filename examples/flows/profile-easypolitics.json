@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "case_id": "profile.easypolitics.signed_out",
+  "requires": ["ui.tree", "ui.tap"],
+  "steps": [
+    {"id": "nav-metodologia", "op": "assert_visible", "target": {"testId": "nav-metodologia"}},
+    {"id": "nav-metodologia.open", "op": "tap", "target": {"testId": "nav-metodologia"}},
+    {"id": "budget-stage-methodology", "op": "assert_visible", "target": {"testId": "budget-stage-initial"}},
+    {"id": "nav-sources", "op": "tap", "target": {"testId": "nav-sources"}},
+    {"id": "sheet-close", "op": "tap", "target": {"testId": "sheet-close"}},
+    {"id": "budget-stage-initial", "op": "assert_visible", "target": {"testId": "budget-stage-initial"}}
+  ]
+}

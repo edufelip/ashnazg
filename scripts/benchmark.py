@@ -182,6 +182,10 @@ def adb_screencap_roundtrip(harness: DeviceHarness) -> bytes:
     return data
 
 
+class NoActiveWindow(IntegrationFailure):
+    """A correlated, read-only observation encountered a window transition."""
+
+
 class McpProcess:
     """One long-lived stdio MCP host process, initialized once for all timed calls."""
     def __init__(self, binary: str, harness: DeviceHarness):
@@ -220,6 +224,11 @@ class McpProcess:
                                              "method": method, "params": params}, separators=(",", ":")) + "\n")
         self.process.stdin.flush()
         response = self.read()
+        if (method == "tools/call" and params.get("name") in ("ui_snapshot", "ui_screenshot")
+                and type(response.get("id")) is int
+                and response == {"jsonrpc": "2.0", "id": request_id,
+                                 "error": {"code": -32000, "message": "no active accessibility window"}}):
+            raise NoActiveWindow("no active accessibility window")
         if response.get("id") != request_id or "error" in response:
             raise IntegrationFailure(f"MCP request {method} failed or lost correlation: {response}")
         return response
@@ -312,6 +321,7 @@ def main() -> int:
             for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
         }
         harness.assert_available()
+        harness.wait_for_stable_configuration()
         agent, fixture = artifact_apks(args.root)
         started = time.perf_counter()
         harness.install(agent, fixture)

@@ -1,4 +1,4 @@
-.PHONY: harness-unit rust-quality android-quality framework-fixtures integration benchmark quality
+.PHONY: harness-unit rust-quality android-quality framework-fixtures hermes-fixture integration benchmark quality
 
 PYTHON ?= python3
 
@@ -17,6 +17,12 @@ android-quality:
 framework-fixtures:
 	cd fixtures/reactnative && npm ci
 	cd fixtures && ./gradlew :compose:assembleDebug :reactnative:assembleDebug
+
+hermes-fixture:
+	cd fixtures/reactnative && npm ci
+	cd fixtures && ./gradlew -PashnazgHermesFixture=true :hermes:assembleDebug
+	install -D -m 0600 fixtures/hermes/build/outputs/apk/debug/hermes-debug.apk artifacts/fixtures/hermes.apk
+	sha256sum artifacts/fixtures/hermes.apk
 
 integration:
 	$(PYTHON) scripts/integration.py

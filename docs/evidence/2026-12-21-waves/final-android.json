@@ -1,0 +1,148 @@
+{
+  "framework": {
+    "hermes_sentinel": "ashnazg.hermes.v1",
+    "hermes_sha256": "cf08cf84baabc6fe5b5fcf107345e2952516271a369db6692fe4a1a988b6c6f1",
+    "images": {
+      "compose.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "5ebb49e4a2c671d78f76c7ea965574a535844a07c7a84582bb2401ed9c0a5fcb"
+      },
+      "fixture-overlay.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "baaf7a604c13d4f1e7f07fd873a77fc576f6512a9d83f2fa494a304b0def5b98"
+      },
+      "fixture.webp": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "1101d695173ee2fd5137609a17e3033d1f2ad9483643a8d5db1c59f987db80bd"
+      },
+      "hermes.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "b2a299a74b1930a0dba67d7e78c0c09fa0e946ea5ac86535c14e107037f8440a"
+      },
+      "mcp-crop.png": {
+        "dimensions": [
+          978,
+          140
+        ],
+        "sha256": "cdee4d8b6d6f6cacc19670b1671e6bbdf66d03d18f4271e79919d10dd5c276af"
+      },
+      "mcp-screenshot.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "eff4527e55bb494014e97067715cc0be85f0f73544660eb707d1fa657bcd3f60"
+      },
+      "react-native.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "e920d09241961912bd792a09da9e432c677c3712e4f12849f09f0b467d558201"
+      }
+    },
+    "mcp": [
+      "mcp_http_rejects_unauthenticated_request",
+      "mcp_http_authenticated_initialize_list_snapshot",
+      "mcp_initialize_and_tools_list",
+      "mcp_snapshot",
+      "mcp_ui_act_type_clear_deep_link_back",
+      "mcp_app_logs",
+      "mcp_app_install_without_launch",
+      "mcp_app_install_autodetect_and_launch",
+      "mcp_invalid_action_and_unknown_tool",
+      "mcp_screenshot_image",
+      "mcp_crop_and_trace",
+      "mcp_extended_discovery",
+      "mcp_single_tap_postcondition",
+      "mcp_snapshot_budget",
+      "mcp_counter_delta",
+      "mcp_wait_positive_negative",
+      "mcp_missing_base_recovery",
+      "mcp_scoped_duplicate_buttons",
+      "mcp_button_replacement_delta",
+      "mcp_reconstruct_semantics",
+      "mcp_long_list_budget_recovery"
+    ],
+    "rpc": [
+      "ping",
+      "semantic_snapshot",
+      "password_redaction_and_clear_type",
+      "persistent_correlation",
+      "tap_and_updated_count",
+      "screenshot_mark_freshness",
+      "long_press",
+      "type_unicode",
+      "clear",
+      "scroll_to",
+      "stale_id_rejected",
+      "ambiguous_selector_rejected",
+      "back",
+      "deep_link",
+      "logs_shape_literal_since",
+      "authentication",
+      "unknown_method_and_invalid_params",
+      "malformed_envelope",
+      "oversized_request_bounded",
+      "png_webp_screenshots_and_overlay_freshness",
+      "com.ashnazg.fixture.compose_semantic_id",
+      "com.ashnazg.fixture.compose_tap_count",
+      "com.ashnazg.fixture.compose_unicode_type_clear",
+      "com.ashnazg.fixture.compose_screenshot",
+      "com.ashnazg.fixture.reactnative_semantic_id",
+      "com.ashnazg.fixture.reactnative_tap_count",
+      "com.ashnazg.fixture.reactnative_unicode_type_clear",
+      "com.ashnazg.fixture.reactnative_screenshot",
+      "com.ashnazg.fixture.hermes_semantic_id",
+      "com.ashnazg.fixture.hermes_tap_count",
+      "com.ashnazg.fixture.hermes_unicode_type_clear",
+      "com.ashnazg.fixture.hermes_screenshot",
+      "hermes_installed_digest_and_live_js_sentinel"
+    ]
+  },
+  "schema": 1,
+  "scope": "Final local release CLI with debug agent and fixture APKs, Android API 35 x86_64",
+  "sha256": {
+    "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "binary": "0c75e112cb65bab6ff6d21e79bbe5320c47e134b055bac2156218912faaedbb8",
+    "fixture": "af9028547761cc70825173b6385f4332c98bcd209fc60c62e83d099bead45685"
+  },
+  "suite": {
+    "distinct_sessions": 8,
+    "independent_verification": {
+      "blocked_by": {},
+      "cases": {
+        "fixture.increment#0": "passed",
+        "fixture.input#0": "passed",
+        "fixture.marker#0": "passed",
+        "fixture.password#0": "passed",
+        "fixture.start#0": "passed",
+        "fixture.title#0": "passed",
+        "fixture.twice#0": "passed",
+        "fixture.unicode#0": "passed"
+      },
+      "exit_code": 0,
+      "expected": 8,
+      "passed": 8,
+      "status": "passed"
+    },
+    "manifest_sha256": "f2425b2e2cf7789a787c4afe50d96c971d7a59b9c3c66279319771387ada23da",
+    "mode": "prebooted relaunch",
+    "run_id": "62c20699a8b34bb78e0cc57a5c7fac17",
+    "verified_teardowns": 8,
+    "workers": 1,
+    "workload_sha256": "4deb9b6deb3f7e07618424f1590f970fe66ac938f89372675e367210d043d42c"
+  }
+}

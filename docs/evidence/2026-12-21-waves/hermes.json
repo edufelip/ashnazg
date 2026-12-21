@@ -1,0 +1,57 @@
+{
+  "frameworks": {
+    "hermes": {
+      "bundle": {
+        "abis": [
+          "arm64-v8a",
+          "x86_64"
+        ],
+        "bundle_kind": "hermes",
+        "entries": [
+          {
+            "compressed_size": 898000,
+            "path": "assets/index.android.bundle",
+            "role": "javascript_bundle",
+            "sha256": "df9829e9feffeeffdc93a4402a68557fac4207dfa9cd1aed4b7f80640000a17d",
+            "size": 898000
+          },
+          {
+            "compressed_size": 3704464,
+            "path": "lib/arm64-v8a/libhermes.so",
+            "role": "native_library",
+            "sha256": "de9ec8dc062f6cb755b879802f5696ca540f6ea3dddd32245a960119d68b8daa",
+            "size": 3704464
+          },
+          {
+            "compressed_size": 4053288,
+            "path": "lib/x86_64/libhermes.so",
+            "role": "native_library",
+            "sha256": "f9fca697cea9384f1fbb618e6a6ead5156ac006efb7864414430e2b7fc874fbd",
+            "size": 4053288
+          }
+        ],
+        "evidence_scope": "offline APK members",
+        "schema_version": 1,
+        "status": "passed"
+      },
+      "counter_snapshot_id": 66,
+      "package": "com.ashnazg.fixture.hermes",
+      "ready_snapshot_id": 63,
+      "sentinel": "ashnazg.hermes.v1",
+      "sha256": "cf08cf84baabc6fe5b5fcf107345e2952516271a369db6692fe4a1a988b6c6f1",
+      "version": "0.1.0"
+    }
+  },
+  "hermes_checks": [
+    "com.ashnazg.fixture.hermes_semantic_id",
+    "com.ashnazg.fixture.hermes_tap_count",
+    "com.ashnazg.fixture.hermes_unicode_type_clear",
+    "com.ashnazg.fixture.hermes_screenshot",
+    "hermes_installed_digest_and_live_js_sentinel"
+  ],
+  "hermes_frame_sha256": "56b876b33e925b5e910a7a741a25f9fee90e30b3748530a6f09498b07a91f4df",
+  "mcp_checks": 21,
+  "rpc_checks": 33,
+  "runtime": "Android API 35 x86_64 emulator",
+  "schema": 1
+}

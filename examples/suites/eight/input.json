@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "case_id": "fixture.input",
+  "requires": [
+    "ui.tree"
+  ],
+  "steps": [
+    {
+      "id": "visible-input",
+      "op": "assert_visible",
+      "target": {
+        "testId": "dev.ashnazg.fixture:id/input"
+      }
+    }
+  ]
+}

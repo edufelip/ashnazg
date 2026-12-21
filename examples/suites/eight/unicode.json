@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "case_id": "fixture.unicode",
+  "requires": [
+    "ui.tree",
+    "ui.text"
+  ],
+  "steps": [
+    {
+      "id": "write",
+      "op": "text",
+      "target": {
+        "testId": "dev.ashnazg.fixture:id/input"
+      },
+      "value": "Olá 你好"
+    },
+    {
+      "id": "read",
+      "op": "assert_text",
+      "target": {
+        "testId": "dev.ashnazg.fixture:id/input"
+      },
+      "equals": "Olá 你好"
+    }
+  ]
+}

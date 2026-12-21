@@ -8,4 +8,9 @@ android {
     testOptions { unitTests.returnDefaultValues = true }
 }
 
-dependencies { testImplementation 'junit:junit:4.13.2' }
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    // Local JVM tests need real JSON parsing and serialization. The SDK's
+    // mock android.jar returns null from JSONObject.put and JSONObject.opt.
+    testImplementation 'org.json:json:20250517'
+}

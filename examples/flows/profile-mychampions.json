@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "case_id": "profile.mychampions.signed_out",
+  "requires": ["ui.tree", "ui.tap"],
+  "steps": [
+    {"id": "auth.signIn.emailInput", "op": "assert_visible", "target": {"testId": "auth.signIn.emailInput"}},
+    {"id": "auth.signIn.open_forgot", "op": "tap", "target": {"testId": "auth.signIn.forgotPasswordLink"}},
+    {"id": "auth.forgotPassword.emailInput", "op": "assert_visible", "target": {"testId": "auth.forgotPassword.emailInput"}},
+    {"id": "auth.forgotPassword.return", "op": "tap", "target": {"testId": "auth.forgotPassword.backToSignInButton"}},
+    {"id": "auth.signIn.passwordInput", "op": "assert_visible", "target": {"testId": "auth.signIn.passwordInput"}}
+  ]
+}

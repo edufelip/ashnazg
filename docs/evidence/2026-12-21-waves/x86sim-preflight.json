@@ -1,0 +1,128 @@
+{
+  "allowed_commands": {
+    "down_delete": [
+      "pool",
+      "down",
+      "--delete"
+    ],
+    "release_reset_erase": [
+      "pool",
+      "release"
+    ],
+    "status": [
+      "pool",
+      "status",
+      "--json"
+    ],
+    "take": [
+      "pool",
+      "take",
+      "--json"
+    ],
+    "up": [
+      "pool",
+      "up",
+      "--json"
+    ]
+  },
+  "binary_version": "0.13.1",
+  "help": [
+    {
+      "argv": [
+        "--version"
+      ],
+      "duration_ms": 230,
+      "exit_code": 0,
+      "json_shape": {
+        "kind": "text"
+      }
+    },
+    {
+      "argv": [
+        "--help"
+      ],
+      "duration_ms": 72,
+      "exit_code": 0,
+      "json_shape": {
+        "kind": "text"
+      }
+    },
+    {
+      "argv": [
+        "pool",
+        "--help"
+      ],
+      "duration_ms": 55,
+      "exit_code": 0,
+      "json_shape": {
+        "kind": "text"
+      }
+    }
+  ],
+  "private_paths_relative": {
+    "HOME": "home",
+    "X86SIM_CACHE": "engine/cache",
+    "X86SIM_DATA": "engine/data",
+    "XDG_CACHE_HOME": "xdg-cache",
+    "XDG_CONFIG_HOME": "xdg-config",
+    "XDG_DATA_HOME": "xdg-data"
+  },
+  "runtime_check": {
+    "checks": [
+      {
+        "level": "ok",
+        "name": "Processor"
+      },
+      {
+        "level": "ok",
+        "name": "Linux kernel"
+      },
+      {
+        "level": "ok",
+        "name": "Memory"
+      },
+      {
+        "level": "ok",
+        "name": "Disk space"
+      },
+      {
+        "level": "ok",
+        "name": "Graphics (Vulkan)"
+      },
+      {
+        "level": "ok",
+        "name": "Programs"
+      },
+      {
+        "level": "warn",
+        "name": "Resource limits"
+      },
+      {
+        "level": "ok",
+        "name": "Apple's simulator parts"
+      },
+      {
+        "level": "ok",
+        "name": "Darling"
+      },
+      {
+        "level": "ok",
+        "name": "GPU for phones"
+      },
+      {
+        "level": "ok",
+        "name": "Translator"
+      },
+      {
+        "level": "warn",
+        "name": "Runtime iOS 27.2"
+      },
+      {
+        "level": "ok",
+        "name": "Limits"
+      }
+    ],
+    "ready": true
+  },
+  "upstream_usage_sha256": "5176e361d23e1b2ff77e768b945e4f796c7dd8d305b0a21b6738c4c25e3b0d2b"
+}

@@ -1,0 +1,1 @@
+{"android":{"schema":1,"nodes":[{"testId":"home-feed","role":"list","visible":true,"enabled":true,"bounds":[0,0,402,874]}]},"ios":{"schema":1,"nodes":[{"testId":"home-feed","role":"list","visible":true,"enabled":true,"bounds":[0,0,402,874]}]}}

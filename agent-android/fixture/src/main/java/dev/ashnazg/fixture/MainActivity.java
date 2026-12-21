@@ -5,6 +5,8 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.content.Intent;
 import android.view.Gravity;
+import android.view.WindowInsets;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
@@ -14,32 +16,91 @@ import android.widget.TextView;
 import android.util.Log;
 
 public final class MainActivity extends Activity {
+    private static final String LOG_TAG = "AshnazgFixture";
     private int count;
     private LinearLayout content;
     private boolean deepLink;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        lifecycle("onCreate");
         getWindow().getDecorView().setSystemUiVisibility(0);
         deepLink = isFixtureDeepLink(getIntent());
+        if (deepLink) Log.i(LOG_TAG, "intent=fixture-deep-link");
         render();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        lifecycle("onStart");
+    }
+
+    @Override protected void onRestart() {
+        super.onRestart();
+        lifecycle("onRestart");
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        lifecycle("onResume");
+    }
+
+    @Override protected void onPause() {
+        lifecycle("onPause");
+        super.onPause();
+    }
+
+    @Override protected void onStop() {
+        lifecycle("onStop");
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        lifecycle("onDestroy");
+        super.onDestroy();
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        lifecycle("onNewIntent");
         setIntent(intent);
         deepLink = isFixtureDeepLink(intent);
+        if (deepLink) Log.i(LOG_TAG, "intent=fixture-deep-link");
         count = 0;
         render();
     }
 
     private void render() {
-        Log.i("AshnazgFixture", "fixture-opened");
+        if (getIntent().hasExtra("profileLocale")) {
+            ProfileFixture.render(this, getIntent());
+            return;
+        }
+        Log.i(LOG_TAG, "fixture-opened");
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setPadding(dp(20), dp(20), dp(20), dp(20));
-        TextView title = new TextView(this); title.setText("Ashnazg fixture"); title.setTextSize(22); outer.addView(title);
-        if (deepLink) { TextView route = new TextView(this); route.setText("Deep link"); outer.addView(route, matchWrap()); }
+        int margin = dp(20);
+        outer.setPadding(margin, margin, margin, margin);
+        outer.setOnApplyWindowInsetsListener((view, insets) -> {
+            // API 35 enforces edge-to-edge. Keep the first semantic node below
+            // the status bar even when a launch or rotation changes the insets.
+            android.graphics.Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            view.setPadding(margin + bars.left, margin + bars.top,
+                    margin + bars.right, margin + bars.bottom);
+            return insets;
+        });
+        TextView title = new TextView(this);
+        title.setId(R.id.fixture_title);
+        title.setAccessibilityHeading(true);
+        title.setText("Ashnazg fixture");
+        title.setTextSize(22);
+        outer.addView(title);
+        if (deepLink) {
+            TextView route = new TextView(this);
+            route.setId(R.id.deep_link_route);
+            route.setText("Deep link");
+            outer.addView(route, matchWrap());
+        }
 
         FrameMarker marker = new FrameMarker(this);
         marker.setId(R.id.frame_marker);
@@ -54,7 +115,25 @@ public final class MainActivity extends Activity {
             marker.setCount(count);
             Log.i("AshnazgFixture", "count=" + count);
         });
-        outer.addView(increment, matchWrap());
+        if (getIntent().getBooleanExtra("movingCounter", false)) {
+            // Opt-in negative control. Do not rely on system animator scale, which CI can disable.
+            outer.addView(increment, new LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT));
+            increment.postOnAnimation(new Runnable() {
+                final long start = android.os.SystemClock.uptimeMillis();
+
+                @Override public void run() {
+                    if (!increment.isAttachedToWindow()) return;
+                    long elapsed = android.os.SystemClock.uptimeMillis() - start;
+                    if (elapsed >= 30000) {
+                        increment.setTranslationX(0);
+                        return;
+                    }
+                    int travel = Math.min(dp(100), Math.max(0, outer.getWidth() - 2 * margin - increment.getWidth()));
+                    increment.setTranslationX(travel * Math.abs(elapsed % 1000 - 500) / 500f);
+                    increment.postOnAnimation(this);
+                }
+            });
+        } else outer.addView(increment, matchWrap());
         outer.addView(marker, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)));
 
         EditText input = new EditText(this);
@@ -72,6 +151,11 @@ public final class MainActivity extends Activity {
         longPress.setOnLongClickListener(view -> { ((TextView) view).setText("Long press complete"); return true; });
         outer.addView(longPress, matchWrap());
 
+        LinearLayout panels = new LinearLayout(this);
+        addSavePanel(panels, R.id.left_panel, "left");
+        addSavePanel(panels, R.id.right_panel, "right");
+        outer.addView(panels, matchWrap());
+
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(false);
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
@@ -85,8 +169,35 @@ public final class MainActivity extends Activity {
         setContentView(outer);
     }
 
+    private void addSavePanel(LinearLayout parent, int id, String name) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setId(id);
+        panel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        Button button = new Button(this);
+        button.setAllCaps(false);
+        button.setText("Save");
+        button.setOnClickListener(view -> {
+            panel.removeView(button);
+            TextView saved = new TextView(this);
+            saved.setId(R.id.saved_label);
+            saved.setText("Saved " + name);
+            panel.addView(saved, matchWrap());
+            // Off-screen rows exercise the explicit includeInvisible and byte budget paths.
+            if (id == R.id.right_panel) {
+                for (int i = 0; i < 140; i++) {
+                    TextView row = new TextView(this);
+                    row.setText("Budget row " + i + " • São Paulo");
+                    content.addView(row, matchWrap());
+                }
+            }
+        });
+        panel.addView(button, matchWrap());
+        parent.addView(panel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    }
+
     private LinearLayout.LayoutParams matchWrap() { return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); }
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density + .5f); }
+    private void lifecycle(String event) { Log.i(LOG_TAG, "lifecycle=" + event); }
     private boolean isFixtureDeepLink(Intent intent) {
         return intent != null && intent.getData() != null && "ashnazg".equals(intent.getData().getScheme()) && "fixture".equals(intent.getData().getHost());
     }

@@ -20,4 +20,7 @@ extensions.configure(com.facebook.react.ReactSettingsExtension) { extension ->
 
 rootProject.name = "ashnazg-framework-fixtures"
 include(":compose", ":reactnative")
+if (providers.gradleProperty("ashnazgHermesFixture").orNull == "true") {
+    include(":hermes")
+}
 includeBuild("reactnative/node_modules/@react-native/gradle-plugin")

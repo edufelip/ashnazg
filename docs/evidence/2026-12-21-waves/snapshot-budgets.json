@@ -1,0 +1,18 @@
+[
+  {
+    "cap": 32768,
+    "bytes": 32709,
+    "nodes": 113,
+    "truncated": true,
+    "counter_matches": 1,
+    "last_row_matches": 0
+  },
+  {
+    "cap": 262144,
+    "bytes": 50087,
+    "nodes": 173,
+    "truncated": false,
+    "counter_matches": 1,
+    "last_row_matches": 1
+  }
+]

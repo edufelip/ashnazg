@@ -32,10 +32,12 @@ final class RpcServer implements Closeable {
     private static final int MAX_MESSAGE = 8 * 1024 * 1024;
     private static final int IDLE_TIMEOUT_MS = 120000;
     private static final int FRAME_TIMEOUT_SECONDS = 30;
+    private static final long SHUTDOWN_TIMEOUT_MS = 2000;
     private final String token;
     private final UiController ui;
     private final ServerSocket listener;
     private final AtomicBoolean closed = new AtomicBoolean();
+    private final RpcShutdownGate shutdown = new RpcShutdownGate();
     private final ExecutorService clients = new ThreadPoolExecutor(4, 4, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(4));
     private final ScheduledExecutorService deadlines = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "ashnazg-rpc-deadlines"); t.setDaemon(true); return t; });
     private final Set<Socket> activeSockets = ConcurrentHashMap.newKeySet();
@@ -51,6 +53,10 @@ final class RpcServer implements Closeable {
             try {
                 Socket socket = listener.accept();
                 socket.setSoTimeout(IDLE_TIMEOUT_MS);
+                if (shutdown.isStopping()) {
+                    try { socket.close(); } catch (IOException ignored) { }
+                    continue;
+                }
                 activeSockets.add(socket);
                 try { clients.execute(() -> serve(socket)); }
                 catch (RejectedExecutionException e) { activeSockets.remove(socket); try { socket.close(); } catch (IOException ignored) { } }
@@ -60,7 +66,7 @@ final class RpcServer implements Closeable {
 
     private void serve(Socket socket) {
         try (Socket connection = socket; BufferedInputStream input = new BufferedInputStream(connection.getInputStream())) {
-            while (!closed.get()) {
+            while (!closed.get() && !shutdown.isStopping()) {
                 AtomicReference<ScheduledFuture<?>> frameDeadline = new AtomicReference<>();
                 String line;
                 try {
@@ -96,33 +102,49 @@ final class RpcServer implements Closeable {
             if (!(request.opt("token") instanceof String) || !token.equals(request.optString("token"))) return hasId ? error(id, -32001, "unauthenticated") : null;
             if (!(request.opt("method") instanceof String) || request.optString("method").isEmpty()) return hasId ? error(id, -32600, "method is required") : null;
             String method = request.optString("method");
+            DispatchProgress progress = "ui_act".equals(method) ? new DispatchProgress() : null;
             Object rawParams = request.opt("params");
-            if (request.has("params") && !(rawParams instanceof JSONObject)) return hasId ? error(id, -32602, "params must be an object") : null;
+            if (request.has("params") && !(rawParams instanceof JSONObject)) return hasId ? error(id, -32602, "params must be an object", failureData(progress)) : null;
             JSONObject params = rawParams instanceof JSONObject ? (JSONObject) rawParams : new JSONObject();
+            if (!shutdown.enter()) return hasId ? error(id, -32000, "RPC server is shutting down", failureData(progress)) : null;
             try {
-                JSONObject result;
-                synchronized (ui) { result = invoke(method, params); }
-                return hasId ? success(id, result) : null;
-            } catch (UnknownMethod e) { return hasId ? error(id, -32601, e.getMessage()) : null; }
-            catch (BadParams e) { return hasId ? error(id, -32602, e.getMessage()) : null; }
-            catch (IllegalArgumentException | SelectorResolver.SelectorException e) { return hasId ? error(id, -32602, e.getMessage()) : null; }
-            catch (Exception e) { Log.e(TAG, "RPC operation failed: " + method, e); return hasId ? error(id, -32000, safeMessage(e)) : null; }
+                try {
+                    JSONObject result;
+                    synchronized (ui) {
+                        if (shutdown.isStopping())
+                            return hasId ? error(id, -32000, "RPC server is shutting down", failureData(progress)) : null;
+                        result = invoke(method, params, progress);
+                    }
+                    return hasId ? success(id, result) : null;
+                } catch (UnknownMethod e) { return hasId ? error(id, -32601, e.getMessage()) : null; }
+                catch (BadParams e) { return hasId ? error(id, -32602, e.getMessage(), failureData(progress)) : null; }
+                catch (IllegalArgumentException | SelectorResolver.SelectorException e) { return hasId ? error(id, -32602, e.getMessage(), failureData(progress)) : null; }
+                catch (Exception e) { Log.e(TAG, "RPC operation failed: " + method, e); return hasId ? error(id, -32000, safeMessage(e), failureData(progress)) : null; }
+            } finally {
+                shutdown.leave();
+            }
         } catch (JSONException e) { return error(id, -32700, "parse error"); }
     }
 
-    private JSONObject invoke(String method, JSONObject params) throws Exception {
+    private JSONObject invoke(String method, JSONObject params, DispatchProgress progress) throws Exception {
         switch (method) {
             case "ping": return new JSONObject().put("version", "0.1.0").put("apiLevel", Build.VERSION.SDK_INT);
-            case "ui_snapshot": return ui.snapshot(ui.booleanParam(params, "includeInvisible", false));
-            case "ui_act": return ui.act(params);
+            case "ui_snapshot": return ui.snapshot(params);
+            case "ui_act": return ui.act(params, progress);
             case "ui_screenshot": return ui.screenshot(params);
+            case "ui_wait": return ui.waitFor(params);
             case "app_logs": return ui.logs(params);
             default: throw new UnknownMethod("unknown method: " + method);
         }
     }
     private JSONObject success(Object id, JSONObject result) throws JSONException { return new JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result); }
-    private JSONObject error(Object id, int code, String message) {
-        try { return new JSONObject().put("jsonrpc", "2.0").put("id", id).put("error", new JSONObject().put("code", code).put("message", message)); }
+    private JSONObject error(Object id, int code, String message) { return error(id, code, message, null); }
+    private JSONObject error(Object id, int code, String message, JSONObject data) {
+        try {
+            JSONObject error = new JSONObject().put("code", code).put("message", message);
+            if (data != null) error.put("data", data);
+            return new JSONObject().put("jsonrpc", "2.0").put("id", id).put("error", error);
+        }
         catch (JSONException ignored) { return new JSONObject(); }
     }
     private String safeMessage(Exception e) { String m = e.getMessage(); return m == null ? "operation failed" : m; }
@@ -133,12 +155,49 @@ final class RpcServer implements Closeable {
         return false;
     }
     @Override public void close() {
-        if (closed.compareAndSet(false, true)) {
-            for (Socket socket : activeSockets) try { socket.close(); } catch (IOException ignored) { }
-            clients.shutdownNow(); deadlines.shutdownNow(); ui.close();
-            try { listener.close(); } catch (IOException ignored) { }
+        if (!shutdown.begin()) return;
+        closed.set(true);
+        // Stop accepting before touching client sockets, executors, or UI state.
+        try { listener.close(); } catch (IOException ignored) { }
+        closeActiveSockets();
+        clients.shutdownNow();
+        // An accept already in flight can add a socket between the first pass
+        // and shutdownNow(). Close once more so a drained queued task cannot
+        // leave its socket behind after the owner has stopped.
+        closeActiveSockets();
+        deadlines.shutdownNow();
+
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SHUTDOWN_TIMEOUT_MS);
+        boolean clientsStopped = awaitTermination(clients, deadline);
+        boolean deadlinesStopped = awaitTermination(deadlines, deadline);
+        long remaining = deadline - System.nanoTime();
+        boolean dispatchesIdle = remaining > 0
+                && shutdown.awaitIdle(remaining, TimeUnit.NANOSECONDS);
+        if (clientsStopped && deadlinesStopped && dispatchesIdle) {
+            // No client can own the UiController monitor once the executor and
+            // admission gate are both idle. Never clean it concurrently with a
+            // blocked action; that would turn teardown into another wait.
+            ui.close();
+        } else {
+            Log.w(TAG, "RPC shutdown timed out before UI cleanup could be proven safe");
         }
+    }
+    private void closeActiveSockets() {
+        for (Socket socket : activeSockets) {
+            activeSockets.remove(socket);
+            try { socket.close(); } catch (IOException ignored) { }
+        }
+    }
+    private boolean awaitTermination(ExecutorService executor, long deadline) {
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0) return executor.isTerminated();
+        try { return executor.awaitTermination(remaining, TimeUnit.NANOSECONDS); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
     }
     private static final class UnknownMethod extends Exception { UnknownMethod(String m) { super(m); } }
     private static final class BadParams extends Exception { BadParams(String m) { super(m); } }
+    private JSONObject failureData(DispatchProgress progress) throws JSONException {
+        if (progress == null) return null;
+        return new JSONObject().put("dispatch", new JSONObject().put("outcome", progress.outcome().wireName()));
+    }
 }

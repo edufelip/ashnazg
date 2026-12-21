@@ -1,0 +1,78 @@
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.experience.__main__ import main
+from scripts.experience.flight_recorder import FlightRecorder
+from scripts.suite_io import encode, persist, read, sha
+
+
+class ExperienceCliTests(unittest.TestCase):
+    def test_self_audit_is_offline_and_machine_readable(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main(["self-audit"]), 0)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["schema"], 1)
+        self.assertEqual(result["status"], "passed")
+        self.assertFalse(result["live_backend"])
+        self.assertEqual(result["network_calls"], 0)
+
+    def test_replay_failure_returns_nonzero_without_later_actions(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main(["replay", "tests/fixtures/experience/guest-home.json", "--seed", "17"]), 0)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["assertions"][0]["status"], "failed")
+        self.assertEqual(len(result["events"]), 1)
+
+    def test_runner_artifact_replay_cli_verifies_evidence_before_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            flow = {"schema": 1, "case_id": "fixture.title", "requires": ["ui.tree"],
+                    "steps": [{"id": "title", "op": "assert_visible",
+                               "target": {"text": "Ashnazg fixture"}}]}
+            cases = {"fixture.title": {"flow": flow, "flow_sha256": sha(encode(flow)),
+                                        "assertions": ["title"], "needs": [], "locks": [],
+                                        "estimate_ms": 1}}
+            workload = {"cases": cases, "inputs": {"backend": "mock", "mode": "replay"},
+                        "platform": "android"}
+            manifest = {"schema": 1, "run_id": "run1", **workload,
+                        "workload_sha256": sha(encode(workload)), "strategy": "split",
+                        "workers": 1, "entries": [["fixture.title", 0]]}
+            manifest_bytes = encode(manifest)
+            manifest_sha = sha(manifest_bytes)
+            persist(root / "manifest.json", manifest_bytes)
+            persist(root / "identity.json", encode({"run_id": "run1", "manifest_sha256": manifest_sha}))
+            recording = root / "recordings" / "0"
+            recorder = FlightRecorder(recording)
+            identity = {"run_id": "run1", "manifest_sha256": manifest_sha,
+                        "case_id": "fixture.title", "replica": 0, "attempt": 1,
+                        "worker_id": "w0", "session_id": "session1", "generation": 1,
+                        "backend": "mock", "mode": "replay"}
+            recorder.add_assertion("title", "passed")
+            receipt = recorder.finish(identity=identity, status="passed")
+            hashes = {name: sha(read(recording / name))
+                      for name in ("receipt.json", "events.jsonl", "manifest.json")}
+            persist(root / "0.assigned", encode({**identity, "owner_id": "owner"}))
+            persist(root / "0.result", encode({**identity, "owner_id": "owner",
+                                                "status": receipt["status"],
+                                                "assertions": receipt["assertions"],
+                                                "recording": hashes}))
+            persist(root / "0.cleanup", encode({**identity, "owner_id": "owner", "verified": True}))
+
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = main(["replay", str(root), "--runner-artifact", "--case", "fixture.title",
+                             "--platform", "android", "--visible", "Ashnazg fixture"])
+            result = json.loads(output.getvalue())
+            self.assertEqual(code, 0)
+            self.assertEqual(result["status"], "passed")
+            self.assertEqual(result["execution_kind"], "deterministic_verified_runner_replay")
+            self.assertTrue(result["evidence_verified"])
+            self.assertEqual(result["live_execution"], "not_performed")
+

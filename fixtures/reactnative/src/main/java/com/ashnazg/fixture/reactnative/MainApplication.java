@@ -26,6 +26,14 @@ public final class MainApplication extends Application implements ReactApplicati
         }
 
         @Override
+        protected String getJSBundleFile() {
+            if ("metro".equals(BuildConfig.BUILD_TYPE)) {
+                return new java.io.File(getFilesDir(), "branch.js").getAbsolutePath();
+            }
+            return super.getJSBundleFile();
+        }
+
+        @Override
         public boolean getUseDeveloperSupport() {
             return false;
         }
