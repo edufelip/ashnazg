@@ -1784,11 +1784,19 @@ mod tests {
         );
         let (status, output) =
             run_python(&pool, args, grant["nonce"].as_str(), Some(&grant)).unwrap();
-        assert!(status.success(), "{status}");
-        assert_eq!(serde_json::from_slice::<Value>(&output).unwrap(), json!([]));
         let state: Value = serde_json::from_slice(&run_status(&pool).unwrap()).unwrap();
         assert_eq!(state["ready"], json!(0));
         assert_eq!(state["slots"][0]["state"], "free");
+        if cfg!(target_os = "linux") {
+            assert!(status.success(), "{status}");
+            assert_eq!(serde_json::from_slice::<Value>(&output).unwrap(), json!([]));
+        } else {
+            // The pool is a Linux lane. Without /proc the worker cannot prove
+            // which process owns a refill, so it must refuse to start one.
+            assert!(!status.success());
+            assert!(output.is_empty());
+            assert!(state["replenisher"].is_null(), "{state}");
+        }
     }
 
     #[test]
