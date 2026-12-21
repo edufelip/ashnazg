@@ -5,4 +5,3 @@ kept as a thin alias so existing test and report callers do not fork semantics.
 """
 
 from .android_ladder import *  # noqa: F401,F403
-

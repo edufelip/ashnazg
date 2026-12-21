@@ -78,9 +78,6 @@
     }
   },
   "not_repeated_on_this_binary": [
-    "two-guest isolation",
-    "paired Metro builds",
-    "two-worker split and repeat",
     "AVD startup matrix"
   ],
   "quality": {
@@ -90,8 +87,8 @@
       "tests": 98
     },
     "python": {
-      "discovered": 1033,
-      "passed": 1033,
+      "discovered": 1034,
+      "passed": 1034,
       "skipped": 0
     },
     "rust": {

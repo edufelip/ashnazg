@@ -33,4 +33,3 @@ class MinimizeTests(unittest.TestCase):
                                       "target": {"testId": "missing"}}]}}
         with self.assertRaisesRegex(ValueError, "credential"):
             minimize_case(case, predicate=lambda _: True, max_runs=2)
-

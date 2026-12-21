@@ -607,4 +607,3 @@ def compare_retained(base: Mapping[str, Any], branch: Mapping[str, Any], *, flow
         "presentation": presentation, "visual": visual,
         "live_execution": "not_performed", "live_backend": False, "external_calls": 0,
     }
-

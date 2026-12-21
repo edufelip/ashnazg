@@ -81,4 +81,3 @@ class ViewerPacingTests(unittest.TestCase):
         pacer = FramePacer(future, fps=10, clock=FakeClock())
         self.assertEqual(list(pacer.sample_until(0.2)), [])
         self.assertEqual(pacer.status, "stale")
-

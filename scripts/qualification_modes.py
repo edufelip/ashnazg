@@ -343,4 +343,3 @@ class QualificationLedger:
                 raise QualificationError("ledger receipt is not privately owned")
             entries.append(path)
         return tuple(sorted(entries, key=lambda item: int(item.name)))
-

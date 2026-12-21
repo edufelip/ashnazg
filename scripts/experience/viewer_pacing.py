@@ -120,4 +120,3 @@ class FramePacer:
             self.status = "reset" if reset else "available"
             yield observation
             next_at += self.period
-

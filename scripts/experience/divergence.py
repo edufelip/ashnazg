@@ -497,4 +497,3 @@ def render_html(report: dict[str, Any]) -> str:
                     f"<td>{assertions}</td><td>{timing}</td><td>{' ; '.join(links)}</td></tr>")
     return "<table><thead><tr><th>key</th><th>change</th><th>status</th><th>assertions</th><th>timing</th><th>frames</th></tr></thead><tbody>" \
            + "".join(body) + "</tbody></table>"
-

@@ -161,4 +161,3 @@ def resume_once(path, request, *, previous_snapshot_id, check_lease, snapshot, d
             raise ValueError("handoff changed before dispatch")
         dispatch(observation)
         return True
-

@@ -77,4 +77,3 @@ class ScenarioTests(unittest.TestCase):
             path.write_text(row * 4097, encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "line limit"):
                 ReplayTransport.from_jsonl(path)
-

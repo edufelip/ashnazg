@@ -79,4 +79,3 @@ def verify_app_and_ready(app: str | Path, *, expected_bundle: str, tree: Mapping
             "target": target["testId"], "plist_sha256": plist_sha256,
             "evidence_kind": "observed_inputs", "live_execution": "not_performed",
             "backend_started": False, "external_calls": 0}
-

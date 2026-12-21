@@ -412,4 +412,3 @@ def classify_map(
         **sequence,
         "metrics": _safe_metrics(metrics),
     }
-

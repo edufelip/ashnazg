@@ -144,4 +144,3 @@ class QualificationModesTests(unittest.TestCase):
             (root / "cohorts").symlink_to(outside, target_is_directory=True)
             with self.assertRaises(QualificationError):
                 QualificationLedger(root, "cohort-a", "fresh")
-

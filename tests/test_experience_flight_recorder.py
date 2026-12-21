@@ -162,4 +162,3 @@ class RecorderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "PNG"):
                 FlightRecorder(directory).attach("frames/no.png", b"not-an-image", kind="frame", retain=True)
-

@@ -101,4 +101,3 @@ class GridTests(unittest.TestCase):
             result = load_runner_grid(root)
             self.assertEqual(result["workers"][0]["status"], "inconclusive")
             self.assertIn("malformed_0.result", result["issues"])
-

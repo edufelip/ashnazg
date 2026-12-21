@@ -75,4 +75,3 @@ class ExperienceCliTests(unittest.TestCase):
             self.assertEqual(result["execution_kind"], "deterministic_verified_runner_replay")
             self.assertTrue(result["evidence_verified"])
             self.assertEqual(result["live_execution"], "not_performed")
-

@@ -116,4 +116,3 @@ class MapEvidenceTests(unittest.TestCase):
             metrics={},
         )
         self.assertEqual(result["verdict"], "inconclusive")
-

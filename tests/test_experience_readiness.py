@@ -55,4 +55,3 @@ class ReadinessTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "identifier"):
                 verify_app_and_ready(app, expected_bundle="com.other.fixture",
                                      tree={"schema": 1, "nodes": []}, ready_target={"testId": "x"})
-

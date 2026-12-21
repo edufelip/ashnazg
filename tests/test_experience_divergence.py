@@ -168,4 +168,3 @@ class DivergenceTests(unittest.TestCase):
             report = diff_bundles(root, root)
             self.assertEqual(report["rows"][0]["key"], ["fixture.ready", 0, "receipt"])
             self.assertEqual(report["rows"][0]["flow_sha256"]["base"], "a" * 64)
-

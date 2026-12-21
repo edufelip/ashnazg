@@ -229,4 +229,3 @@ serial variables to name approved disposable emulators. It was not run by the
 offline comparison. The retained baseline/negative-control receipt is
 `docs/evidence/2026-12-21-waves/retained-comparison.json`; it contains only
 sanitized run identities, assertion/frame hashes, and read-only grid locators.
-
