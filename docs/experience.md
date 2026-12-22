@@ -18,6 +18,109 @@ python3 -m scripts.experience self-audit
 graph, and HTTP recording checks. Its output includes `schema: 1`, an explicit
 status, `live_backend: false`, and the observed network-call count (zero).
 
+## Check a save after reopening
+
+Run the [collateral deletion example](../examples/outcomes/collateral-delete.json).
+
+```sh
+python3 -B -m scripts.experience outcome examples/outcomes/collateral-delete.json
+```
+
+This deliberately exits 1. The UI passed and record 17 persisted. The
+`changes.forbidden` list shows that the save also deleted record 4 for A.
+To try a passing case, restore A's row for record 4 in `observation.after.rows`
+and change its inventory count to 3. To simulate a lost write, set the
+observation count to 0 and copy the original inventory into `after`.
+
+The CLI reads a trusted, local schema-1 document. It checks the join and
+recomputes the outcome. Keep the plan, original receipt and independent
+observer under test-harness control. A JSON file alone cannot establish
+observer independence or authenticate a suite bundle. Verify the suite
+separately using the original run ID and manifest digest.
+
+For a new run, freeze the expectation before the worker acts. The following
+uses the assignment received by `bind_assignment` and a fixture adapter's
+read-only observation after the writer closes.
+
+```python
+from scripts.experience.durable_result import freeze
+from scripts.suite_evidence import FIELDS
+from scripts.suite_io import encode, persist
+
+identity = {name: assignment[name] for name in FIELDS}
+check = freeze(dict(plan, assignment=identity))
+# After the one scheduled attempt, obtain its receipt and the fresh read.
+report = check(receipt, observation)
+persist(output_directory / "outcome.json", encode(report))
+```
+
+Use a new output path outside the suite directory. The
+[runner and SQLite tests](../tests/test_experience_durable_result.py) show
+the complete integration. No check dispatches or retries the app action.
+
+- `plan` pins the assignment, UI assertion ID, UI source ID, independent
+  observer ID, actor, resource key, expected operation revision and count.
+  `receipt` supplies the original runner status and assertions.
+- `observation` binds that assignment, actor and typed key to `source`,
+  `reopened: true`, `revision` and `count`. The adapter must read a processing
+  watermark independently of the row and count only records matching the
+  operation. An exact revision and zero rows can disprove a save even after
+  HTTP 200. Missing evidence, `{"unavailable": true}`, a different revision,
+  an unbound reader or the UI cache leave persistence inconclusive.
+- Optional `plan.changes` freezes the `before` inventory, exact `allow` list and
+  `required` subset. Each operation is `[actor, collection, key, field, operation]`
+  with `insert`, `update` or `delete`. Use an empty required list for purely
+  protective checks. An allowed change need not happen unless required.
+- Each inventory has `complete`, an independently supplied `count` and `rows`.
+  Use the same scope for `before` and `observation.after`. Rows replace the
+  operation with a JSON value. A present null differs from an absent field.
+  Duplicate paths and wildcards are invalid. A missing or truncated inventory
+  cannot pass. Reports identify forbidden and missing edits without field values.
+
+`runner`, `ui`, `persistence` and any configured `changes.outcome` must all
+pass. A demonstrated failure takes precedence over missing evidence. Otherwise
+the combined `outcome` stays inconclusive until all checks pass.
+
+## Check a navigation detour
+
+```sh
+python3 -B -m scripts.experience detour examples/exploration/search-detour.json
+```
+
+The [search fixture](../examples/exploration/search-detour.json) runs the
+same tap flow twice from isolated copies of the same seed. The second walk
+opens Help and returns after the filter tap. A simulated reset on Back
+changes the filter and swaps `[2, 7]` for `[1, 8]`. The command exits 1 and
+names `filter` as the first difference. Remove `reset_on_close` to try the
+passing control. Only field names appear in the difference list.
+
+The scenario supplies a schema-1 platform-neutral `testId` tap flow,
+`insert_after` action ID, two uniquely named `detour` taps, integer `seed`
+and an `invariant` name. The test owner supplies `approved_invariants`, a
+map from rule names to ordered fields. Keep that map under harness control
+when generating walks. An unknown name or a separate field override is
+rejected before execution. Both walks must fit the 256-step flow limit.
+Comparison uses exact JSON values, including array order, for each field.
+
+The disposable fixture starts with `fields` and a `start` screen. Its normal
+`actions` change local fields and screens. Only a matching pair declared in
+`panels` can serve as a detour. The panel cannot write the dataset.
+An optional `result_field` holds the IDs of dataset rows whose `match` values
+match the current fields, in input order. The [editor preview test](../tests/test_experience_detour_invariant.py)
+shows a second scenario without a query. Python callers can pass a trusted
+offline factory as `evaluate(request, fork=factory)` implementing the
+[fixture interface](../scripts/experience/detour_fixture.py).
+
+Different starting states, dataset drift, missing observations and unmatched
+return or final screens make a comparison inconclusive. Reproduce differences
+on a debug build before treating them as app defects.
+
+Both commands read one regular JSON file up to 1 MiB. Use synthetic, opaque
+identifiers because reports include action, assignment or record identifiers.
+Keep input files private. Exit codes are 0 for passed, 1 for failed or
+inconclusive, and 2 for invalid input. Neither command starts a device.
+
+
 ## Explore an offline fixture
 
 From a source checkout, preview the next move or compare two walks on fresh

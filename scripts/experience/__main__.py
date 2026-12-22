@@ -199,6 +199,12 @@ def _parser() -> argparse.ArgumentParser:
     command.add_argument("--compare", type=Path, metavar="FLOW",
                          help="compare a fixed test-ID tap flow on a fresh fixture with the same budget")
 
+    command = sub.add_parser("outcome", help="check persistence and permitted changes after reopening")
+    command.add_argument("request", type=Path)
+
+    command = sub.add_parser("detour", help="compare an offline task with and without a read-only panel")
+    command.add_argument("request", type=Path)
+
     command = sub.add_parser("minimize", help="minimize a disposable mock case")
     command.add_argument("case", type=Path)
     command.add_argument("--max-runs", type=int, default=40)
@@ -288,6 +294,19 @@ def main(argv: list[str] | None = None) -> int:
             _json_output(result)
             if result["status"] == "inconclusive":
                 return 1
+        elif args.command in {"outcome", "detour"}:
+            from scripts.suite_io import decode, read
+            if args.command == "outcome":
+                from .durable_result import evaluate
+            else:
+                from .detour_invariant import evaluate
+            try:
+                report = evaluate(decode(read(args.request)))
+            except (ValueError, TypeError, RecursionError) as exc:
+                # Parser diagnostics can contain private field values or draft text.
+                raise ValueError(f"invalid {args.command} request") from exc
+            _json_output(report)
+            return 0 if report["outcome"] == "passed" else 1
         elif args.command == "minimize":
             case = read_json(args.case)
             _json_output(minimize_case(case, predicate=predicate_for_failure(case), max_runs=args.max_runs))

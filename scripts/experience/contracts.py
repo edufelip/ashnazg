@@ -23,6 +23,18 @@ RECORD_STATUSES = {
 ASSERTION_STATUSES = {"passed", "failed", "blocked", "inconclusive"}
 SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
 SAFE_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@+-]{0,255}\Z")
+_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+
+
+def identifier(value: str) -> str:
+    if not isinstance(value, str) or not _IDENTIFIER.fullmatch(value):
+        raise ValueError("expected a bounded semantic identifier")
+    return value
+
+
+def resource_key(value: Any) -> int | str:
+    """Keep a fixture's numeric and opaque string keys distinct."""
+    return value if type(value) is int else identifier(value)
 
 
 def _is_safe_identifier(value: Any, field: str) -> bool:
@@ -55,7 +67,7 @@ def validate_record(record: dict[str, Any]) -> dict[str, Any]:
     missing = [name for name in REQUIRED_IDENTITY if name not in record]
     if missing:
         raise ValueError(f"missing record fields: {','.join(missing)}")
-    if "schema" in record and record["schema"] != SCHEMA_VERSION:
+    if "schema" in record and (type(record["schema"]) is not int or record["schema"] != SCHEMA_VERSION):
         raise ValueError("schema must be integer 1")
     for field in ("run_id", "case_id", "worker_id", "session_id", "backend", "mode"):
         if not _is_safe_identifier(record[field], field):

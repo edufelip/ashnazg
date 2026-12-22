@@ -80,6 +80,8 @@ Benchmarks compare persistent RPC with stock adb XML dump and screenshot command
 
 ## Design and roadmap
 
+- [Verify a save and catch unrelated changes](docs/experience.md#check-a-save-after-reopening)
+- [Test whether a navigation detour changes the result](docs/experience.md#check-a-navigation-detour)
 - [Explore an offline app fixture with an action budget](docs/experience.md#explore-an-offline-fixture)
 - [Explore a disposable Android fixture with a scoped lease](docs/experience.md#explore-a-live-android-fixture)
 - [Ideas, implementation plans and progress](ideas/README.md)
