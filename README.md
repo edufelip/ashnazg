@@ -10,7 +10,9 @@ Start with the [parallel testing guide](docs/parallel-testing.md) to inspect a
 plan, run the eight example journeys on dedicated Android emulators, and
 verify receipts offline. The [APK doctor](docs/android-apk-doctor.md) checks
 packages before installation. The [session guide](docs/sessions.md) covers
-leases, ownership and recovery. The [wave audit](docs/evidence/2026-12-21-waves/README.md)
+leases, ownership and recovery. For external Android, an owner can
+[limit a tool session to approved packages and actions](docs/api.md#session-action-scopes).
+The [wave audit](docs/evidence/2026-12-21-waves/README.md)
 separates device results, offline checks and experiments still awaiting a
 qualified host. These additions describe the source tree and have no published
 release attached.

@@ -1,3 +1,4 @@
+pub mod action_scope;
 pub mod admission;
 pub mod android;
 pub mod apk_doctor;

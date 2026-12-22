@@ -352,3 +352,107 @@ fn session_cli_exposes_private_roots_and_bundle_pin_verify_commands() {
     assert!(!mismatch.status.success());
     assert!(String::from_utf8_lossy(&mismatch.stderr).contains("bundle identity"));
 }
+
+#[test]
+fn session_cli_starts_a_fixture_scope_and_persists_its_policy() {
+    let root = fixture();
+    let proof = root.path().join("scoped.proof");
+    let output = run_cli(
+        root.path(),
+        &[
+            "session",
+            "start",
+            "--worktree",
+            root.path().join("worktree").to_str().unwrap(),
+            "--owner-id",
+            "agent-scoped",
+            "--backend",
+            "adb",
+            "--mode",
+            "fresh",
+            "--client-kind",
+            "cli",
+            "--proof-out",
+            proof.to_str().unwrap(),
+            "--action-scope",
+            "fixture",
+            "--allow-package",
+            "com.example.fixture",
+            "--allow-operation",
+            "tap",
+        ],
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let handle: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(handle["action_scope"]["profile"], "fixture");
+    assert_eq!(handle["action_scope"]["packages"][0], "com.example.fixture");
+    assert_eq!(handle["action_scope"]["operations"][0], "tap");
+    let path = root
+        .path()
+        .join("state/sessions")
+        .join(handle["session_id"].as_str().unwrap())
+        .join("lease.json");
+    let record: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(record["schema"], 2);
+    assert_eq!(record["action_scope"], handle["action_scope"]);
+}
+
+#[test]
+fn session_cli_rejects_invalid_scope_issuance() {
+    let root = fixture();
+    let proof = root.path().join("bad.proof");
+    let worktree = root.path().join("worktree");
+    for (backend, flags, expected) in [
+        ("adb", vec![], "require --action-scope"),
+        ("redroid", vec!["--action-scope", "fixture"], "adb backend"),
+        (
+            "adb",
+            vec![
+                "--action-scope",
+                "attended",
+                "--allow-operation",
+                "long-press",
+            ],
+            "--owner-pid",
+        ),
+        (
+            "adb",
+            vec!["--action-scope", "read-only", "--allow-operation", "tap"],
+            "operation unavailable",
+        ),
+        (
+            "adb",
+            vec!["--action-scope", "fixture", "--allow-operation", "install"],
+            "invalid value",
+        ),
+    ] {
+        let mut args = vec![
+            "session",
+            "start",
+            "--worktree",
+            worktree.to_str().unwrap(),
+            "--owner-id",
+            "agent-bad",
+            "--backend",
+            backend,
+            "--mode",
+            "fresh",
+            "--client-kind",
+            "cli",
+            "--proof-out",
+            proof.to_str().unwrap(),
+            "--allow-package",
+            "com.example.fixture",
+        ];
+        args.extend(flags);
+        let output = run_cli(root.path(), &args);
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(expected), "{error}");
+        assert!(!proof.exists());
+    }
+}
