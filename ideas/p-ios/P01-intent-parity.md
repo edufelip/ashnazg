@@ -32,11 +32,11 @@ Read these existing files in order. Paths below are relative to the repository r
 
 ## Input and expected result
 
-Fixture workout ID, actor and desired revision → paired UI and App Intent outcomes.
+Fixture record ID, actor and desired revision → paired UI and App Intent outcomes.
 
-**Worked example** · Actor T edits workout W to revision 2 through each route. Actor B must leave revision 1 untouched in both control runs.
+**Worked example** · Actor T edits record W to revision 2 through each route. Actor B must leave revision 1 untouched in both control runs.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -63,8 +63,9 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 ## Verification
 
-- [ ] **Acceptance** · Changing a synthetic workout through Shortcuts and through the screen yields the same revision and role checks.
-- [ ] **Failure case** · An intent that changes another user’s workout or applies twice must fail even when the visible UI path is correct.
+- [ ] **Acceptance** · Changing a synthetic record through Shortcuts and through the screen yields the same revision and role checks.
+- [ ] **Failure case** · An intent that changes another user’s record or applies twice must fail even when the visible UI path is correct.
+- [ ] **[Project independence](../README.md#project-independence)** · Change the actor and resource keys in the fixture. Verify both routes against the same independent expectation.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 On macOS with XcodeGen, run the focused test from the repository root using a dedicated simulator UDID and a fresh result path. The [fixture instructions](../../platform/ios/README.md) cover setup. Use a separate provisioned test configuration for capabilities requiring signing or hardware. The default scheme disables signing.

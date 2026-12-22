@@ -31,7 +31,7 @@ Owned process identity, task ID, saved draft marker, previous route and replacem
 
 **Worked example** · Background draft D in process P. Restart in process Q. The same owner and draft should appear with submitCount=0.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -55,6 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · An unsent note survives restoration without duplicate submission or opening a different user’s record.
 - [ ] **Failure case** · A surviving process cannot satisfy the process-death case. A restored screen showing a different account must fail.
+- [ ] **[Project independence](../README.md#project-independence)** · Change the draft type, identity and lifecycle markers. Check restoration by the supplied ownership and content expectations.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_lifecycle_probe.py).

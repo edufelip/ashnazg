@@ -35,7 +35,7 @@ Report digest, step ID, evidence digest and local note → revision-bound annota
 
 **Worked example** · Note N is attached to step 3 in bundle A. Bundle B reuses step 3 but has different bytes. Do not show N as current in B.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · An annotation follows its original step. A rebuild never silently inherits the old approval.
 - [ ] **Failure case** · Two simultaneous edits from one base revision must yield a conflict. A missing or altered target must never silently inherit the note.
+- [ ] **[Project independence](../README.md#project-independence)** · Use identical labels across unrelated bundles. Bind each note to the supplied immutable evidence identity.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_contracts.py).

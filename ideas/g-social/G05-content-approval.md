@@ -21,7 +21,7 @@ Default to offline previews and synthetic accounts. Treat actual provider eligib
 
 This extends [I50](../../docs/superpowers/plans/2026-12-21-ashnazg/experience.md#i50). Read the [earlier audit](../../docs/evidence/2026-12-21-waves/audit.md) before changing existing behavior.
 
-**Related inputs** · [G01 · Show a provider capability matrix](G01-provider-matrix.md) · [G02 · Separate Guia and MyChampions workspaces](G02-account-binding.md)
+**Related inputs** · [G01 · Show a provider capability matrix](G01-provider-matrix.md) · [G02 · Isolate workspaces by provider account](G02-account-binding.md)
 
 Reuse these interfaces where present. If one is missing, use a labeled fixture for the unit test and leave the integration check open.
 
@@ -37,7 +37,7 @@ Account binding, eligible operation, ordered media digests, exact copy, audience
 
 **Worked example** · Approve [m1,m2] for account A with audience private. A change to public requires a different approval.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -65,6 +65,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · Changing any field invalidates approval. A disallowed action is never offered.
 - [ ] **Failure case** · Modify a character, reorder media, change audience or consume twice. Each invalid attempt must cause zero additional sink calls.
 - [ ] Verify that the test created no real draft, message, upload or post. Keep account credentials out of fixtures and evidence.
+- [ ] **[Project independence](../README.md#project-independence)** · Switch only the workspace and provider identity. An existing approval must stop working even when the content is identical.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_handoff.py).

@@ -35,7 +35,7 @@ Operation key, accepted attempts, committed events and ledger completeness → z
 
 **Worked example** · Events commit1, commit1, commit2 for operation op9 yield two distinct effects even if only one database row remains.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -57,8 +57,9 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 ## Verification
 
-- [ ] **Acceptance** · Drop the first reply after commit. Two ledger entries fail despite one visible plan.
+- [ ] **Acceptance** · Drop the first reply after commit. Two distinct commits fail despite one visible record.
 - [ ] **Failure case** · Two commits that upsert the same row must still fail. Duplicate delivery of the same commit event must count once.
+- [ ] **[Project independence](../README.md#project-independence)** · Replay a different event schema through a second adapter. Two deliveries of one commit still count once, and two distinct commits count twice.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_simulated_services.py).

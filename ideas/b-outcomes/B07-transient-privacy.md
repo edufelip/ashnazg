@@ -35,7 +35,7 @@ Timestamped account transitions and sampled synthetic content markers → violat
 
 **Worked example** · Observe A at frame 1, switch at frame 2, stale A at frame 3 and B at frame 4. Flag frame 3.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Switch synthetic accounts. One observed frame with the previous name fails even if the final profile is correct.
 - [ ] **Failure case** · The final screen belongs to B but an intermediate frame exposes A. Require failure. A missing middle segment must produce an explicit observation gap.
+- [ ] **[Project independence](../README.md#project-independence)** · Switch between unrelated synthetic aliases with different marker names. No app label may be needed to identify the leak.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_flight_recorder.py).

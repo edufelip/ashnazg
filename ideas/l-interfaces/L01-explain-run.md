@@ -33,11 +33,11 @@ Read these existing files in order. Paths below are relative to the repository r
 
 Read-only verified or imported result plus optional effect observations → runner result, business outcome, first discrepancy and next safe check.
 
-Add `explain` in `scripts/experience/__main__.py`. Return `runner`, `outcome`, `first_discrepancy`, `missing`, `cleanup` and `next_check`. Put selection in a pure function shared with C01. Pin the example to `case=guia.saved-store.survives-reopen` and `step=save.count`. Compare JSON fields before checking rendered text.
+Add `explain` in `scripts/experience/__main__.py`. Return `runner`, `outcome`, `first_discrepancy`, `missing`, `cleanup` and `next_check`. Put selection in a pure function shared with C01. Read case and step IDs from the evidence. Use `case=fixture.record.survives-reopen` and `step=save.count` only in the test. Compare JSON fields before checking rendered text.
 
 **Worked example** · A runner pass, save.count failure and missing screenshot must lead with save.count in both human and machine output.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -58,13 +58,14 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [ ] In `tests/test_experience_explain_run.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [ ] Create one shared explanation model. Validate provenance using the appropriate loader. Identify explicit failures, missing required observations and unverified cleanup independently. Never mark a missing observation passed.
 4. [ ] Choose the earliest relevant failed requirement in planned order with a deterministic tie-break. Map reason codes to read-only next checks. Provide plain text and stable JSON output through an explain subcommand.
-5. [ ] Create a golden text and JSON pair for a dropped favorite. Compare step ID with the timeline once available. Verify an offline explanation never launches a worker or performs a new action.
+5. [ ] Create a golden text and JSON pair for a dropped write. Compare step ID with the timeline once available. Verify an offline explanation never launches a worker or performs a new action.
 6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
 - [ ] **Acceptance** · For a known drop-write fixture the terminal and report name the same failing step and missing state.
 - [ ] **Failure case** · A runner pass with zero matching saved rows must display the business failure first. Control characters in raw labels may not alter terminal output.
+- [ ] **[Project independence](../README.md#project-independence)** · Change both the case and failed step IDs. Plain text and JSON must identify the new step with no special case for the example.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_evidence.py).

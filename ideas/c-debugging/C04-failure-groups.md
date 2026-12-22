@@ -31,7 +31,7 @@ Failed case records containing stage, assertion ID, stack symbols and normalized
 
 **Worked example** · English and Portuguese failures share assertion save.count and stack location Store.save. Group them apart from auth.expired.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -61,6 +61,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · One crash across three languages groups together while a second error on the same screen stays separate.
 - [ ] **Failure case** · Two errors on the same screen with different failed assertions must form two groups. Missing stack data may not merge all unknown failures.
+- [ ] **[Project independence](../README.md#project-independence)** · Use the same assertion label in two independent namespaces. Keep the groups isolated unless the caller explicitly compares those runs.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_divergence.py).

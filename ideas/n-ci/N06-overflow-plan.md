@@ -17,7 +17,7 @@ Estimate queue wait versus an optional remote job. Require a cost cap and a revi
 
 ## Start here
 
-Keep both consumers’ existing triggers. Start from read-only result imports and compare against full suites before changing gates.
+Use synthetic workflow files and reports owned by Ashnazg. Read runner names, refs, required cases and triggers from the supplied inputs. Leave external repositories and CI settings untouched.
 
 **Related inputs** · [M01 · Qualify a backend per claim](../m-runtimes/M01-claim-registry.md) · [C08 · Show who can see each artifact](../c-debugging/C08-export-preview.md)
 
@@ -35,7 +35,7 @@ Forecast queue wait, provider availability, unit prices, data-transfer permissio
 
 **Worked example** · Estimated provider cost 3 units against an approved limit of 2 yields local-only, even if the cloud queue is empty.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -60,6 +60,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · An absent billing limit or a private APK without export permission keeps all traffic local.
 - [ ] **Failure case** · An unknown cost, missing cap, private asset without export permission or revoked consent forces local-only behavior regardless of queue length.
 - [ ] Exercise a green and a broken consumer fixture. Record any disagreement with the existing result before proposing changes to required checks.
+- [ ] **[Project independence](../README.md#project-independence)** · Use two synthetic budgets and endpoint policies. Placement must follow each supplied policy with zero actual provider calls.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_fleet_benchmark.py).

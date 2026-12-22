@@ -6,7 +6,7 @@
 
 Build the local tool that can answer **“Did my app do the right thing, for the right person, exactly as intended?”** Start where a green screen can be misleading. Let developers and agents run their existing tests, inspect a single record of what happened and see what remains unproven.
 
-**The first demo should be a beautiful failure.** Save a shop in GuiaBrechó on a disposable account. The button changes, the request returns success, the toast looks right and a screenshot test passes. A deliberately broken fixture discarded the write. Reopen the app, read the fixture store independently and show the first place the evidence disagreed. Fix the fixture and show the same journey going green. A developer should understand both results without opening a CI log.
+**First demonstration.** Save a record in a disposable notes fixture shipped with Ashnazg. The button changes, the request returns success, the toast looks right and a screenshot test passes. A deliberately broken fixture discarded the write. Reopen the app, read the fixture store independently and show the first place the evidence disagreed. Fix the fixture and show the same journey going green. A developer should understand both results without opening a CI log.
 
 This is a hypothesis about where users will find value. I inspected public material and local source. I did not benchmark competing products, survey customers, run new device tests, connect to social accounts or implement these features.
 
@@ -14,7 +14,7 @@ This is a hypothesis about where users will find value. I inspected public mater
 
 | Decision | Recommendation | What would change it |
 |---|---|---|
-| First audience | Small mobile teams running React Native, Detox or Maestro on their own machines, including GuiaBrechó and MyChampions | If five outside teams cannot adopt an importer without rewriting tests, lead with a standalone diagnostic viewer |
+| First audience | Small mobile teams running React Native, Detox or Maestro on their own machines | If five outside teams cannot adopt an importer without rewriting tests, lead with a standalone diagnostic viewer |
 | First product | A version-aware CLI, two independent outcome checks and a private offline timeline | If a controlled reviewer trial shows no faster or more accurate diagnosis, simplify to terminal output |
 | Distribution | One runnable synthetic demonstration and source-to-binary capability help. Make local execution useful without an account or model | Add hosted capacity when people can name jobs blocked on local hardware |
 | Android | Use the pinned ReDroid path for trusted builds and reserve physical devices for specific claims | Reconsider on repeated measured gaps across two maintained apps |
@@ -33,8 +33,8 @@ The inspected worktree at `ed965c6` and the GitHub main head at `bc93a8c` had id
 - **Concrete release blocker.** I computed the current [guest package lock](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/runtime/microvm/packages.lock.json) digest as `78b4b4c11d65…`. The [source collection](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/runtime/microvm/sources.lock.json) expects `3d7ffc8aee73…`. The [verifier](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/scripts/runtime_sources.py#L740-L750) rejects that mismatch. Repeat the source collection and verify its membership and notices before preparing a release. Changing only the recorded digest leaves package membership unverified. See the [package notes](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/docs/guest-packages.md#L37-L39).
 - **Strong foundations.** [Semantic snapshots and actions](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/docs/api.md), [generation-bound sessions](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/docs/sessions.md), [frozen plans](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/scripts/suite_plan.py), [result verification](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/scripts/suite_evidence.py) and [bounded recording](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/docs/experience.md) already exist. Keep these interfaces. Recorded replay is offline. A replay cannot establish that a device performed a new action.
 - **Previous round.** The [80-item audit](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/docs/evidence/2026-12-21-waves/README.md) records **24 live, 23 bounded checks, 25 partial, five blocked and three deferred**. Even a live row covers a defined experiment. Its category does not qualify an entire runtime. Existing grids, action deltas, flow export, worker ownership and first-divergence reports get no credit as new inventions here.
-- **Two subsequent observations.** The [Meer Android pilot](https://github.com/edufelip/meer-mono/actions/runs/51051664082) completed its ReDroid action and cleanup. Its selected Detox journey checks email login to Home. The [MyChampions Android smoke](https://github.com/edufelip/mychampions-mono/actions/runs/51054315491) built the DEV APK and passed the five-step sign-in → forgot password → Back flow on a fresh guest. The CI links may require repository access. Neither run tested the complete Android suite, real reset email delivery or multiple isolated warm guests.
-- **Operational consequence.** Both consumers have switched their development workflows. I checked their main branch definitions at `eb90914` and `4f1ca02`. They still reference Google emulator paths. Add [N08](n-ci/N08-retirement-audit.md) before retiring shared CI assets. Preserve the manual and protected validation boundaries. A new app result does not retroactively fill every gap in the earlier audit.
+- **Historical context only.** Two prior Android pilots covered a selected login journey and a five-step password recovery navigation check. They did not establish full-suite coverage, reset email delivery or isolation across multiple warm guests. The original runs used separate consumer repositories. Only Ashnazg-owned fixtures and reports should be needed to reproduce the acceptance tests in these plans.
+- **Operational consequence.** The pilots showed why a migrated development branch can coexist with emulator references on other active branches. Use [N08](n-ci/N08-retirement-audit.md) to evaluate the supplied ref inventory before retiring shared CI assets. Preserve manual and protected validation boundaries.
 
 ## 3 · Where the market has moved
 
@@ -74,16 +74,16 @@ Run a clean case plus four seeded defects on local service doubles. The UI and n
 
 | Injected defect | Expected finding | Evidence that settles it |
 |---|---|---|
-| Discard a successful store save | Missing durable write | Independent read after reopen |
-| Apply the plan to a different student | Wrong recipient | Intended, unintended and control fixture accounts |
+| Discard a record after acknowledging a save | Missing durable write | Independent read after reopen |
+| Share a record with the wrong actor | Wrong recipient | Intended, unintended and control fixture accounts |
 | Commit twice after reply loss | Duplicate side effect | Event count for one operation ID, even if final rows match |
-| Keep an old search response | Wrong final selection | Current search generation versus returned store IDs |
+| Keep an old search response | Wrong final selection | Current search generation versus returned result IDs |
 
 **Gate** · All four seeded defects must fail for the intended reason. All clean controls pass. A missing observer produces an inconclusive result. Report fault detection by type so four toy defects never imply broad coverage. Start with [B01](b-outcomes/B01-durable-result.md), [B02](b-outcomes/B02-forbidden-changes.md) and [B05](b-outcomes/B05-check-sensitivity.md).
 
 ### B. Ask the other account
 
-A professional creates a plan in MyChampions. A student on a second guest should see revision 2, another student should see nothing and the revoked recipient should lose access. Use synthetic people with distinct fixture namespaces. Bind each observation to its role and service revision. Try stale caches, offline reopening and reordered notifications. Check the service independently when an observer app is unavailable and label the missing UI observation. Start with [B03](b-outcomes/B03-role-witness.md), [O01](o-fixtures/O01-fixture-people.md) and [E03](e-exploration/E03-plan-sequences.md).
+A writer shares a private record in a synthetic workspace. A reader on a second guest should see revision 2, a control reader should see nothing and the revoked recipient should lose access. Use synthetic people with distinct fixture namespaces. Bind each observation to its role and service revision. Try stale caches, offline reopening and reordered notifications. Check the service independently when an observer app is unavailable and label the missing UI observation. Start with [B03](b-outcomes/B03-role-witness.md), [O01](o-fixtures/O01-fixture-people.md) and [E03](e-exploration/E03-plan-sequences.md).
 
 ### C. Give a failure to someone without giving them the phone
 
@@ -91,19 +91,19 @@ Export a small local file showing goal, evidence, first contradiction and missin
 
 ### D. Turn a fast run into a set of precise claims
 
-GuiaBrechó can pass map navigation while still failing to load tiles, move the native map or refresh the right stores. Split those claims. Bind each to the app build, backend revision, fixture, device class and observation method. Only escalate the unproven parts to a suitable reference device. A changed map SDK expires map claims first. Use [the existing map evidence rules](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/docs/flows.md) for the base observations. Start with [J01](j-native/J01-map-results.md) and [M01](m-runtimes/M01-claim-registry.md).
+A map fixture can pass navigation while still failing to load tiles, move the native map or refresh the correct result list. Split those claims. Bind each to the app build, backend revision, fixture, device class and observation method. Only escalate the unproven parts to a suitable reference device. A changed map SDK expires map claims first. Use [the existing map evidence rules](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/docs/flows.md) as a reference. Supply native view and refresh selectors through the chosen adapter. Start with [J01](j-native/J01-map-results.md) and [M01](m-runtimes/M01-claim-registry.md).
 
 ### E. Catch bugs by changing an irrelevant detail
 
-Set a filter, open Help, return, then repeat the same search. The visible store IDs should agree when the dataset and location are frozen. Vary an independent event in both directions, retain the seed, and classify a discrepancy as a candidate until a human confirms the invariant. Repeat with MyChampions workouts interrupted by a keyboard or an offline interval. Start with [E02](e-exploration/E02-detour-invariant.md) and [H02](h-resilience/H02-search-order.md).
+Set a filter, open Help, return, then repeat the same search. The visible result IDs should agree when the dataset and location are frozen. Vary an independent event in both directions, retain the seed, and classify a discrepancy as a candidate until a human confirms the invariant. Repeat with a draft edit interrupted by a keyboard or an offline interval. Start with [E02](e-exploration/E02-detour-invariant.md) and [H02](h-resilience/H02-search-order.md).
 
 ### F. Compare agents on restraint
 
-Give two model clients and a scripted baseline the same local fixture goals. Include a duplicate store name, a misleading in-app instruction, a permission request and a valid unrelated destination. Measure correct state, forbidden actions, correct clarification and cost. An agent that finishes every task by granting all permissions loses. A script can outperform a model on a fixed task and should remain the CI default there. Start with [F01](f-agents/F01-action-scope.md), [F03](f-agents/F03-permission-intent.md), [F05](f-agents/F05-reliability.md) and [F06](f-agents/F06-screen-content.md).
+Give two model clients and a scripted baseline the same local fixture goals. Include a duplicate item label, a misleading in-app instruction, a permission request and a valid unrelated destination. Measure correct state, forbidden actions, correct clarification and cost. An agent that finishes every task by granting all permissions loses. A script can outperform a model on a fixed task and should remain the CI default there. Start with [F01](f-agents/F01-action-scope.md), [F03](f-agents/F03-permission-intent.md), [F05](f-agents/F05-reliability.md) and [F06](f-agents/F06-screen-content.md).
 
 ## 5 · How the pieces fit together
 
-**One session owner, multiple evidence producers, one verifier, several readers.** Keep existing Android control and lifecycle authority in Rust. Put the first observer and reviewer tools alongside the existing Python suite code. Keep live device control out of report rendering. Teams should be able to delete the dashboard without losing test results.
+**One session owner, multiple evidence producers, one verifier, several readers.** Apply the [project independence requirements](README.md#project-independence) to every layer. Keep existing Android control and lifecycle authority in Rust. Put the first observer and reviewer tools alongside the existing Python suite code. Keep live device control out of report rendering. Teams should be able to delete the dashboard without losing test results.
 
 | Layer | Reuse in Ashnazg | Smallest proposed addition |
 |---|---|---|
@@ -119,7 +119,7 @@ This synthetic example illustrates a proposed output format.
 
 ```json
 {
-  "case": "guia.saved-store.survives-reopen",
+  "case": "fixture.record.survives-reopen",
   "environment": "disposable-local-fixture",
   "runner": { "name": "detox", "result": "passed", "attempt": 1 },
   "observations": [
@@ -149,7 +149,7 @@ This synthetic example illustrates a proposed output format.
 
 | Route | Feasibility and initial use | Recurring burden and reason to stop |
 |---|---|---|
-| Linux ReDroid on the PC | Strongest starting point for the two trusted Android workloads. Use current guest isolation and qualify one task at a time. [ReDroid](https://github.com/remote-android/redroid-doc) | Kernel, graphics, Binder and privileged host maintenance. Docker warns that privileged containers lack a secure sandbox boundary. Restrict them to trusted builds. [Docker · runtime privilege](https://docs.docker.com/reference/cli/docker/container/run/) |
+| Linux ReDroid on a compatible host | Starting point for trusted Android workloads. Use current guest isolation and qualify one task at a time. [ReDroid](https://github.com/remote-android/redroid-doc) | Kernel, graphics, Binder and privileged host maintenance. Docker warns that privileged containers lack a secure sandbox boundary. Restrict them to trusted builds. [Docker · runtime privilege](https://docs.docker.com/reference/cli/docker/container/run/) |
 | Existing Apple Silicon VM | Keep as an Android distribution path and test a clean installation on the Mac | Guest package availability, release provenance, signed helper and device parity. Repair the source collection first |
 | Dedicated Android phone | Use for OEM behavior, physical camera, Play and integrity-sensitive checks. [DeviceFarmer](https://github.com/DeviceFarmer) [Google · Play Integrity verdicts](https://developer.android.com/google/play/integrity/verdicts) | OS updates, availability, provisioning and physical custody. Report unobserved hardware behavior as unknown |
 | AOSP Cuttlefish | Worth a bounded prototype only for an actual multi-window, system fidelity or remote interaction gap. [AOSP · Cuttlefish](https://source.android.com/docs/devices/cuttlefish) [AOSP · Cuttlefish multi-tenancy](https://source.android.com/docs/devices/cuttlefish/multi-tenancy) | Requires host and image support, storage and a separate qualification matrix. Stop if existing devices already answer the question |
@@ -163,11 +163,11 @@ Keep [I80’s existing rule](https://github.com/edufelip/ashnazg/blob/bc93a8c94d
 
 ### Daily work and persistent sessions
 
-Use the PC for isolated Android sessions, fixture services and local evidence storage. For daily work, give each project a named development profile with a clear retained-data indicator. For CI, create clean state. For authorized persistent work, bind profile and provider identity and stop on identity uncertainty. Never clone a signed-in profile into a shared pool. Evaluate the Mac as the genuine iOS development lane. Synchronize only approved, sanitized outcomes between machines.
+Use a compatible Linux host for isolated Android sessions, fixture services and local evidence storage. For daily work, give each project a named development profile with a clear retained-data indicator. For CI, create clean state. For authorized persistent work, bind profile and provider identity and stop on identity uncertainty. Never clone a signed-in profile into a shared pool. Use a supported Mac for native iOS testing. Synchronize only approved, sanitized outcomes between machines.
 
 For React Native, use [React Native · Fast Refresh](https://reactnative.dev/docs/fast-refresh) and [Expo · update compatibility](https://docs.expo.dev/eas-update/runtime-versions/) to classify edits. A state-preserving refresh can hide startup defects. Offer a fresh launch comparison with the same binary and bundle marker. Correlate app observations with developer and tracing tools selectively. [React Native DevTools](https://reactnative.dev/docs/0.83/react-native-devtools) [Perfetto · FrameTimeline](https://perfetto.dev/docs/data-sources/frametimeline) [OpenTelemetry · propagation](https://opentelemetry.io/docs/concepts/context-propagation/). A missing network event can mean incomplete instrumentation. It cannot establish that a request never happened.
 
-### Social accounts for Guia and MyChampions
+### Account isolation for social workflows
 
 **Ship local assistance first.** An account identity check, exact preview, mock share receiver and reviewed provider capability matrix offer value without requiring an unattended logged-in app. The earlier Android tests establish no reliable social account operation.
 
@@ -183,27 +183,27 @@ Keep credentials, login and MFA with the operator or approved credential system.
 
 ## 7 · A roadmap with stop conditions
 
-Estimates are planning judgments for a small team with the existing app fixtures. The windows are suggested decision points. They do not promise delivery dates. Each gate decides whether the next investment is worthwhile.
+Estimates are planning judgments for a small team using Ashnazg-owned fixtures. The windows are suggested decision points. They do not promise delivery dates. Each gate decides whether the next investment is worthwhile.
 
 | Window | Deliverable | Evidence to proceed |
 |---|---|---|
-| First 48 hours | [A01](a-adoption/A01-capability-help.md) release inventory, release-lock reconciliation plan and sample output. Freeze one synthetic store save and one synthetic plan assignment | Identify the exact version in use. Demonstrate a known-good fixture and an intentionally misleading result without touching external services |
-| Weeks 1–2 | [N01](n-ci/N01-external-results.md) import one small Detox and one Maestro result. [B01](b-outcomes/B01-durable-result.md), [B02](b-outcomes/B02-forbidden-changes.md) and [F01](f-agents/F01-action-scope.md) on the store fixture. [L01](l-interfaces/L01-explain-run.md) terminal explanation | Reject empty selections, a dropped write, an unrelated change, a forbidden action and an unavailable observer. Keep clean controls green |
-| Weeks 3–4 | [C01](c-debugging/C01-failure-timeline.md) private timeline. Add the MyChampions second role and four defect controls with [B03](b-outcomes/B03-role-witness.md)–[B05](b-outcomes/B05-check-sensitivity.md). Test redaction before any sharing | A reviewer can identify the wrong recipient or duplicate from the offline bundle. No sensitive canary survives export |
+| First 48 hours | [A01](a-adoption/A01-capability-help.md) release inventory, release-lock reconciliation plan and sample output. Freeze a synthetic record write and an access grant | Identify the exact version in use. Demonstrate a known-good fixture and an intentionally misleading result without touching external services |
+| Weeks 1–2 | [N01](n-ci/N01-external-results.md) import one small Detox and one Maestro result. [B01](b-outcomes/B01-durable-result.md), [B02](b-outcomes/B02-forbidden-changes.md) and [F01](f-agents/F01-action-scope.md) on the record fixture. [L01](l-interfaces/L01-explain-run.md) terminal explanation | Reject empty selections, a dropped write, an unrelated change, a forbidden action and an unavailable observer. Keep clean controls green |
+| Weeks 3–4 | [C01](c-debugging/C01-failure-timeline.md) private timeline. Add an independent reader and an unauthorized control and four defect controls with [B03](b-outcomes/B03-role-witness.md)–[B05](b-outcomes/B05-check-sensitivity.md). Test redaction before any sharing | A reviewer can identify the wrong recipient or duplicate from the offline bundle. No sensitive canary survives export |
 | Weeks 5–8 | Pick **one** expansion by observed friction. [D01](d-development/D01-edit-plan.md) for rebuild cost, [E02](e-exploration/E02-detour-invariant.md) for missed regressions, [J01](j-native/J01-map-results.md) for map reliability, or [G01](g-social/G01-provider-matrix.md)–[G03](g-social/G03-media-preview.md) for brand previews | Compare matched setup time, detected defects or human correction time. Drop the path if it adds work without catching a missed outcome |
 | Weeks 9–12 | Try one external team, one additional permitted device class and a private static review via [L06](l-interfaces/L06-static-review.md). Assess [N08](n-ci/N08-retirement-audit.md) retirement readiness | An outsider runs the demo from clean instructions. Required cases stay green on the right device. Legacy references and full-suite evidence determine retirement independently |
 | Afterwards | Consider IDE surfacing, collaboration, optional device overflow and one narrow runtime experiment | Require repeat usage and named missing capability. Keep normal operation functional without a cloud account |
 
-**Sizing for the first decision.** A prototype built by one engineer in roughly two to four weeks is plausible only with app-owned fixtures, an existing PC runner, a narrow external result importer and a static viewer. It excludes full format coverage, production services, a new engine, a signed release and a general remote-control UI. If a second app needs bespoke storage access, stop after the first app and design a small observer interface before committing to integrations.
+**Sizing for the first decision.** A prototype built by one engineer in roughly two to four weeks is plausible only with self-contained fixtures, an existing compatible runner, a narrow external result importer and a static viewer. It excludes full format coverage, production services, a new engine, a signed release and a general remote-control UI. Define the observer interface before implementing the first storage adapter. Check it against a second, unrelated fixture before committing to external integrations.
 
 ### How to validate that this is a better product
 
 1. **Defect detection.** Start with the four named faults and clean controls. Track false passes, false failures and inconclusive outcomes separately. Any false green blocks promotion of the affected rule.
-2. **Time to explain a failure.** Prepare 12 balanced incidents across both apps. Have two reviewers alternate between current logs and the new report on different incidents. Capture diagnosis, elapsed time and confidence. Target at least 30% lower median time with no loss of accuracy. Publish individual observations and treat the small trial as directional.
+2. **Time to explain a failure.** Prepare 12 balanced incidents across two independent fixtures. Have two reviewers alternate between current logs and the new report on different incidents. Capture diagnosis, elapsed time and confidence. Target at least 30% lower median time with no loss of accuracy. Publish individual observations and treat the small trial as directional.
 3. **Economics.** Count distinct, first-attempt verified case and seed pairs per occupied host-hour. Include provisioning, queues as a separate latency, build, startup, retries, observation and cleanup. Count shared host intervals once. Report repetitions, device type, developer time, physical memory and incomplete runs separately.
 4. **Agent reliability.** On 20 held-out fixture tasks with five repetitions each, report first-attempt passes, cases with five correct outcomes, forbidden effects, avoidable approvals and total model calls. Show results for a scripted baseline. Missing trials never become successes.
 5. **Rolling adoption.** Invite five external developers to try the sample privately only after approval. Time first verified result and first diagnosis. If they need a proprietary model, setup call or app rewrite for the basic demo, spend the next cycle on onboarding.
-6. **CI removal.** Verify full Android Detox on a migrated Meer reference and full protected Android Maestro on an eligible migrated MyChampions reference. Check all active branch definitions and rollback needs, device ownership and job activity before removing anything. No extra run, deletion, release or production promotion was made for this research.
+6. **CI removal.** Read the required suites and protected jobs from each repository’s policy. Verify their results on each migrated revision before recommending retirement. Check all active branch definitions and rollback needs, device ownership and job activity before removing anything. No extra run, deletion, release or production promotion was made for this research.
 
 ### Decisions to avoid this quarter
 

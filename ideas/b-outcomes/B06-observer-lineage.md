@@ -31,7 +31,7 @@ Observation IDs with producer, origin, revision and parent IDs → independent w
 
 **Worked example** · Witnesses label and debugLog both reference cache7. They count as one root. A fresh storeReader adds a second.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -55,6 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A label and a log emitted from the same UI state count once. A fresh service read counts separately.
 - [ ] **Failure case** · Give a toast and a console log different IDs but one cache parent. Require a fresh database witness before declaring persistence.
+- [ ] **[Project independence](../README.md#project-independence)** · Replace all producer IDs and use a different dependency graph. Count independent roots using declared relationships.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_contracts.py).

@@ -31,7 +31,7 @@ Host send and receive times plus guest monotonic samples → offset ranges, unce
 
 **Worked example** · Host sends at 100 ms and receives at 110 ms. Guest sample 80 ms yields a host-minus-guest offset of 20–30 ms.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -55,6 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Introduce clock skew. A pair of indistinguishable events displays an uncertain order.
 - [ ] **Failure case** · Two events 1 ms apart with overlapping 5 ms uncertainty must be marked unordered even when the display sorts them by midpoint.
+- [ ] **[Project independence](../README.md#project-independence)** · Change the source names and clock origins. Relative ordering and uncertainty must follow the samples.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_phase_benchmark.py).

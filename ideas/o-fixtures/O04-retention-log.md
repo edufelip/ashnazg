@@ -35,7 +35,7 @@ Managed root, artifact digests, derived-copy links and retention dates → dry-r
 
 **Worked example** · Bundle A owns two derived previews. One external copy exists. Verify removal of three owned paths and no remote deletion claim.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -63,6 +63,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Expire a bundle with two derived images and an unavailable external copy. Report the latter as unverified.
 - [ ] **Failure case** · Replace a scheduled file with a symlink to a sentinel. The sentinel must survive and the receipt must show refusal. No claim of secure erasure or remote cleanup.
+- [ ] **[Project independence](../README.md#project-independence)** · Repeat under a different temporary managed root. No cached path or ownership assumption may affect another workspace.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_contracts.py).

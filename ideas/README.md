@@ -4,15 +4,26 @@
 
 Each row opens one implementation plan. The December 22, 2026 research proposed 103 additional ideas and 25 extensions. Each extension links directly to its earlier implementation guidance. IDs are permanent. The **U** group covers accessibility and visual quality because **I** belongs to the original register.
 
+## Project independence
+
+Every implementation must work from a clean Ashnazg checkout with documented prerequisites. Use Ashnazg’s own fixtures for development and acceptance. A separate app repository, private service, existing account, CI runner or team convention must never be required by the core or its tests.
+
+- **Core** receives validated inputs and produces observations and decisions. Keep app identifiers, user roles, screen labels, record schemas, branch names and workflow rules out of shared defaults. Treat identifiers as opaque values.
+- **Configuration** supplies selectors, expected changes, permissions and supported capabilities for a particular run. Keep a real project’s configuration and credentials with its owner. If required data is absent, report what is missing. Never silently select a known app or account.
+- **Adapters** translate between the generic inputs and a platform, provider, storage system or test runner. Keep optional integrations explicit. A capability such as XCTest can require a Mac. It must still be usable with any compatible fixture on that platform.
+- **Verification** includes the project independence check in every plan. Use a second synthetic input with different identifiers or structure when the feature consumes app data. Reuse the same implementation. For a host-only feature, use a clean environment with no project configuration. Keep simulated and live evidence separate.
+
+For example, a notes fixture can persist a numeric key in SQLite and a queue fixture can emit a string key in a service log. Each observer maps native state to the same actor, resource key, revision and observed count. The verifier must catch a missing write in either fixture without knowing the table, endpoint or app name. Document these test cases and their results in the plan’s progress log.
+
 ## First demonstration
 
-Start with [A01](a-adoption/A01-capability-help.md) to identify available commands and [N01](n-ci/N01-external-results.md) to import existing test results. Use [B01](b-outcomes/B01-durable-result.md) and [B02](b-outcomes/B02-forbidden-changes.md) to catch a successful-looking save that drops a write or deletes another favorite. Add [F01](f-agents/F01-action-scope.md) to restrict actions. Use [L01](l-interfaces/L01-explain-run.md) and [C01](c-debugging/C01-failure-timeline.md) to explain the same failure in the terminal and offline viewer. The clean fixture must pass, the broken one must fail for the right reason, and an unavailable observer must leave the outcome inconclusive.
+Start with [A01](a-adoption/A01-capability-help.md) to identify available commands and [N01](n-ci/N01-external-results.md) to import existing test results. Use [B01](b-outcomes/B01-durable-result.md) and [B02](b-outcomes/B02-forbidden-changes.md) to catch a successful-looking save that drops a write or deletes an unrelated record. Add [F01](f-agents/F01-action-scope.md) to restrict actions. Use [L01](l-interfaces/L01-explain-run.md) and [C01](c-debugging/C01-failure-timeline.md) to explain the same failure in the terminal and offline viewer. The clean fixture must pass, the broken one must fail for the right reason, and an unavailable observer must leave the outcome inconclusive.
 
 ## How to track progress
 
 1. Edit the individual plan. Change `Proposed` to `In progress`, check off steps as you verify them, and append dated notes. Record the reason and next action for `Blocked` or `Deferred` work.
 2. **When implementing an idea, update its own Markdown file in the same change.** Enter the first Ashnazg version containing it under `Version added`, the actual implementation date under `Date added` (`YYYY-MM-DD`), and a test, commit or report link under `Evidence`. Preserve the first version and date on subsequent revisions.
-3. If the version is pending, record `Unreleased` with the actual date and use `In review`. Replace it with the assigned version such as `v0.4.0` once known. Set `Implemented` only after verification and version assignment. A proposed estimate or a related older feature cannot establish a completion date.
+3. If the version is pending, record `Unreleased` with the actual date and use `In review`. Replace it with the assigned version such as `v0.4.0` once known. Run the plan’s **Project independence** test, record its evidence and tick that box before setting `Implemented`. The tracker checks the box and metadata. Review the test results to confirm the behavior.
 4. Run `python3 -B ideas/progress.py` from the repository root to refresh this index. Run `python3 -B ideas/progress.py --check` to check for stale rows and incomplete implementation records without writing files. Edit the individual plans, as the tables below are generated.
 
 **Now** covers the first demo. **Next** is a shortlist after that proof. **Later** groups optional work. **Lab** requires a feasibility decision. Estimates cover one bounded prototype with available fixtures. **S** means 1–3 days, **M** 4–10 days, **L** 3–6 weeks and **X** longer or unresolved. Estimates overlap.
@@ -29,13 +40,13 @@ Start with [A01](a-adoption/A01-capability-help.md) to identify available comman
 
 | Plan | Effort | Status | Checklist | Version added | Date added |
 | --- | --- | --- | --- | --- | --- |
-| [A01 · Show what this binary can do](a-adoption/A01-capability-help.md) | S | Proposed | 0/9 | — | — |
-| [N01 · Normalize external test evidence](n-ci/N01-external-results.md) | M | Proposed | 0/10 | — | — |
-| [B01 · Require a durable result](b-outcomes/B01-durable-result.md) | M | Proposed | 0/9 | — | — |
-| [B02 · Declare forbidden changes](b-outcomes/B02-forbidden-changes.md) | M | Proposed | 0/9 | — | — |
-| [F01 · Give tools an explicit action scope](f-agents/F01-action-scope.md) | S | Proposed | 0/9 | — | — |
-| [L01 · Explain a run in the terminal](l-interfaces/L01-explain-run.md) | S | Proposed | 0/9 | — | — |
-| [C01 · Build one offline failure timeline](c-debugging/C01-failure-timeline.md) | M | Proposed | 0/9 | — | — |
+| [A01 · Show what this binary can do](a-adoption/A01-capability-help.md) | S | Proposed | 0/10 | — | — |
+| [N01 · Normalize external test evidence](n-ci/N01-external-results.md) | M | Proposed | 0/11 | — | — |
+| [B01 · Require a durable result](b-outcomes/B01-durable-result.md) | M | Proposed | 0/10 | — | — |
+| [B02 · Declare forbidden changes](b-outcomes/B02-forbidden-changes.md) | M | Proposed | 0/10 | — | — |
+| [F01 · Give tools an explicit action scope](f-agents/F01-action-scope.md) | S | Proposed | 0/10 | — | — |
+| [L01 · Explain a run in the terminal](l-interfaces/L01-explain-run.md) | S | Proposed | 0/10 | — | — |
+| [C01 · Build one offline failure timeline](c-debugging/C01-failure-timeline.md) | M | Proposed | 0/10 | — | — |
 
 ## Next
 
@@ -43,31 +54,31 @@ Start with [A01](a-adoption/A01-capability-help.md) to identify available comman
 
 | Plan | Effort | Status | Checklist | Version added | Date added |
 | --- | --- | --- | --- | --- | --- |
-| [A06 · Small public demo with a known bug](a-adoption/A06-save-demo.md) | S | Proposed | 0/9 | — | — |
-| [B03 · Two users verify one change](b-outcomes/B03-role-witness.md) | M | Proposed | 0/9 | — | — |
-| [B04 · Count effects after a lost reply](b-outcomes/B04-effect-count.md) | S | Proposed | 0/9 | — | — |
-| [B05 · Measure what the checks can catch](b-outcomes/B05-check-sensitivity.md) | M | Proposed | 0/9 | — | — |
-| [B06 · Declare independent evidence sources](b-outcomes/B06-observer-lineage.md) | M | Proposed | 0/9 | — | — |
-| [C05 · Export a private reproduction package](c-debugging/C05-repro-bundle.md) | M | Proposed | 0/9 | — | — |
-| [C08 · Show who can see each artifact](c-debugging/C08-export-preview.md) | S | Proposed | 0/9 | — | — |
-| [D01 · Classify an edit before retesting](d-development/D01-edit-plan.md) | M | Proposed | 0/9 | — | — |
-| [E02 · Insert an unrelated action](e-exploration/E02-detour-invariant.md) | M | Proposed | 0/9 | — | — |
-| [F03 · Require a reason for every permission](f-agents/F03-permission-intent.md) | M | Proposed | 0/9 | — | — |
-| [F05 · Grade repeated reliability](f-agents/F05-reliability.md) | M | Proposed | 0/9 | — | — |
-| [F06 · Treat app text as untrusted content](f-agents/F06-screen-content.md) | S | Proposed | 0/9 | — | — |
-| [G01 · Show a provider capability matrix](g-social/G01-provider-matrix.md) | S | Proposed | 0/10 | — | — |
-| [G02 · Separate Guia and MyChampions workspaces](g-social/G02-account-binding.md) | M | Proposed | 0/10 | — | — |
-| [G03 · Preview campaign assets locally](g-social/G03-media-preview.md) | S | Proposed | 0/10 | — | — |
-| [H02 · Reverse response order](h-resilience/H02-search-order.md) | M | Proposed | 0/9 | — | — |
-| [J01 · Verify the store list follows the map](j-native/J01-map-results.md) | M | Proposed | 0/9 | — | — |
-| [K01 · Measure time to verified work](k-performance/K01-verified-time.md) | S | Proposed | 0/10 | — | — |
-| [L06 · Review a PR without booting a device](l-interfaces/L06-static-review.md) | M | Proposed | 0/9 | — | — |
-| [M01 · Qualify a backend per claim](m-runtimes/M01-claim-registry.md) | M | Proposed | 0/9 | — | — |
-| [N02 · Share runner bootstrap across repos](n-ci/N02-shared-preflight.md) | S | Proposed | 0/10 | — | — |
-| [N03 · Detect dependency drift across consumers](n-ci/N03-pin-audit.md) | S | Proposed | 0/10 | — | — |
-| [N08 · Check retirement readiness across live branches](n-ci/N08-retirement-audit.md) | M | Proposed | 0/10 | — | — |
-| [O01 · Version fixture people and relationships](o-fixtures/O01-fixture-people.md) | M | Proposed | 0/9 | — | — |
-| [U02 · Check whether a target is actually reachable](u-accessibility/U02-reachable-target.md) | M | Proposed | 0/9 | — | — |
+| [A06 · Small public demo with a known bug](a-adoption/A06-save-demo.md) | S | Proposed | 0/10 | — | — |
+| [B03 · Verify visibility across isolated sessions](b-outcomes/B03-role-witness.md) | M | Proposed | 0/10 | — | — |
+| [B04 · Count effects after a lost reply](b-outcomes/B04-effect-count.md) | S | Proposed | 0/10 | — | — |
+| [B05 · Measure what the checks can catch](b-outcomes/B05-check-sensitivity.md) | M | Proposed | 0/10 | — | — |
+| [B06 · Declare independent evidence sources](b-outcomes/B06-observer-lineage.md) | M | Proposed | 0/10 | — | — |
+| [C05 · Export a private reproduction package](c-debugging/C05-repro-bundle.md) | M | Proposed | 0/10 | — | — |
+| [C08 · Show who can see each artifact](c-debugging/C08-export-preview.md) | S | Proposed | 0/10 | — | — |
+| [D01 · Classify an edit before retesting](d-development/D01-edit-plan.md) | M | Proposed | 0/10 | — | — |
+| [E02 · Insert an unrelated action](e-exploration/E02-detour-invariant.md) | M | Proposed | 0/10 | — | — |
+| [F03 · Require a reason for every permission](f-agents/F03-permission-intent.md) | M | Proposed | 0/10 | — | — |
+| [F05 · Grade repeated reliability](f-agents/F05-reliability.md) | M | Proposed | 0/10 | — | — |
+| [F06 · Treat app text as untrusted content](f-agents/F06-screen-content.md) | S | Proposed | 0/10 | — | — |
+| [G01 · Show a provider capability matrix](g-social/G01-provider-matrix.md) | S | Proposed | 0/11 | — | — |
+| [G02 · Isolate workspaces by provider account](g-social/G02-account-binding.md) | M | Proposed | 0/11 | — | — |
+| [G03 · Preview campaign assets locally](g-social/G03-media-preview.md) | S | Proposed | 0/11 | — | — |
+| [H02 · Reverse response order](h-resilience/H02-search-order.md) | M | Proposed | 0/10 | — | — |
+| [J01 · Verify that results follow the map viewport](j-native/J01-map-results.md) | M | Proposed | 0/10 | — | — |
+| [K01 · Measure time to verified work](k-performance/K01-verified-time.md) | S | Proposed | 0/11 | — | — |
+| [L06 · Review a PR without booting a device](l-interfaces/L06-static-review.md) | M | Proposed | 0/10 | — | — |
+| [M01 · Qualify a backend per claim](m-runtimes/M01-claim-registry.md) | M | Proposed | 0/10 | — | — |
+| [N02 · Share runner bootstrap across repos](n-ci/N02-shared-preflight.md) | S | Proposed | 0/11 | — | — |
+| [N03 · Detect dependency drift across consumers](n-ci/N03-pin-audit.md) | S | Proposed | 0/11 | — | — |
+| [N08 · Check retirement readiness across live branches](n-ci/N08-retirement-audit.md) | M | Proposed | 0/11 | — | — |
+| [O01 · Version fixture people and relationships](o-fixtures/O01-fixture-people.md) | M | Proposed | 0/10 | — | — |
+| [U02 · Check whether a target is actually reachable](u-accessibility/U02-reachable-target.md) | M | Proposed | 0/10 | — | — |
 
 ## Later
 
@@ -75,90 +86,90 @@ Start with [A01](a-adoption/A01-capability-help.md) to identify available comman
 
 | Plan | Effort | Status | Checklist | Version added | Date added |
 | --- | --- | --- | --- | --- | --- |
-| [A02 · Generate a project profile](a-adoption/A02-project-profile.md) | M | Proposed | 0/9 | — | — |
-| [A03 · Explain the smallest valid install](a-adoption/A03-split-plan.md) | S | Proposed | 0/9 | — | — |
-| [A04 · Prepare an offline installation kit](a-adoption/A04-offline-kit.md) | M | Proposed | 0/9 | — | — |
-| [A05 · Rehearse an upgrade and rollback](a-adoption/A05-upgrade-rehearsal.md) | S | Proposed | 0/9 | — | — |
-| [A07 · Typed client generated from the tool contract](a-adoption/A07-typed-client.md) | M | Proposed | 0/9 | — | — |
-| [A08 · Adapter conformance kit](a-adoption/A08-adapter-conformance.md) | M | Proposed | 0/9 | — | — |
-| [B07 · Check transient privacy violations](b-outcomes/B07-transient-privacy.md) | M | Proposed | 0/9 | — | — |
-| [B08 · Reconcile an uncertain action](b-outcomes/B08-action-reconcile.md) | M | Proposed | 0/9 | — | — |
-| [C02 · Calibrate clocks across app and host](c-debugging/C02-clock-bounds.md) | M | Proposed | 0/9 | — | — |
-| [C03 · Explain why an app stayed busy](c-debugging/C03-busy-reason.md) | M | Proposed | 0/9 | — | — |
-| [C04 · Group repeated failures by cause](c-debugging/C04-failure-groups.md) | S | Proposed | 0/9 | — | — |
-| [C06 · Symbolicate stacks locally](c-debugging/C06-symbolicate.md) | M | Proposed | 0/9 | — | — |
-| [C07 · Locate the first failing commit](c-debugging/C07-regression-search.md) | M | Proposed | 0/9 | — | — |
-| [D02 · Detect stale Fast Refresh state](d-development/D02-refresh-check.md) | M | Proposed | 0/9 | — | — |
-| [D03 · Jump from a failed control to its component](d-development/D03-source-lookup.md) | M | Proposed | 0/9 | — | — |
-| [D04 · Install an update on yesterday’s binary](d-development/D04-update-compat.md) | M | Proposed | 0/9 | — | — |
-| [D05 · Detect duplicate requests after navigation](d-development/D05-duplicate-fetch.md) | S | Proposed | 0/9 | — | — |
-| [D06 · Find native and JS memory retention](d-development/D06-retention-probe.md) | M | Proposed | 0/9 | — | — |
-| [D07 · Freeze feature flag decisions per session](d-development/D07-flag-fixture.md) | M | Proposed | 0/9 | — | — |
-| [D08 · Start a targeted run from an edit](d-development/D08-edit-runner.md) | M | Proposed | 0/9 | — | — |
-| [E01 · Explore untested state transitions](e-exploration/E01-frontier.md) | M | Proposed | 0/9 | — | — |
-| [E03 · Generate sequences from app rules](e-exploration/E03-plan-sequences.md) | M | Proposed | 0/9 | — | — |
-| [E04 · Generate variations of one goal](e-exploration/E04-goal-variants.md) | M | Proposed | 0/9 | — | — |
-| [E05 · Propose selector repairs for review](e-exploration/E05-selector-repair.md) | M | Proposed | 0/9 | — | — |
-| [E06 · Prove rare paths were reached](e-exploration/E06-path-coverage.md) | M | Proposed | 0/9 | — | — |
-| [E07 · Translate product examples into candidate checks](e-exploration/E07-story-candidates.md) | M | Proposed | 0/9 | — | — |
-| [F02 · Ask only when intent is ambiguous](f-agents/F02-clarify-target.md) | S | Proposed | 0/9 | — | — |
-| [F04 · Measure cost per correct task](f-agents/F04-cost-per-goal.md) | M | Proposed | 0/9 | — | — |
-| [F07 · Expose mixed tool and UI coverage](f-agents/F07-route-coverage.md) | M | Proposed | 0/9 | — | — |
-| [G04 · Test the share contract offline](g-social/G04-share-receiver.md) | M | Proposed | 0/10 | — | — |
-| [G05 · Bind approval to the exact proposed content](g-social/G05-content-approval.md) | M | Proposed | 0/10 | — | — |
-| [G06 · Separate uploaded, processed and visible](g-social/G06-publication-status.md) | M | Proposed | 0/10 | — | — |
-| [G07 · Offer read-only campaign comparisons](g-social/G07-insights-compare.md) | M | Proposed | 0/10 | — | — |
-| [G08 · Lock attended persistent sessions on risk](g-social/G08-attended-lock.md) | M | Proposed | 0/10 | — | — |
-| [H01 · Interrupt a write after acknowledgment](h-resilience/H01-commit-disconnect.md) | M | Proposed | 0/9 | — | — |
-| [H03 · Exercise real upgrade paths](h-resilience/H03-upgrade-path.md) | M | Proposed | 0/9 | — | — |
-| [H04 · Separate process death from cold start](h-resilience/H04-process-restore.md) | M | Proposed | 0/9 | — | — |
-| [H05 · Advance fixture clocks across boundaries](h-resilience/H05-fixture-clock.md) | M | Proposed | 0/9 | — | — |
-| [H06 · Exercise interrupted deep links](h-resilience/H06-link-resume.md) | M | Proposed | 0/9 | — | — |
-| [H07 · Test native-to-WebView handoff](h-resilience/H07-web-context.md) | M | Proposed | 0/9 | — | — |
-| [H08 · Exercise notification ordering](h-resilience/H08-notification-order.md) | M | Proposed | 0/9 | — | — |
-| [J02 · Check a QR scan end to end](j-native/J02-qr-binding.md) | M | Proposed | 0/9 | — | — |
-| [J03 · Distinguish billing evidence tiers](j-native/J03-billing-tiers.md) | M | Proposed | 0/9 | — | — |
-| [J04 · Route specific hardware claims to an owned phone](j-native/J04-hardware-route.md) | M | Proposed | 0/9 | — | — |
-| [J05 · Replay a geographic route](j-native/J05-route-replay.md) | M | Proposed | 0/9 | — | — |
-| [J06 · Round-trip through a second app](j-native/J06-file-roundtrip.md) | M | Proposed | 0/9 | — | — |
-| [J08 · Track reference-device drift](j-native/J08-device-drift.md) | M | Proposed | 0/9 | — | — |
-| [K02 · Explain a slow tap](k-performance/K02-tap-latency.md) | M | Proposed | 0/10 | — | — |
-| [K03 · Watch visible stutter per journey](k-performance/K03-frame-jank.md) | M | Proposed | 0/10 | — | — |
-| [K04 · Compare compilation states](k-performance/K04-compile-states.md) | M | Proposed | 0/10 | — | — |
-| [K05 · Detect soak-test deterioration](k-performance/K05-soak-trends.md) | M | Proposed | 0/10 | — | — |
-| [K06 · Measure observer overhead](k-performance/K06-observer-cost.md) | M | Proposed | 0/10 | — | — |
-| [K08 · Make performance decisions reproducible](k-performance/K08-comparison-decision.md) | M | Proposed | 0/10 | — | — |
-| [L02 · Open mobile results in VS Code](l-interfaces/L02-vscode-results.md) | M | Proposed | 0/9 | — | — |
-| [L03 · Put an evidence viewer inside chat](l-interfaces/L03-chat-evidence.md) | M | Proposed | 0/9 | — | — |
-| [L04 · Build a desktop debugging workspace](l-interfaces/L04-desktop-console.md) | M | Proposed | 0/9 | — | — |
-| [L05 · Add a browser spectator mode](l-interfaces/L05-spectator.md) | M | Proposed | 0/9 | — | — |
-| [L07 · Anchor review comments to evidence](l-interfaces/L07-evidence-notes.md) | M | Proposed | 0/9 | — | — |
-| [L08 · Transfer a live session safely](l-interfaces/L08-live-takeover.md) | M | Proposed | 0/9 | — | — |
-| [M06 · Delegate Apple builds to a user-owned Mac](m-runtimes/M06-apple-worker.md) | M | Proposed | 0/9 | — | — |
-| [M08 · Add a separately isolated runner for external builds](m-runtimes/M08-isolated-external.md) | L | Proposed | 0/9 | — | — |
-| [N04 · Select tests by reachable features](n-ci/N04-feature-selection.md) | M | Proposed | 0/10 | — | — |
-| [N05 · Import cloud device matrices locally](n-ci/N05-lab-import.md) | M | Proposed | 0/10 | — | — |
-| [N06 · Offer explicitly budgeted overflow](n-ci/N06-overflow-plan.md) | M | Proposed | 0/10 | — | — |
-| [N07 · Track retries as engineering debt](n-ci/N07-retry-debt.md) | M | Proposed | 0/10 | — | — |
-| [O02 · Detect fixture and service drift](o-fixtures/O02-fixture-drift.md) | M | Proposed | 0/9 | — | — |
-| [O03 · Recreate a bug from a minimal data recipe](o-fixtures/O03-synthetic-recipe.md) | M | Proposed | 0/9 | — | — |
-| [O04 · Make artifact deletion verifiable](o-fixtures/O04-retention-log.md) | M | Proposed | 0/9 | — | — |
-| [O05 · Accept an existing automation session in read-only mode](o-fixtures/O05-observer-import.md) | M | Proposed | 0/9 | — | — |
-| [O06 · Translate flows with an explicit loss report](o-fixtures/O06-flow-import.md) | M | Proposed | 0/9 | — | — |
-| [O07 · Version the expected behavior independently](o-fixtures/O07-assertion-review.md) | M | Proposed | 0/9 | — | — |
-| [P01 · Compare an App Intent with its screen action](p-ios/P01-intent-parity.md) | M | Proposed | 0/9 | — | — |
-| [P02 · Verify widget freshness after edits](p-ios/P02-widget-timeline.md) | M | Proposed | 0/9 | — | — |
-| [P04 · Test a changing photo allowlist](p-ios/P04-photo-scope.md) | M | Proposed | 0/9 | — | — |
-| [P05 · Audit interruptions during media playback](p-ios/P05-audio-resume.md) | M | Proposed | 0/9 | — | — |
-| [P06 · Diagnose real universal link associations](p-ios/P06-link-association.md) | M | Proposed | 0/9 | — | — |
-| [P07 · Exercise real text composition](p-ios/P07-composition.md) | M | Proposed | 0/9 | — | — |
-| [P08 · Check hardware keyboard command routing](p-ios/P08-key-routing.md) | M | Proposed | 0/9 | — | — |
-| [U01 · Collect native accessibility findings](u-accessibility/U01-native-audit.md) | M | Proposed | 0/9 | — | — |
-| [U03 · Record reading and focus journeys](u-accessibility/U03-focus-path.md) | M | Proposed | 0/9 | — | — |
-| [U04 · Detect localization clipping](u-accessibility/U04-clipping.md) | S | Proposed | 0/9 | — | — |
-| [U05 · Find the first broken screen width](u-accessibility/U05-width-search.md) | M | Proposed | 0/9 | — | — |
-| [U06 · Make visual masks accountable](u-accessibility/U06-visual-masks.md) | M | Proposed | 0/9 | — | — |
-| [U07 · Check reduced motion and transient glitches](u-accessibility/U07-motion-audit.md) | M | Proposed | 0/9 | — | — |
+| [A02 · Generate a project profile](a-adoption/A02-project-profile.md) | M | Proposed | 0/10 | — | — |
+| [A03 · Explain the smallest valid install](a-adoption/A03-split-plan.md) | S | Proposed | 0/10 | — | — |
+| [A04 · Prepare an offline installation kit](a-adoption/A04-offline-kit.md) | M | Proposed | 0/10 | — | — |
+| [A05 · Rehearse an upgrade and rollback](a-adoption/A05-upgrade-rehearsal.md) | S | Proposed | 0/10 | — | — |
+| [A07 · Typed client generated from the tool contract](a-adoption/A07-typed-client.md) | M | Proposed | 0/10 | — | — |
+| [A08 · Adapter conformance kit](a-adoption/A08-adapter-conformance.md) | M | Proposed | 0/10 | — | — |
+| [B07 · Check transient privacy violations](b-outcomes/B07-transient-privacy.md) | M | Proposed | 0/10 | — | — |
+| [B08 · Reconcile an uncertain action](b-outcomes/B08-action-reconcile.md) | M | Proposed | 0/10 | — | — |
+| [C02 · Calibrate clocks across app and host](c-debugging/C02-clock-bounds.md) | M | Proposed | 0/10 | — | — |
+| [C03 · Explain why an app stayed busy](c-debugging/C03-busy-reason.md) | M | Proposed | 0/10 | — | — |
+| [C04 · Group repeated failures by cause](c-debugging/C04-failure-groups.md) | S | Proposed | 0/10 | — | — |
+| [C06 · Symbolicate stacks locally](c-debugging/C06-symbolicate.md) | M | Proposed | 0/10 | — | — |
+| [C07 · Locate the first failing commit](c-debugging/C07-regression-search.md) | M | Proposed | 0/10 | — | — |
+| [D02 · Detect stale Fast Refresh state](d-development/D02-refresh-check.md) | M | Proposed | 0/10 | — | — |
+| [D03 · Jump from a failed control to its component](d-development/D03-source-lookup.md) | M | Proposed | 0/10 | — | — |
+| [D04 · Install an update on yesterday’s binary](d-development/D04-update-compat.md) | M | Proposed | 0/10 | — | — |
+| [D05 · Detect duplicate requests after navigation](d-development/D05-duplicate-fetch.md) | S | Proposed | 0/10 | — | — |
+| [D06 · Find native and JS memory retention](d-development/D06-retention-probe.md) | M | Proposed | 0/10 | — | — |
+| [D07 · Freeze feature flag decisions per session](d-development/D07-flag-fixture.md) | M | Proposed | 0/10 | — | — |
+| [D08 · Start a targeted run from an edit](d-development/D08-edit-runner.md) | M | Proposed | 0/10 | — | — |
+| [E01 · Explore untested state transitions](e-exploration/E01-frontier.md) | M | Proposed | 0/10 | — | — |
+| [E03 · Generate sequences from app rules](e-exploration/E03-plan-sequences.md) | M | Proposed | 0/10 | — | — |
+| [E04 · Generate variations of one goal](e-exploration/E04-goal-variants.md) | M | Proposed | 0/10 | — | — |
+| [E05 · Propose selector repairs for review](e-exploration/E05-selector-repair.md) | M | Proposed | 0/10 | — | — |
+| [E06 · Prove rare paths were reached](e-exploration/E06-path-coverage.md) | M | Proposed | 0/10 | — | — |
+| [E07 · Translate product examples into candidate checks](e-exploration/E07-story-candidates.md) | M | Proposed | 0/10 | — | — |
+| [F02 · Ask only when intent is ambiguous](f-agents/F02-clarify-target.md) | S | Proposed | 0/10 | — | — |
+| [F04 · Measure cost per correct task](f-agents/F04-cost-per-goal.md) | M | Proposed | 0/10 | — | — |
+| [F07 · Expose mixed tool and UI coverage](f-agents/F07-route-coverage.md) | M | Proposed | 0/10 | — | — |
+| [G04 · Test the share contract offline](g-social/G04-share-receiver.md) | M | Proposed | 0/11 | — | — |
+| [G05 · Bind approval to the exact proposed content](g-social/G05-content-approval.md) | M | Proposed | 0/11 | — | — |
+| [G06 · Separate uploaded, processed and visible](g-social/G06-publication-status.md) | M | Proposed | 0/11 | — | — |
+| [G07 · Offer read-only campaign comparisons](g-social/G07-insights-compare.md) | M | Proposed | 0/11 | — | — |
+| [G08 · Lock attended persistent sessions on risk](g-social/G08-attended-lock.md) | M | Proposed | 0/11 | — | — |
+| [H01 · Interrupt a write after acknowledgment](h-resilience/H01-commit-disconnect.md) | M | Proposed | 0/10 | — | — |
+| [H03 · Exercise real upgrade paths](h-resilience/H03-upgrade-path.md) | M | Proposed | 0/10 | — | — |
+| [H04 · Separate process death from cold start](h-resilience/H04-process-restore.md) | M | Proposed | 0/10 | — | — |
+| [H05 · Advance fixture clocks across boundaries](h-resilience/H05-fixture-clock.md) | M | Proposed | 0/10 | — | — |
+| [H06 · Exercise interrupted deep links](h-resilience/H06-link-resume.md) | M | Proposed | 0/10 | — | — |
+| [H07 · Test native-to-WebView handoff](h-resilience/H07-web-context.md) | M | Proposed | 0/10 | — | — |
+| [H08 · Exercise notification ordering](h-resilience/H08-notification-order.md) | M | Proposed | 0/10 | — | — |
+| [J02 · Check a QR scan end to end](j-native/J02-qr-binding.md) | M | Proposed | 0/10 | — | — |
+| [J03 · Distinguish billing evidence tiers](j-native/J03-billing-tiers.md) | M | Proposed | 0/10 | — | — |
+| [J04 · Route specific hardware claims to an owned phone](j-native/J04-hardware-route.md) | M | Proposed | 0/10 | — | — |
+| [J05 · Replay a geographic route](j-native/J05-route-replay.md) | M | Proposed | 0/10 | — | — |
+| [J06 · Round-trip through a second app](j-native/J06-file-roundtrip.md) | M | Proposed | 0/10 | — | — |
+| [J08 · Track reference-device drift](j-native/J08-device-drift.md) | M | Proposed | 0/10 | — | — |
+| [K02 · Explain a slow tap](k-performance/K02-tap-latency.md) | M | Proposed | 0/11 | — | — |
+| [K03 · Watch visible stutter per journey](k-performance/K03-frame-jank.md) | M | Proposed | 0/11 | — | — |
+| [K04 · Compare compilation states](k-performance/K04-compile-states.md) | M | Proposed | 0/11 | — | — |
+| [K05 · Detect soak-test deterioration](k-performance/K05-soak-trends.md) | M | Proposed | 0/11 | — | — |
+| [K06 · Measure observer overhead](k-performance/K06-observer-cost.md) | M | Proposed | 0/11 | — | — |
+| [K08 · Make performance decisions reproducible](k-performance/K08-comparison-decision.md) | M | Proposed | 0/11 | — | — |
+| [L02 · Open mobile results in VS Code](l-interfaces/L02-vscode-results.md) | M | Proposed | 0/10 | — | — |
+| [L03 · Put an evidence viewer inside chat](l-interfaces/L03-chat-evidence.md) | M | Proposed | 0/10 | — | — |
+| [L04 · Build a desktop debugging workspace](l-interfaces/L04-desktop-console.md) | M | Proposed | 0/10 | — | — |
+| [L05 · Add a browser spectator mode](l-interfaces/L05-spectator.md) | M | Proposed | 0/10 | — | — |
+| [L07 · Anchor review comments to evidence](l-interfaces/L07-evidence-notes.md) | M | Proposed | 0/10 | — | — |
+| [L08 · Transfer a live session safely](l-interfaces/L08-live-takeover.md) | M | Proposed | 0/10 | — | — |
+| [M06 · Delegate Apple builds to a user-owned Mac](m-runtimes/M06-apple-worker.md) | M | Proposed | 0/10 | — | — |
+| [M08 · Add a separately isolated runner for external builds](m-runtimes/M08-isolated-external.md) | L | Proposed | 0/10 | — | — |
+| [N04 · Select tests by reachable features](n-ci/N04-feature-selection.md) | M | Proposed | 0/11 | — | — |
+| [N05 · Import cloud device matrices locally](n-ci/N05-lab-import.md) | M | Proposed | 0/11 | — | — |
+| [N06 · Offer explicitly budgeted overflow](n-ci/N06-overflow-plan.md) | M | Proposed | 0/11 | — | — |
+| [N07 · Track retries as engineering debt](n-ci/N07-retry-debt.md) | M | Proposed | 0/11 | — | — |
+| [O02 · Detect fixture and service drift](o-fixtures/O02-fixture-drift.md) | M | Proposed | 0/10 | — | — |
+| [O03 · Recreate a bug from a minimal data recipe](o-fixtures/O03-synthetic-recipe.md) | M | Proposed | 0/10 | — | — |
+| [O04 · Make artifact deletion verifiable](o-fixtures/O04-retention-log.md) | M | Proposed | 0/10 | — | — |
+| [O05 · Accept an existing automation session in read-only mode](o-fixtures/O05-observer-import.md) | M | Proposed | 0/10 | — | — |
+| [O06 · Translate flows with an explicit loss report](o-fixtures/O06-flow-import.md) | M | Proposed | 0/10 | — | — |
+| [O07 · Version the expected behavior independently](o-fixtures/O07-assertion-review.md) | M | Proposed | 0/10 | — | — |
+| [P01 · Compare an App Intent with its screen action](p-ios/P01-intent-parity.md) | M | Proposed | 0/10 | — | — |
+| [P02 · Verify widget freshness after edits](p-ios/P02-widget-timeline.md) | M | Proposed | 0/10 | — | — |
+| [P04 · Test a changing photo allowlist](p-ios/P04-photo-scope.md) | M | Proposed | 0/10 | — | — |
+| [P05 · Audit interruptions during media playback](p-ios/P05-audio-resume.md) | M | Proposed | 0/10 | — | — |
+| [P06 · Diagnose real universal link associations](p-ios/P06-link-association.md) | M | Proposed | 0/10 | — | — |
+| [P07 · Exercise real text composition](p-ios/P07-composition.md) | M | Proposed | 0/10 | — | — |
+| [P08 · Check hardware keyboard command routing](p-ios/P08-key-routing.md) | M | Proposed | 0/10 | — | — |
+| [U01 · Collect native accessibility findings](u-accessibility/U01-native-audit.md) | M | Proposed | 0/10 | — | — |
+| [U03 · Record reading and focus journeys](u-accessibility/U03-focus-path.md) | M | Proposed | 0/10 | — | — |
+| [U04 · Detect localization clipping](u-accessibility/U04-clipping.md) | S | Proposed | 0/10 | — | — |
+| [U05 · Find the first broken screen width](u-accessibility/U05-width-search.md) | M | Proposed | 0/10 | — | — |
+| [U06 · Make visual masks accountable](u-accessibility/U06-visual-masks.md) | M | Proposed | 0/10 | — | — |
+| [U07 · Check reduced motion and transient glitches](u-accessibility/U07-motion-audit.md) | M | Proposed | 0/10 | — | — |
 
 ## Lab
 
@@ -166,15 +177,15 @@ Start with [A01](a-adoption/A01-capability-help.md) to identify available comman
 
 | Plan | Effort | Status | Checklist | Version added | Date added |
 | --- | --- | --- | --- | --- | --- |
-| [E08 · Search for navigation dead ends](e-exploration/E08-escape-routes.md) | L | Proposed | 0/10 | — | — |
-| [F08 · Publish a local mobile agent evaluation pack](f-agents/F08-evaluation-pack.md) | L | Proposed | 0/10 | — | — |
-| [J07 · Compare simulated and optical camera inputs](j-native/J07-optical-matrix.md) | L | Proposed | 0/10 | — | — |
-| [K07 · Measure energy only on suitable hardware](k-performance/K07-device-energy.md) | L | Proposed | 0/11 | — | — |
-| [M02 · Prototype a Cuttlefish worker](m-runtimes/M02-cuttlefish-trial.md) | L | Proposed | 0/10 | — | — |
-| [M03 · Run lightweight engines in shadow](m-runtimes/M03-lightweight-shadow.md) | L | Proposed | 0/10 | — | — |
-| [M04 · Compare overlay longevity](m-runtimes/M04-overlay-cycles.md) | L | Proposed | 0/10 | — | — |
-| [M05 · Own the simulation of app dependencies](m-runtimes/M05-dependency-sim.md) | X | Proposed | 0/10 | — | — |
-| [M07 · Maintain a non-shipping research boundary](m-runtimes/M07-ios-research.md) | M | Proposed | 0/10 | — | — |
-| [O08 · Run a reproducible community challenge](o-fixtures/O08-community-pack.md) | L | Proposed | 0/10 | — | — |
-| [P03 · Check Live Activity termination](p-ios/P03-activity-end.md) | L | Proposed | 0/10 | — | — |
-| [U08 · Test meaning across themes](u-accessibility/U08-theme-contrast.md) | L | Proposed | 0/10 | — | — |
+| [E08 · Search for navigation dead ends](e-exploration/E08-escape-routes.md) | L | Proposed | 0/11 | — | — |
+| [F08 · Publish a local mobile agent evaluation pack](f-agents/F08-evaluation-pack.md) | L | Proposed | 0/11 | — | — |
+| [J07 · Compare simulated and optical camera inputs](j-native/J07-optical-matrix.md) | L | Proposed | 0/11 | — | — |
+| [K07 · Measure energy only on suitable hardware](k-performance/K07-device-energy.md) | L | Proposed | 0/12 | — | — |
+| [M02 · Prototype a Cuttlefish worker](m-runtimes/M02-cuttlefish-trial.md) | L | Proposed | 0/11 | — | — |
+| [M03 · Run lightweight engines in shadow](m-runtimes/M03-lightweight-shadow.md) | L | Proposed | 0/11 | — | — |
+| [M04 · Compare overlay longevity](m-runtimes/M04-overlay-cycles.md) | L | Proposed | 0/11 | — | — |
+| [M05 · Own the simulation of app dependencies](m-runtimes/M05-dependency-sim.md) | X | Proposed | 0/11 | — | — |
+| [M07 · Maintain a non-shipping research boundary](m-runtimes/M07-ios-research.md) | M | Proposed | 0/11 | — | — |
+| [O08 · Run a reproducible community challenge](o-fixtures/O08-community-pack.md) | L | Proposed | 0/11 | — | — |
+| [P03 · Check Live Activity termination](p-ios/P03-activity-end.md) | L | Proposed | 0/11 | — | — |
+| [U08 · Test meaning across themes](u-accessibility/U08-theme-contrast.md) | L | Proposed | 0/11 | — | — |

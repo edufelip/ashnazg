@@ -2,7 +2,7 @@
 
 [All plans](../README.md) 路 Native features and real devices 路 [Research](../RESEARCH.md) 路 [Sources](../SOURCES.md)
 
-Drive a fixture through a sequence of locations, coarse accuracy and lost signal to check nearby store updates.
+Drive a fixture through a sequence of locations, coarse accuracy and lost signal to check nearby results.
 
 | Tracking | Value |
 | --- | --- |
@@ -31,7 +31,7 @@ Synthetic time-ordered locations, accuracy, permission state and stale points 鈫
 
 **Worked example** 路 Positions arrive with timestamps 1,3,2. Keep the state at 3 and explicitly mark position 2 stale.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation鈥檚 types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -46,7 +46,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [ ] Create `scripts/route_replay.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
 2. [ ] In `tests/test_route_replay.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Define a small route across two store regions with timestamps and uncertainty radii. Inject through a fixture-only location provider. Record the actual delivered sample identity and active permission level.
+3. [ ] Define a small route across two synthetic regions with timestamps and uncertainty radii. Inject through a fixture-only location provider. Record the actual delivered sample identity and active permission level.
 4. [ ] Calculate expected region membership independently. Mark boundary cases uncertain, reject out-of-order samples and switch to coarse assertions when accuracy decreases. Avoid retaining personal coordinates.
 5. [ ] Test exact, coarse, no-signal and recovered phases. Verify current nearby results after each transition. Restore the original test provider and permission state.
 6. [ ] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
@@ -55,6 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** 路 A stale sample cannot move the user backwards or retain exact-location precision after a downgrade.
 - [ ] **Failure case** 路 Deliver an older precise location after a downgrade. The client must not return to the old region or reveal retained precision.
+- [ ] **[Project independence](../README.md#project-independence)** 路 Change coordinates, region boundaries and permission timing. The same fixture provider must work without a fixed city or service.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_map_evidence.py).

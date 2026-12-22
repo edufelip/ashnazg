@@ -35,7 +35,7 @@ Frozen assertions and fixture fault IDs → matrix of detected, escaped, invalid
 
 **Worked example** · Four injected faults, three detected and one escaped must list the escaped fault by ID. Include clean controls separately.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -50,7 +50,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [ ] Create `scripts/experience/check_sensitivity.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
 2. [ ] In `tests/test_experience_check_sensitivity.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Build clean and broken variants for dropped write, wrong recipient, duplicate commit and stale search response. Store each expected assertion ID outside the implementation under test.
+3. [ ] Build clean and broken variants for dropped write, wrong owner, duplicate commit and stale cache. Store each expected assertion ID outside the implementation under test.
 4. [ ] Execute the clean control first. Confirm the targeted fault actually fired via a fixture-only marker. Count detection only if the intended assertion fails. Record unrelated crashes separately.
 5. [ ] Publish each row and raw denominators. Disable one assertion in a test double to prove escapes are detectable. Preserve clean controls and every first attempt.
 6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Plant wrong owner, stale cache, dropped write and double apply. Each must trip a different named check.
 - [ ] **Failure case** · A fault never injected or a fixture startup crash cannot count as detection. A clean baseline failure invalidates that comparison.
+- [ ] **[Project independence](../README.md#project-independence)** · Rename fault IDs and bind them to a second set of fixture assertions. Detection must follow the supplied fault-to-assertion map.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_plan.py).

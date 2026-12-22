@@ -23,15 +23,15 @@ Read these existing files in order. Paths below are relative to the repository r
 
 - [`scripts/experience/matrix.py`](../../scripts/experience/matrix.py) · `expand_profiles`
 - [`scripts/experience/checkpoints.py`](../../scripts/experience/checkpoints.py) · `digest_manifest`, `branch_from_seed`
-- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) · `FlowSpec`, `parse_flow`
+- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) · `FlowSpec`, `parse_flow`. Parse the supplied fixture. Do not use or extend the bundled app profile lists.
 
 ## Input and expected result
 
 Goal with stable entity key, parameter domains, constraints, seed and case budget → reproducible variants with expected entity IDs.
 
-**Worked example** · Put target shop 17 in position 1 and then 5. The same intended entity must be selected in both variants.
+**Worked example** · Put target item 17 in position 1 and then 5. The same intended entity must be selected in both variants.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -48,13 +48,14 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [ ] In `tests/test_experience_goal_variants.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [ ] Define small approved domains for locale, role, date, list order and distractors. Generate an ordered product, discard invalid combinations and choose cases reproducibly within budget.
 4. [ ] Compute expected IDs from fixture ownership rules independently of position and display strings. Bind parameters and expectation to case identity. Report excluded combinations.
-5. [ ] Use duplicated shop names at rows one and five. Verify the correct-target policy works in both permutations and a position-only strategy fails at least one.
+5. [ ] Use duplicated item labels at rows one and five. Verify the correct-target policy works in both permutations and a position-only strategy fails at least one.
 6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [ ] **Acceptance** · A selector hard-coded to the first store fails when the same named store moves to row five.
+- [ ] **Acceptance** · A selector hard-coded to the first item fails when the target moves to row five.
 - [ ] **Failure case** · A variant with no authorized entity must expect refusal, never the first row. Identical seeds must produce identical case manifests.
+- [ ] **[Project independence](../README.md#project-independence)** · Replace the list with labeled tiles and change the entity keys. The declared target must survive reordering.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_matrix.py).

@@ -2,7 +2,7 @@
 
 [All plans](../README.md) · Autonomous exploration and test design · [Research](../RESEARCH.md) · [Sources](../SOURCES.md)
 
-Model assign, edit, revoke and reconnect as operations with preconditions and invariants for MyChampions.
+Generate valid action sequences from a supplied model of state transitions and expected invariants.
 
 | Tracking | Value |
 | --- | --- |
@@ -31,20 +31,20 @@ Read these existing files in order. Paths below are relative to the repository r
 
 ## Input and expected result
 
-Seed, action limit and independent plan ownership model → generated operation sequence, expected visibility and counterexample.
+Seed, action limit and independent resource visibility model → generated operation sequence, expected visibility and counterexample.
 
-**Worked example** · Assign P, go offline, edit P, revoke P elsewhere, reconnect. A previously revoked reader must have no access.
+**Worked example** · Grant access to R, go offline, edit R, revoke access elsewhere, reconnect. A previously revoked reader must have no access.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
   "given": {
-    "steps": ["assign", "offline", "edit", "revoke", "reconnect"],
-    "plan": "P",
+    "steps": ["grant", "offline", "edit", "revoke", "reconnect"],
+    "resource_key": "R",
     "reader": "A"
   },
-  "expect": {"visible_to_A": [], "unauthorized_writes": 0}
+  "expect": {"visible": {"A": []}, "unauthorized_writes": 0}
 }
 ```
 
@@ -54,15 +54,16 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [ ] Create `scripts/experience/plan_sequences.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
 2. [ ] In `tests/test_experience_plan_sequences.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Define assign, edit, revoke, offline and reconnect rules with valid preconditions. Maintain a small reference map of plan revision and readers separately from the fixture service.
+3. [ ] Accept a set of supported operations with preconditions and state transitions as data. For this fixture define grant, edit, revoke, offline and reconnect. Maintain a reference map of resource revisions and readers independently of the service.
 4. [ ] Choose valid operations with a local seeded generator, freeze the sequence and compare authorized visibility at each synchronization point. Keep offline pending state distinct from committed state.
-5. [ ] Inject an offline edit that resurrects a revoked plan. Minimize only sequences that keep preconditions and the same violation. Reproduce from a fresh seed.
+5. [ ] Inject an offline edit that restores revoked access. Minimize only sequences that keep preconditions and the same violation. Reproduce from a fresh seed.
 6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [ ] **Acceptance** · Find a seeded revoked-plan resurrection and reproduce the exact operation order on a fresh fixture.
-- [ ] **Failure case** · An edit before initial assignment is invalid input. A stale local update may never grant access again after the server revocation.
+- [ ] **Acceptance** · Detect a seeded restoration of revoked access and reproduce the exact operation order on a fresh fixture.
+- [ ] **Failure case** · An edit before the first grant is invalid input. A stale local update may never grant access again after the server revocation.
+- [ ] **[Project independence](../README.md#project-independence)** · Supply a second transition model with different operations and preconditions. The same generator must reproduce and minimize a seeded violation.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_scenarios.py).

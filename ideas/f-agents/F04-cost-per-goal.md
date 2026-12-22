@@ -33,7 +33,7 @@ Model-call receipts, provider usage when available, raw context bytes, wall time
 
 **Worked example** · A 100-token success and 40-token failed run with one verified goal cost 140 observed tokens per goal before pricing.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Compare semantic-only and image-assisted runs on identical cases. Unknown token use stays unknown.
 - [ ] **Failure case** · A runner omitting token usage cannot produce a zero-dollar estimate. A duplicate receipt must not double-charge a call.
+- [ ] **[Project independence](../README.md#project-independence)** · Run two task catalogs and model pricing tables. Results must follow supplied rates and verified goals.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_flight_recorder.py).

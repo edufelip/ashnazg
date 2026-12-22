@@ -26,7 +26,7 @@ Reuse these interfaces where present. If one is missing, use a labeled fixture f
 Read these existing files in order. Paths below are relative to the repository root.
 
 - [`scripts/experience/handoff.py`](../../scripts/experience/handoff.py) · `request_handoff`, `resume_once`
-- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) · `FlowSpec`, `parse_flow`
+- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) · `FlowSpec`, `parse_flow`. Parse the supplied fixture. Do not use or extend the bundled app profile lists.
 - [`scripts/experience/contracts.py`](../../scripts/experience/contracts.py) · `validate_record`, `write_json_atomic`
 
 ## Input and expected result
@@ -35,7 +35,7 @@ Approved goal slots, visible candidate IDs and uniqueness rules → resolved tar
 
 **Worked example** · IDs 3 and 8 both show Ana. Ask for a discriminator once. Explicit ID 8 resolves without a question.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Ask for the intended customer when two names match. A unique stable ID proceeds without a question.
 - [ ] **Failure case** · A reply selecting a row removed during the handoff cannot authorize a tap on a replacement row.
+- [ ] **[Project independence](../README.md#project-independence)** · Replace the duplicate names and identity keys. Ask for clarification only when the supplied candidates remain ambiguous.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_handoff.py).

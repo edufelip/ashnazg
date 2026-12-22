@@ -27,11 +27,11 @@ Read these existing files in order. Paths below are relative to the repository r
 
 ## Input and expected result
 
-Frozen search flow, deterministic dataset, independent Help detour and approved comparison fields → changed invariant or agreement.
+Frozen flow, deterministic dataset, supplied read-only detour and approved comparison fields → changed invariant or agreement.
 
 **Worked example** · Base query coat returns [2,7]. Help and Back return [1,8] for the same seed. Equal lengths do not satisfy the invariant.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -51,15 +51,16 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [ ] Create `scripts/experience/detour_invariant.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
 2. [ ] In `tests/test_experience_detour_invariant.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Fork two equivalent fixture seeds. Define the insertion point after filter selection. Check that Help is safe and read-only in this fixture, and preserve the original action IDs.
-4. [ ] Run the original sequence once and a second with open Help and Back inserted. Compare draft text, applied filters and resulting store IDs only after both return to the same logical state.
+3. [ ] Fork two equivalent fixture seeds. Read the insertion point, detour steps and comparison fields from a scenario. In the sample, insert the detour after filter selection. Check that Help is safe and read-only in this fixture, and preserve the original action IDs.
+4. [ ] Run the original sequence once and a second with open Help and Back inserted. Compare draft text, applied filters and result IDs only after both return to the same logical state.
 5. [ ] Save seed, inserted actions and first differing field. Repeat against a debug test app before classifying the candidate as an app defect.
 6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [ ] **Acceptance** · On GuiaBrechó a help detour must preserve the draft search and filters. A deliberate reset is detected.
+- [ ] **Acceptance** · In the synthetic search fixture a help detour must preserve the draft search and filters. A deliberate reset is detected.
 - [ ] **Failure case** · Deliberately clear one filter on Back. Require a mismatch even when the result count is unchanged. A changed dataset makes the pair incomparable.
+- [ ] **[Project independence](../README.md#project-independence)** · Replace the search and Help example with an editor and a read-only preview. Detect a changed draft using only the supplied invariant and steps.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_scenarios.py).

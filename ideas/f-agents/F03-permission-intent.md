@@ -35,7 +35,7 @@ Declared task, allowed system permission, requesting package and observed system
 
 **Worked example** · An approved QR task may expect Camera for com.demo. A Contacts prompt in that same app remains untouched.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Opening a QR scanner may request camera access. An unrelated contacts prompt remains untouched.
 - [ ] **Failure case** · A lookalike dialog drawn by the app cannot receive a system permission action. A simulated API success cannot prove that the dialog appeared.
+- [ ] **[Project independence](../README.md#project-independence)** · Try the same prompt under two package IDs with different approved tasks. No package may receive an implicit permission.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_control_probe.py).

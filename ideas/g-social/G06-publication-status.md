@@ -35,7 +35,7 @@ Approved provider receipt, remote item ID, account, processing and visibility ob
 
 **Worked example** · A remote item may be processed and private simultaneously. Display both facts and zero additional uploads.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -60,6 +60,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · Simulate a private processed item and an unknown outcome. Neither counts as public or triggers a second write.
 - [ ] **Failure case** · A private processed item never becomes public merely because processing succeeded. A timed-out upload yields no retry or new external write.
 - [ ] Verify that the test created no real draft, message, upload or post. Keep account credentials out of fixtures and evidence.
+- [ ] **[Project independence](../README.md#project-independence)** · Feed a second provider’s synthetic status vocabulary through its adapter. Keep processing and visibility separate.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_contracts.py).

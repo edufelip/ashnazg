@@ -36,7 +36,7 @@ Use `clap::CommandFactory` on `Cli` in the binary. Pass plain command paths into
 
 **Worked example** · Use a synthetic v0.3.1 help capture that lists `mcp` and omits `test`. Expect `mcp` to be present and `test` to be unavailable for this input.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -60,6 +60,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · On one host compare a documented v0.3.1 command with a source-only feature. Unavailable commands must never be suggested as runnable.
 - [ ] **Failure case** · A source-only test command absent from the release transcript must never appear runnable there. A receipt from another OS cannot qualify it.
+- [ ] **[Project independence](../README.md#project-independence)** · Run capability discovery from an empty directory and from two unrelated fixture roots. For the same binary, host and receipts the command inventory must agree.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after registering the integration target. The existing contract suite checks compatibility.

@@ -31,11 +31,11 @@ Read these existing files in order. Paths below are relative to the repository r
 
 ## Input and expected result
 
-Synthetic shop 17, user A and a switch for persist, discard or offline → three reviewable demonstration results.
+Synthetic record 17, actor A and a switch for persist, discard or unavailable → three reviewable demonstration results.
 
 **Worked example** · Three fixture modes persist, discard and unavailable must produce passed, failed and inconclusive respectively.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -50,7 +50,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [ ] Create `scripts/experience/save_demo.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
 2. [ ] In `tests/test_experience_save_demo.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Seed an empty favorite store and an unrelated account record in a temporary fixture. Have the fake UI display Saved and return 200 in every mode. Only persist writes to the healthy store.
+3. [ ] Create an empty records collection and an unrelated actor’s record in a temporary fixture. Have the fake UI display Saved and return 200 in every mode. Commit only in persist mode. For unavailable mode, disable the independent observer.
 4. [ ] Close the writer and reopen the fixture with an independent reader. Call the outcome and forbidden-change checks. Feed their records to the terminal explanation. Mark the simulation explicitly.
 5. [ ] Document one offline demo invocation per mode. Verify healthy, failed and inconclusive results in that order. Have a new operator repeat the example on a clean prepared checkout.
 6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A user unfamiliar with the repo can show both a true pass and a false success in ten minutes on a prepared host.
 - [ ] **Failure case** · When the fixture reader is disabled, neither a toast nor repeated HTTP successes may turn the outcome green.
+- [ ] **[Project independence](../README.md#project-independence)** · Repeat the demo with an unrelated record type and a string key. Both fixtures must show the same three verdicts.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_simulated_services.py).

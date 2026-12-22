@@ -29,21 +29,21 @@ Read these existing files in order. Paths below are relative to the repository r
 
 Before and after snapshots keyed by account, entity and field plus allowed operation paths → ordered forbidden edits and a verdict.
 
-Represent each change as `(actor, collection, id, field, operation)`. Set the allowlist to `(A, favorites, 17, membership, insert)`. The positive case retains favorite 4 and all of B’s records. Check both the ordered forbidden list and the independent expected-insertion result.
+Represent each change as `(actor, collection, id, field, operation)`. Read the allowlist from the test input. In this fixture permit `(A, records, 17, membership, insert)`. The positive case retains record 4 and all of B’s records. Check both the ordered forbidden list and the independent expected-insertion result.
 
 **Worked example** · Allow insert(A,17). Compare before={A:[4],B:[7]} to after={A:[17],B:[7]}. Report forbidden removal of (A,4).
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
   "given": {
     "before": {"A": [4], "B": [7]},
     "after": {"A": [17], "B": [7]},
-    "allow_insert": ["A", 17]
+    "allow": [["A", "records", 17, "membership", "insert"]]
   },
   "expect": {
-    "forbidden": [["A", "favorites", 4, "membership", "delete"]],
+    "forbidden": [["A", "records", 4, "membership", "delete"]],
     "outcome": "failed"
   }
 }
@@ -62,8 +62,9 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 ## Verification
 
-- [ ] **Acceptance** · Saving one store also unfavorites another in a broken build. Name the unexpected change.
-- [ ] **Failure case** · Delete a second favorite during a permitted save. Report the unexpected deletion even when the intended save passed. A truncated after-image cannot clear this check.
+- [ ] **Acceptance** · An allowed insert also removes an unrelated record in a broken build. Name the unexpected deletion.
+- [ ] **Failure case** · Delete a second record during a permitted save. Report the unexpected deletion even when the intended save passed. A truncated after-image cannot clear this check.
+- [ ] **[Project independence](../README.md#project-independence)** · Repeat on another collection with string IDs and a different allowed operation. Catch an unrelated deletion without editing the diff logic.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_evidence.py).

@@ -29,20 +29,21 @@ Read these existing files in order. Paths below are relative to the repository r
 
 Seed, schema version and fixture namespace → deterministic synthetic actors, role relationships and revisioned records.
 
-**Worked example** · Seed 17 defines T, A, B and plan P. Only A is assigned. Two runs with that seed must recreate the same relationship graph.
+**Worked example** · Seed 17 defines writer W, readers A and B, and record R. Only A has read access. Two runs with that seed must recreate the same relationship graph.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
   "given": {
     "seed": 17,
-    "trainer": "T",
-    "students": ["A", "B"],
-    "assigned": ["A", "P"],
+    "actors": ["W", "A", "B"],
+    "resources": ["R"],
+    "owner": ["W", "R"],
+    "grants": [["A", "R"]],
     "namespace": "sandbox"
   },
-  "expect": {"visible": {"A": ["P"], "B": []}}
+  "expect": {"visible": {"A": ["R"], "B": []}}
 }
 ```
 
@@ -52,15 +53,16 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [ ] Create `scripts/experience/fixture_people.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
 2. [ ] In `tests/test_experience_fixture_people.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Create a small fixture builder for one professional, two students, a pending invite and a private plan. Generate opaque IDs from namespace and seed. Validate that every referenced actor exists.
+3. [ ] Build a fixture from a supplied actor list, resource list and typed relationships. Include an owner, two readers, a pending invite and a private resource in the first example. Generate opaque IDs from namespace and seed. Validate that every referenced actor exists.
 4. [ ] Export immutable JSON plus a separate expected relationship matrix derived from the scenario definition. Hydrate the same records into each platform’s mock service with separate writable roots.
 5. [ ] Compare restored snapshots across Android and iOS fixture adapters by logical ID. Keep device-specific labels out of the comparison. Test reset and parallel namespaces. Show only synthetic examples.
 6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [ ] **Acceptance** · Recreate a professional, two students and a private plan. Both platforms see the same allowed relationships.
-- [ ] **Failure case** · A plan visible to the second student or a missing referenced actor must fail setup. Reusing the seed under another workspace must not reuse storage.
+- [ ] **Acceptance** · Recreate a writer and two readers with different access to the same resource. Both platforms see the same allowed relationships.
+- [ ] **Failure case** · A resource visible to an unauthorized reader or a missing referenced actor must fail setup. Reusing the seed under another workspace must not reuse storage.
+- [ ] **[Project independence](../README.md#project-independence)** · Add another reader and rename every role. Rebuild the expected relationships from the supplied graph, independent of role vocabulary.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_scenarios.py).

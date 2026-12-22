@@ -31,7 +31,7 @@ Ordered prebuilt artifact IDs, verified good and bad endpoints and fixed fixture
 
 **Worked example** · Revisions 1–4 pass and 5–8 fail on save.count. Report 4 as last good and 5 as first bad.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Bisect eight builds with one known regression. Inconclusive evidence never selects a culprit.
 - [ ] **Failure case** · Missing revision four must leave an interval. A timeout at revision three cannot be used as the first bad revision.
+- [ ] **[Project independence](../README.md#project-independence)** · Repeat the search on a temporary history with unrelated revision and assertion IDs. Read the predicate from the test definition.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_compare_journeys.py).

@@ -19,7 +19,7 @@ Import approved aggregate insight exports with metric definitions, time zones an
 
 Default to offline previews and synthetic accounts. Treat actual provider eligibility, account consent and each external write as separate decisions.
 
-**Related inputs** · [G02 · Separate Guia and MyChampions workspaces](G02-account-binding.md)
+**Related inputs** · [G02 · Isolate workspaces by provider account](G02-account-binding.md)
 
 Reuse these interfaces where present. If one is missing, use a labeled fixture for the unit test and leave the integration check open.
 
@@ -35,7 +35,7 @@ Local aggregate exports with account alias, metric definition, timezone, reporti
 
 **Worked example** · A seven-day reach report and seven-day views report cannot be compared even with identical start dates.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -60,6 +60,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · Flag mismatched reach and views definitions and prevent a cross-account merge with unequal windows.
 - [ ] **Failure case** · Identically named metrics with different denominators or overlapping dates cannot produce a trend. Missing counts do not become zeros.
 - [ ] Verify that the test created no real draft, message, upload or post. Keep account credentials out of fixtures and evidence.
+- [ ] **[Project independence](../README.md#project-independence)** · Compare two authorized synthetic datasets with different metric labels. Use declared definitions and time windows for compatibility.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_contracts.py).

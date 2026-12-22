@@ -35,7 +35,7 @@ Artifact trust classification, approved isolation profile and operator policy 鈫
 
 **Worked example** 路 Input trust unknown and only privileged ReDroid available means denied with zero starts and zero files transferred.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation鈥檚 types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** 路 An untrusted package submitted to a privileged host produces zero guest launches and an actionable refusal.
 - [ ] **Failure case** 路 An unavailable isolated worker must never fall back to ReDroid or a host-native process. Zero local launcher calls are expected.
+- [ ] **[Project independence](../README.md#project-independence)** 路 Change artifact names and package IDs while holding trust evidence constant. A familiar label must confer no execution privilege.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after registering the integration target. The existing contract suite checks compatibility.

@@ -31,7 +31,7 @@ Motion setting, capture cadence, transition interval and synthetic frame markers
 
 **Worked example** · Frames [new,new,old,new] contain a leak at index 2 even when the first and final frames match.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -55,6 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A one-frame previous profile leak appears in retained test frames even though both endpoints agree.
 - [ ] **Failure case** · Matching final screenshots cannot clear a captured flash. Unsampled intervals cannot be described as leak-free.
+- [ ] **[Project independence](../README.md#project-independence)** · Replace the fixture’s marker and expected sequence. Detect a one-frame leak without matching app-specific pixels.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_viewer_pacing.py).

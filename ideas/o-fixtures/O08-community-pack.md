@@ -35,7 +35,7 @@ Licensed synthetic fixtures, scoring version, approved assets and hardware descr
 
 **Worked example** · Two fixture apps and two seeds produce the same named test set on another host. A different device class prevents ranking.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -65,6 +65,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · An outside runner can generate comparable local results offline. Cross-host rankings remain disabled until controls match.
 - [ ] **Failure case** · An unknown asset license, missing reset or mixed device class must block release of a comparable score. No hard-coded external service may be required.
 - [ ] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
+- [ ] **[Project independence](../README.md#project-independence)** · Use another pair of redistributable fixtures. Reproduce task selection from the supplied manifest with no private projects installed.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_plan.py).

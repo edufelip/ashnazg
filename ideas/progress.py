@@ -31,6 +31,11 @@ def read_plan(path):
         raise ValueError("record Version added and Date added together")
     if status == "Implemented" and (version in ("—", "Unreleased") or evidence in ("", "—")):
         raise ValueError("Implemented requires an assigned version, date and evidence")
+    portability = re.findall(r"^- \[([ xX])\] \*\*\[Project independence\]", text, re.M)
+    if len(portability) != 1:
+        raise ValueError("expected one Project independence checklist item")
+    if status == "Implemented" and portability[0] == " ":
+        raise ValueError("verify project independence before marking this plan Implemented")
     checks = re.findall(r"^(?:\d+\.|-) \[([ xX])\] ", text, re.M)
     progress = f"{len(checks) - checks.count(' ')}/{len(checks)}"
     link = f"[{idea} · {name}]({path.relative_to(ROOT).as_posix()})"

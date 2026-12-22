@@ -31,7 +31,7 @@ Base and candidate file lists, native fingerprint and current app state → mini
 
 **Worked example** · A copy edit alone permits refresh. Adding android/app/build.gradle to the same change escalates it to native rebuild.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -55,6 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A change to a native module never gets a refresh-only result. A copy edit avoids Gradle.
 - [ ] **Failure case** · A combined label and native change must choose rebuild even when the JS edit is listed first. No host command should run during classification.
+- [ ] **[Project independence](../README.md#project-independence)** · Change the module layout and source roots. Classification must follow supplied build metadata and conservative fallback rules.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_bundle_check.py).

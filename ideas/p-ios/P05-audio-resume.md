@@ -2,7 +2,7 @@
 
 [All plans](../README.md) · iOS beyond the foreground app · [Research](../RESEARCH.md) · [Sources](../SOURCES.md)
 
-Pause a synthetic exercise video on an interruption and compare behavior on return with the user’s previous choice.
+Pause a synthetic video clip on an interruption and compare behavior on return with the user’s previous choice.
 
 | Tracking | Value |
 | --- | --- |
@@ -32,7 +32,7 @@ Fixture player ID, prior user intent and AVAudioSession interruption events → 
 
 **Worked example** · Playback starts, interruption begins, user pauses, interruption ends with resume allowed. The expected final state is paused.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -56,6 +56,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Playback paused by the user stays paused after the interruption and a second audio stream never starts.
 - [ ] **Failure case** · A user pause during the interruption wins over a resume hint. Duplicate end events must not create another player or audio stream.
+- [ ] **[Project independence](../README.md#project-independence)** · Use another synthetic clip and interruption sequence. Derive the expected player state from the fixture’s prior user actions.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 On macOS with XcodeGen, run the focused test from the repository root using a dedicated simulator UDID and a fresh result path. The [fixture instructions](../../platform/ios/README.md) cover setup. Use a separate provisioned test configuration for capabilities requiring signing or hardware. The default scheme disables signing.
