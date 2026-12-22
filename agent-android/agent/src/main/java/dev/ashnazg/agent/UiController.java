@@ -117,13 +117,41 @@ final class UiController {
         return result;
     }
 
-    synchronized JSONObject act(JSONObject params, DispatchProgress progress) throws Exception {
+    synchronized JSONObject scopeForeground(JSONObject params) throws JSONException {
+        ActionScope.requireEmpty(params);
+        ActionScope.Foreground foreground = foreground();
+        return new JSONObject().put("package", foreground.packageName)
+                .put("scopeVersion", ActionScope.VERSION);
+    }
+
+    synchronized JSONObject scopedSnapshot(JSONObject wrapper) throws JSONException {
+        ActionScope.Request request = ActionScope.request(wrapper);
+        ActionScope.validateSnapshotParams(request.params);
+        boolean includeInvisible = booleanParam(request.params, "includeInvisible", false);
+        Long maxBytes = request.params.has("maxBytes")
+                ? longParam(request.params, "maxBytes", -1) : null;
+        Snapshot snap = captureScoped(request.packageName, includeInvisible, maxBytes,
+                request.params.has("maxBytes"));
+        return snap.json;
+    }
+
+    synchronized JSONObject scopedAct(JSONObject wrapper, DispatchProgress progress) throws Exception {
+        ActionScope.Request request = ActionScope.request(wrapper);
+        ActionScope.validateActionParams(request.params);
+        foregroundForExpected(request.packageName);
         try (ActionDisplayLease display = new ActionDisplayLease(governor)) {
-            return performAction(params, display, progress);
+            return performAction(request.params, display, progress, request.packageName);
         }
     }
 
-    private JSONObject performAction(JSONObject params, ActionDisplayLease display, DispatchProgress progress) throws Exception {
+    synchronized JSONObject act(JSONObject params, DispatchProgress progress) throws Exception {
+        try (ActionDisplayLease display = new ActionDisplayLease(governor)) {
+            return performAction(params, display, progress, null);
+        }
+    }
+
+    private JSONObject performAction(JSONObject params, ActionDisplayLease display, DispatchProgress progress,
+                                     String scopedPackage) throws Exception {
         String action = stringParam(params, "action", "");
         if (!List.of("tap", "long_press", "type", "clear", "scroll_to", "back", "deep_link").contains(action))
             throw new IllegalArgumentException("unsupported action");
@@ -136,13 +164,16 @@ final class UiController {
         JSONObject targetJson = params.optJSONObject("target");
         SelectorResolver.Target target = requiresTarget ? parseTarget(targetJson) : null;
         Snapshot before;
-        if (target != null && target.id != null) {
+        if (scopedPackage != null) {
+            before = captureScoped(scopedPackage, false, null, false);
+        } else if (target != null && target.id != null) {
             if (current == null) throw new SelectorResolver.SelectorException(SelectorResolver.Failure.STALE, "stale target: no prior snapshot exists");
             before = current;
         } else if (target != null) before = ("tap".equals(action) || "long_press".equals(action)) ? null : capture(false);
         else before = current;
         boolean pointerAction = "tap".equals(action) || "long_press".equals(action);
-        long pointerDeadline = pointerAction ? SystemClock.elapsedRealtime() + 2000 : 0;
+        long pointerDeadline = (pointerAction || scopedPackage != null)
+                ? SystemClock.elapsedRealtime() + 2000 : 0;
         Record selected = null;
         if (pointerAction || "type".equals(action) || "clear".equals(action)) {
             selected = selectRecord(before == null ? capturePointerSnapshot(pointerDeadline) : before, target);
@@ -159,16 +190,32 @@ final class UiController {
             switch (action) {
                 case "tap": case "long_press": case "type": case "clear": {
                     if (pointerAction) {
-                        PointerCoordinates pointer = preparePointerInput(selected, target, pointerDeadline);
-                        geometryPhase.close();
-                        PhaseTrace.Scope dispatchPhase = beginPhase(trace, "dispatch");
-                        outcome = progress.attempt(() -> injectTap(pointer.x, pointer.y, "long_press".equals(action) ? 800 : 80));
-                        dispatchPhase.close();
+                        if (scopedPackage != null) {
+                            stabilizeBounds(selected, pointerDeadline);
+                            geometryPhase.close();
+                            PhaseTrace.Scope dispatchPhase = beginPhase(trace, "dispatch");
+                            ensureScopedRecord(scopedPackage, selected);
+                            int nodeAction = "long_press".equals(action)
+                                    ? AccessibilityNodeInfo.ACTION_LONG_CLICK
+                                    : AccessibilityNodeInfo.ACTION_CLICK;
+                            Record dispatchRecord = selected;
+                            outcome = progress.attempt(() -> DispatchOutcome.fromInjection(
+                                    dispatchRecord.node.performAction(nodeAction)));
+                            dispatchPhase.close();
+                        } else {
+                            PointerCoordinates pointer = preparePointerInput(selected, target, pointerDeadline);
+                            geometryPhase.close();
+                            PhaseTrace.Scope dispatchPhase = beginPhase(trace, "dispatch");
+                            outcome = progress.attempt(() -> injectTap(pointer.x, pointer.y, "long_press".equals(action) ? 800 : 80));
+                            dispatchPhase.close();
+                        }
                     } else {
-                        refreshRecord(selected);
+                        if (scopedPackage != null) stabilizeBounds(selected, pointerDeadline);
+                        else refreshRecord(selected);
                         geometryPhase.close();
                         PhaseTrace.Scope dispatchPhase = beginPhase(trace, "dispatch");
-                        MutationResult mutation = edit(selected, "type".equals(action), stringParam(params, "text", null), progress);
+                        MutationResult mutation = edit(selected, "type".equals(action), stringParam(params, "text", null), progress,
+                                scopedPackage);
                         outcome = mutation.outcome;
                         dispatchPhase.close();
                         mutationObserved = mutation.observed;
@@ -249,7 +296,10 @@ final class UiController {
         postPhase.close();
         PhaseTrace.Scope afterPhase = beginPhase(trace, "snapshot.after");
         // A matched predicate already owns its final snapshot. Reuse that observation.
-        if (freshSnapshot == null) freshSnapshot = capture(false);
+        if (freshSnapshot == null) {
+            freshSnapshot = scopedPackage == null
+                    ? capture(false) : captureScoped(scopedPackage, false, null, false);
+        }
         JSONObject response = new JSONObject().put("snapshot", freshSnapshot.json).put("settled", settled)
                 .put("dispatch", new JSONObject().put("outcome", outcome.wireName()));
         if (postcondition != null) response.put("postcondition", postcondition);
@@ -337,13 +387,37 @@ final class UiController {
         return capture(includeInvisible, null, false);
     }
 
+    private Snapshot captureScoped(String expectedPackage, boolean includeInvisible, Long maxBytes,
+                                   boolean keyed) throws JSONException {
+        releaseCurrent();
+        int id = nextSnapshotId++;
+        Snapshot snap = new Snapshot(id);
+        automation.clearCache();
+        AccessibilityNodeInfo root = automation.getRootInActiveWindow();
+        if (root == null) throw new NoActiveWindowException();
+        try {
+            ActionScope.Foreground foreground = foregroundRoot(root);
+            ActionScope.requireForeground(expectedPackage, foreground);
+            walk(root, 0, snap, includeInvisible, 0, "0", expectedPackage, foreground.windowId);
+            snap.json = toJson(snap, maxBytes, keyed);
+            remember(snap, includeInvisible);
+            current = snap;
+            return snap;
+        } catch (JSONException | RuntimeException error) {
+            discard(snap);
+            throw error;
+        } finally {
+            root.recycle();
+        }
+    }
+
     private Snapshot capture(boolean includeInvisible, Long maxBytes, boolean keyed) throws JSONException {
         releaseCurrent();
         int id = nextSnapshotId++;
         Snapshot snap = new Snapshot(id);
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) throw new NoActiveWindowException();
-        walk(root, 0, snap, includeInvisible, 0, "0");
+        walk(root, 0, snap, includeInvisible, 0, "0", null, -1);
         root.recycle();
         snap.json = toJson(snap, maxBytes, keyed);
         remember(snap, includeInvisible);
@@ -352,7 +426,7 @@ final class UiController {
     }
 
     private void walk(AccessibilityNodeInfo node, int depth, Snapshot snap, boolean includeInvisible,
-                      int parentId, String path) throws JSONException {
+                      int parentId, String path, String scopedPackage, int scopedWindowId) throws JSONException {
         if (depth > MAX_DEPTH || snap.visited >= MAX_NODES) { snap.truncated = true; return; }
         snap.visited++;
         boolean visible = node.isVisibleToUser();
@@ -376,10 +450,13 @@ final class UiController {
         int semanticParent = parentId;
         if (meaningful && (includeInvisible || visible)) {
             int nodeId = snap.records.size() + 1;
-            AccessibilityNodeInfo retained = AccessibilityNodeInfo.obtain(node);
             Rect rect = new Rect(); node.getBoundsInScreen(rect);
             CharSequence rawPackage = node.getPackageName();
             String packageName = rawPackage == null ? null : rawPackage.toString();
+            if (scopedPackage != null
+                    && (!scopedPackage.equals(packageName) || node.getWindowId() != scopedWindowId))
+                throw new IllegalStateException("foreground scope changed");
+            AccessibilityNodeInfo retained = AccessibilityNodeInfo.obtain(node);
             Record record = new Record(nodeId, viewId, text, role(node, editable), packageName, rect, enabled, node.isFocused(), clickable,
                     editable, password, node.isCheckable(), node.isChecked(), node.isSelected(), node.isScrollable(), node.isLongClickable(),
                     hint, contentDescription, retained, parentId, node.getWindowId(), path);
@@ -389,11 +466,51 @@ final class UiController {
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null) {
-                walk(child, depth + 1, snap, includeInvisible, semanticParent, path + "/" + i);
-                child.recycle();
+                try {
+                    walk(child, depth + 1, snap, includeInvisible, semanticParent, path + "/" + i,
+                            scopedPackage, scopedWindowId);
+                } finally { child.recycle(); }
             }
             if (snap.visited >= MAX_NODES) { snap.truncated = true; break; }
         }
+    }
+
+    private ActionScope.Foreground foreground() {
+        automation.clearCache();
+        AccessibilityNodeInfo root = automation.getRootInActiveWindow();
+        if (root == null) throw new NoActiveWindowException();
+        try { return foregroundRoot(root); }
+        finally { root.recycle(); }
+    }
+
+    private ActionScope.Foreground foregroundRoot(AccessibilityNodeInfo root) {
+        CharSequence rawPackage = root.getPackageName();
+        String packageName = rawPackage == null ? null : rawPackage.toString();
+        WindowSnapshot window = findWindow(root.getWindowId());
+        if (packageName == null || packageName.isEmpty() || window == null || (!window.active && !window.focused))
+            throw new IllegalStateException("foreground package unavailable");
+        return new ActionScope.Foreground(packageName, root.getWindowId());
+    }
+
+    private ActionScope.Foreground foregroundForExpected(String expectedPackage) {
+        ActionScope.Foreground actual = foreground();
+        ActionScope.requireForeground(expectedPackage, actual);
+        return actual;
+    }
+
+    private void ensureScopedRecord(String expectedPackage, Record record) {
+        ActionScope.Foreground foreground = foregroundForExpected(expectedPackage);
+        // Geometry stabilization refreshes the node. Check the refreshed identity too.
+        CharSequence actual = record.node.getPackageName();
+        ActionScope.requireTarget(foreground, expectedPackage,
+                actual == null ? null : actual.toString(), record.node.getWindowId());
+        if (record.windowId != foreground.windowId)
+            throw new IllegalStateException("target window changed before dispatch");
+    }
+
+    private void discard(Snapshot snap) {
+        for (Record record : snap.records) record.node.recycle();
+        snap.records.clear();
     }
 
     private JSONObject toJson(Snapshot snap, Long maxBytes, boolean keyed) throws JSONException {
@@ -556,7 +673,8 @@ final class UiController {
         return new SelectorResolver.SelectorException(SelectorResolver.Failure.STALE, message, true);
     }
 
-    private MutationResult edit(Record record, boolean append, String value, DispatchProgress progress) throws Exception {
+    private MutationResult edit(Record record, boolean append, String value, DispatchProgress progress,
+                                String scopedPackage) throws Exception {
         if (!record.editable) throw new IllegalArgumentException("target is not editable");
         if (append && value == null) throw new IllegalArgumentException("type requires text");
         if (NodeText.isNoop(record.node.getText(), append, value, record.password, record.node.isShowingHintText()))
@@ -567,6 +685,7 @@ final class UiController {
             newText = existing + newText;
         }
         Bundle args = new Bundle(); args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText);
+        if (scopedPackage != null) ensureScopedRecord(scopedPackage, record);
         if (progress.attempt(() -> DispatchOutcome.fromInjection(
                 record.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))) == DispatchOutcome.REJECTED)
             return new MutationResult(DispatchOutcome.REJECTED, false, true);

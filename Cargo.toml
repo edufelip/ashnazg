@@ -14,6 +14,14 @@ path = "src/lib.rs"
 name = "contract"
 path = "rust-tests/contract.rs"
 
+[[test]]
+name = "action_scope"
+path = "rust-tests/action_scope.rs"
+
+[[test]]
+name = "action_scope_transport"
+path = "rust-tests/action_scope_transport.rs"
+
 [[bin]]
 name = "ashnazg"
 path = "src/main.rs"

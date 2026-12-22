@@ -2,6 +2,69 @@
 
 Start `./target/release/ashnazg mcp` after starting the Android agent and forwarding its port. The host requires `ASHNAZG_TOKEN`. HTTP uses `/mcp` at the explicitly configured loopback address and additionally requires `ASHNAZG_HTTP_TOKEN` as a Bearer credential. Protocol negotiation is handled by the official Rust MCP SDK.
 
+## Session action scopes
+
+A supervisor can restrict external Android MCP over stdio or authenticated
+loopback HTTP. Use a matching host and Android agent from this checkout.
+The supervisor starts a [session](sessions.md#lease-attached-mcp), chooses
+the packages and grants, and keeps the proof and agent token private.
+Give the tool client only the attached MCP connection.
+
+For example, with the agent running and the disposable fixture already in
+the foreground, run these commands from the worktree. The example uses
+`jq` to read the returned lease and grants only snapshots and taps.
+
+~~~sh
+run_dir=$(mktemp -d)
+ashnazg session start --worktree "$(pwd -P)" --owner-id fixture-runner \
+  --backend adb --mode fresh --client-kind mcp --owner-pid "$$" \
+  --action-scope fixture --allow-package dev.ashnazg.fixture \
+  --allow-operation tap --proof-out "$run_dir/proof" > "$run_dir/lease.json"
+
+ashnazg mcp --lease-session-id "$(jq -r .session_id "$run_dir/lease.json")" \
+  --lease-generation "$(jq -r .generation "$run_dir/lease.json")" \
+  --lease-owner-id fixture-runner --lease-proof-file "$run_dir/proof"
+~~~
+
+The supervisor still owns expiry, drain and disposal. To serve HTTP, set
+`ASHNAZG_HTTP_TOKEN` and add `--http 127.0.0.1:8123` to the MCP command.
+
+| `--action-scope` | Package and session requirements | Optional `--allow-operation` values |
+| --- | --- | --- |
+| `read-only` | 1–32 exact Android package IDs | None |
+| `fixture` | 1–32 exact IDs, `--mode fresh`, supervisor-provided disposable target | `tap`, `long-press`, `type`, `clear` |
+| `attended` | One exact ID, live supervisor bound by `--owner-pid` and process start time | `tap`, `long-press` |
+
+Repeat each package or operation flag once per value. Every profile permits
+a fresh `ui_snapshot` of an approved foreground app. No profile grants
+writes by default. Tool arguments cannot add permissions. The attended check
+establishes process liveness only. It cannot prove a person approved a tap.
+Fresh mode does not reset an external device. A tap can trigger consequential
+in-app behavior or navigation, so use a trusted target and a separate
+controller for approvals and action budgets.
+
+The host checks the lease, any pinned bundle ID and the Android agent's
+foreground observation. It checks again after waiting for the connection.
+The guest recaptures the active accessibility tree and checks the target's
+package and window immediately before a node action. Use a semantic `testId`
+or `text` selector. A scoped tap invokes the node's accessibility click
+action with no coordinate fallback. An app change can prevent the post-action
+snapshot even if the action was already accepted. Check `dispatch.outcome`
+before deciding how to recover. Never automatically replay an uncertain write.
+
+Scoped calls reject numeric handles, snapshot deltas, traces, `expect`,
+screenshots, logs, waits, scrolling, Back, deep links and APK installation.
+A missing foreground capability or unsupported backend also fails closed.
+The Rust `AttachedGuest` interface uses the same rules. Its empty lifecycle
+`ping` can check agent compatibility without reading the foreground app. Enable
+`RUST_LOG=ashnazg::action_scope=info` to audit operation names and policy
+decisions. An early denial reports `action_scope_denied` with a bounded reason.
+
+The scope applies to this lease. Keep raw RPC credentials, ADB, shell access
+and the supervisor's private state outside the tool client's reach. Unleased
+commands and sessions created without an explicit scope retain their existing
+behavior. The offline explorer remains separate.
+
 ## Snapshots and targets
 
 `ui_snapshot` accepts `{ "includeInvisible": false }`. Optional Android controls are `trace`, `sinceSnapshotId`, and `maxBytes` (`32768..7500000`). A trace returns bounded monotonic guest phases only. A `maxBytes` response reserves space for its complete JSON envelope, reports the final UTF-8 response size in `budget.usedBytes`, and includes a valid prefix plus a recovery instruction. `sinceSnapshotId` requests a semantic delta only when both snapshots are complete, from the same visibility mode, and have unique stable keys; otherwise the response includes `diff.mode: "full"` and callers must replace their local state with the full snapshot. Changed delta entries carry complete before/after node state so clients can recover enabled, focused, selected and role changes. It returns `snapshotId`, `nodes`, and `truncated` by default. Nodes carry IDs, roles, text, rectangles, enabled/focused/clickable/checkable/checked/selected/scrollable/password state, and available test IDs, hints and descriptions. Password values are omitted.

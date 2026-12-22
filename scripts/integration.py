@@ -269,6 +269,34 @@ def safe_snapshot(snapshot: dict) -> dict:
             "nodes_truncated": len(nodes) > 300}
 
 
+def verify_scoped_counter(client: RpcClient) -> None:
+    """Check the guest's package boundary on the native fixture after two taps."""
+    package = PREINSTALLED_PACKAGES["fixture"]
+    if client.call("scope_foreground") != {"package": package, "scopeVersion": 1}:
+        raise IntegrationFailure("missing scoped foreground capability")
+    button = f"{package}:id/increment"
+    tap = {"action": "tap", "target": {"testId": button}}
+    wrong = "dev.ashnazg.other"
+    expect_rpc_error(client, "scoped_ui_snapshot", {"package": wrong, "params": {}})
+    refused = expect_rpc_error(client, "scoped_ui_act", {"package": wrong, "params": tap})
+    if refused.get("data", {}).get("dispatch", {}).get("outcome") != "not_attempted":
+        raise IntegrationFailure("wrong-package tap was not refused before dispatch")
+    read = {"package": package, "params": {"includeInvisible": False, "trace": False}}
+    assert_button_label(client.call("scoped_ui_snapshot", read), button, "Count: 2")
+    result = client.call("scoped_ui_act", {"package": package, "params": {**tap, "trace": False}})
+    if result.get("dispatch", {}).get("outcome") != "accepted":
+        raise IntegrationFailure("scoped counter tap was not accepted")
+    # Poll only the observation. A lost or late update cannot authorize another tap.
+    deadline = time.monotonic() + 5
+    while True:
+        current = find_node(client.call("scoped_ui_snapshot", read), test_id=button)
+        if current.get("text") == "Count: 3":
+            return
+        if current.get("text") != "Count: 2" or time.monotonic() >= deadline:
+            raise IntegrationFailure("scoped counter did not increment exactly once")
+        time.sleep(0.1)
+
+
 def verify_rpc(client: RpcClient, artifact_dir: Path) -> list[str]:
     passed: list[str] = []
     ping = client.call("ping")
@@ -353,6 +381,8 @@ def verify_rpc(client: RpcClient, artifact_dir: Path) -> list[str]:
     if any(node.get("text") == "Deep link" for node in backed_out["nodes"]):
         raise IntegrationFailure("back did not return from the deep-link activity to the fixture")
     passed.extend(["back", "deep_link"])
+    verify_scoped_counter(client)
+    passed.append("scoped_package_refusal_and_counter_tap")
 
     # Literal filtering is checked with a sentinel tag, then a real nonmatching literal.
     logs = client.call("app_logs", {"tagFilter": FIXTURE_LOG_TAG, "sinceMs": 0})
