@@ -6,12 +6,12 @@ Give every command a version-aware help entry showing released, source-only or e
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Now |
 | Effort | S · 1–3 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-22 |
+| Evidence | [Tests](../../rust-tests/capability_help.rs) |
 
 **Required when implementing A01.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -49,19 +49,19 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Put the typed decision and result in `src/capability_help.rs`. Expose the module from `src/lib.rs`. Keep CLI parsing and transport-specific I/O in the existing callers.
-2. [ ] Add `rust-tests/capability_help.rs` and register `[[test]]` with `name = "capability_help"` and `path = "rust-tests/capability_help.rs"` in `Cargo.toml`. Start with the worked example and a separate rejection test using local fakes. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Walk the Clap command tree from `CommandLine`. Join stable command paths to metadata. Keep compiled availability, release tag and successful host qualification as separate fields. Never infer availability from the Cargo version alone.
-4. [ ] Add a read-only `capabilities --json` path before backend selection and reuse its formatter in long help. Join `runtime_source_sha` only with matching manifest and host. Leave absent evidence unknown.
-5. [ ] Exercise a pinned v0.3.1 help transcript and the new source binary with empty homes. Compare the emitted inventory to actual `--help` output. No sockets, downloads or guest startup.
-6. [ ] Check the public entry point as well as the library decision. For an unavailable or denied path, verify that the backend call count is zero.
+1. [x] Put the typed decision and result in `src/capability_help.rs`. Expose the module from `src/lib.rs`. Keep CLI parsing and transport-specific I/O in the existing callers.
+2. [x] Add `rust-tests/capability_help.rs` and register `[[test]]` with `name = "capability_help"` and `path = "rust-tests/capability_help.rs"` in `Cargo.toml`. Start with the worked example and a separate rejection test using local fakes. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [x] Walk the Clap command tree from `CommandLine`. Join stable command paths to metadata. Keep compiled availability, release tag and successful host qualification as separate fields. Never infer availability from the Cargo version alone.
+4. [x] Add a read-only `capabilities --json` path before backend selection and reuse its formatter in long help. Join `runtime_source_sha` only with matching manifest and host. Leave absent evidence unknown.
+5. [x] Exercise a pinned v0.3.1 help transcript and the new source binary with empty homes. Compare the emitted inventory to actual `--help` output. No sockets, downloads or guest startup.
+6. [x] Check the public entry point as well as the library decision. For an unavailable or denied path, verify that the backend call count is zero.
 
 ## Verification
 
-- [ ] **Acceptance** · On one host compare a documented v0.3.1 command with a source-only feature. Unavailable commands must never be suggested as runnable.
-- [ ] **Failure case** · A source-only test command absent from the release transcript must never appear runnable there. A receipt from another OS cannot qualify it.
-- [ ] **[Project independence](../README.md#project-independence)** · Run capability discovery from an empty directory and from two unrelated fixture roots. For the same binary, host and receipts the command inventory must agree.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · On one host compare a documented v0.3.1 command with a source-only feature. Unavailable commands must never be suggested as runnable.
+- [x] **Failure case** · A source-only test command absent from the release transcript must never appear runnable there. A receipt from another OS cannot qualify it.
+- [x] **[Project independence](../README.md#project-independence)** · Run capability discovery from an empty directory and from two unrelated fixture roots. For the same binary, host and receipts the command inventory must agree.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after registering the integration target. The existing contract suite checks compatibility.
 
@@ -73,7 +73,23 @@ cargo test --locked --test contract
 
 ## Progress log
 
-Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+### 2026-12-22 · Source binary and pinned transcript · Unreleased
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked --test capability_help
+cargo test --locked --test contract
+```
+
+Implemented `src/capability_help.rs` and wired `ashnazg capabilities [--json] [--query CMD] [--manifest PATH] [--receipts PATH]`
+before Tokio runtime or backend selection, reusing `format_long_help` in `ashnazg --help`.
+Verified compiled availability, release identity, host support, and host/source-SHA/manifest-bound
+qualification as separate fields; confirmed removing host match changes only qualification;
+verified a pinned v0.3.1 help transcript marks `test` unavailable with `suggested_commands: []`
+and zero backend calls; confirmed identical `capabilities --json` output matching `--help` across
+an empty directory and two unrelated fixture roots with clean empty `HOME` directories.
+No packaged release binary or macOS host was exercised locally.
 
 ## References
 
