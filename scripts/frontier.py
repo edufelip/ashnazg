@@ -1,4 +1,4 @@
-"""Bounded exploration of disposable, offline semantic fixtures.
+"""Bounded exploration of disposable fixtures, offline by default.
 
 The caller owns the adapter. Only the explicit per-screen policy grants taps.
 Destination hints influence ordering but are never recorded as observations.
@@ -92,11 +92,19 @@ def _require_offline(adapter: Adapter) -> None:
         raise ValueError("exploration requires an offline fixture")
 
 
-def _observe(adapter: Adapter, policy: Policy, graph: Graph) -> _State:
+def _require_live(adapter: Adapter) -> None:
+    """Require the explicit live adapter marker before any device call."""
+    if (getattr(adapter, "live_backend", None) is not True
+            or getattr(adapter, "offline_only", None) is not False):
+        raise ValueError("live exploration requires a live adapter")
+
+
+def _observe(adapter: Adapter, policy: Policy, graph: Graph, *, live: bool = False) -> _State:
     """Fingerprint only the safe semantic controls. Never retain raw UI text."""
-    _require_offline(adapter)
+    check = _require_live if live else _require_offline
+    check(adapter)
     snapshot = adapter.observe()
-    _require_offline(adapter)
+    check(adapter)
     screen = identifier(snapshot["screen"])
     nodes = snapshot["nodes"]
     if not isinstance(nodes, list) or len(nodes) > MAX_ACTIONS:
@@ -125,9 +133,10 @@ def _observe(adapter: Adapter, policy: Policy, graph: Graph) -> _State:
 
 
 class _Explorer:
-    def __init__(self, policy: Policy, adapter: Adapter):
+    def __init__(self, policy: Policy, adapter: Adapter, *, live: bool = False):
         self.policy = policy
         self.adapter = adapter
+        self.live = live
         self.graph = Graph()
         self.visits = Counter()
         self.states: set[_State] = set()
@@ -137,7 +146,7 @@ class _Explorer:
         self.destinations: dict[tuple[str, str], str] = {}
 
     def _arrive(self) -> _State:
-        state = _observe(self.adapter, self.policy, self.graph)
+        state = _observe(self.adapter, self.policy, self.graph, live=self.live)
         self.path.append(state.screen)
         self.visits[state.screen] += 1
         self.states.add(state)
@@ -174,9 +183,13 @@ class _Explorer:
     def _report(self, reason: str, *, next_action=None, incomplete=False):
         ranked = sorted(self._rank(state, action)
                         for state in self.states for action in self._options(state))
+        backend = None if incomplete else self.live
+        if self.live and self.path:
+            backend = True  # A later failure cannot erase a confirmed live read.
         return {
-            "schema": 1, "execution_kind": "offline_fixture_exploration",
-            "live_backend": None if incomplete else False,
+            "schema": 1,
+            "execution_kind": "live_android_exploration" if self.live else "offline_fixture_exploration",
+            "live_backend": backend,
             "status": "inconclusive" if incomplete else "observed", "stop_reason": reason,
             "budget": self.policy.budget, "moves": len(self.steps), "path": self.path,
             "steps": self.steps, "graph": self.graph.to_dict(),
@@ -203,7 +216,7 @@ class _Explorer:
 
             # A stale or ambiguous preflight must not create an observed edge.
             try:
-                fresh = _observe(self.adapter, self.policy, Graph())
+                fresh = _observe(self.adapter, self.policy, Graph(), live=self.live)
             except Exception:
                 return self._report("observation_failed", incomplete=True)
             if fresh != state:
@@ -243,3 +256,11 @@ def run(request: dict, adapter: Adapter) -> dict:
     policy = validate_policy(request)
     _require_offline(adapter)
     return _Explorer(policy, adapter).explore()
+
+
+def _run_android(policy: Policy, adapter: Adapter) -> dict:
+    """Internal entry for the validated tap-only adapter. Never enable Back."""
+    if policy.allow_back:
+        raise ValueError("live exploration cannot use Back")
+    _require_live(adapter)
+    return _Explorer(policy, adapter, live=True).explore()

@@ -72,6 +72,82 @@ for the policy and snapshot shapes. The caller owns cleanup. The CLI only
 loads JSON data and never imports adapter code from a fixture. Live app
 exploration remains outside this command.
 
+## Explore a live Android fixture
+
+Use `scripts.explore_android` from a trusted supervisor on a disposable
+Android app. The supervisor chooses the binary, agent endpoint, package,
+plan and tap budget. A tap may have real side effects. Only include controls
+whose effects are safe on that fixture. Do not point the command at personal
+accounts. Fresh mode does **not** reset an external device.
+
+The [example plan](../examples/exploration/android.json) targets the native
+fixture launched with the boolean intent extra `ashnazgExplore=true`.
+The [integration harness](../scripts/integration.py) provisions this state
+in its owned Android job with `--framework-fixtures` and MCP enabled.
+To run the explorer separately, use a matching host and Android agent from
+this checkout. Start the fixture in that state, keep it in the foreground,
+and supply the agent's `ASHNAZG_TOKEN` and forwarded loopback
+`ASHNAZG_AGENT_ADDR` in the supervisor environment. Run from the repository
+root with Bash and `jq`.
+
+```bash
+set -eu
+host="$PWD/target/release/ashnazg"
+run_dir=$(mktemp -d)
+"$host" session start --worktree "$(pwd -P)" --owner-id fixture-runner \
+  --backend adb --mode fresh --client-kind cli --owner-pid "$$" \
+  --action-scope fixture --allow-package dev.ashnazg.fixture \
+  --allow-operation tap --proof-out "$run_dir/proof" > "$run_dir/lease.json"
+fence=(--session-id "$(jq -er .session_id "$run_dir/lease.json")"
+       --generation "$(jq -er .generation "$run_dir/lease.json")"
+       --owner-id fixture-runner --proof-file "$run_dir/proof")
+cleanup() {
+  "$host" session drain "${fence[@]}" >/dev/null &&
+    "$host" session release "${fence[@]}" >/dev/null
+}
+trap cleanup EXIT
+python3 -B -m scripts.explore_android examples/exploration/android.json \
+  --live --budget 2 --ashnazg "$host" "${fence[@]}"
+```
+
+Use `--budget 0` to read the current screen and preview the next move.
+The two-tap example should visit Home → Details → Empty and leave
+`Home / tap:safe` in `frontier`. The command never launches, resets or
+disposes the app, renews a lease or takes over another session. The
+supervisor owns teardown, including disposal of the external fixture
+and removal of the private run directory after lease release.
+
+### Plan and report
+
+- A schema-1 plan names one Android `package`. Each entry in `screens`
+  has a unique `marker` test ID and a `taps` map from public action aliases
+  to exact test IDs. Use `{}` for terminals. A selector is a full native
+  `package:id/name` or an exact test tag. Bare names never match native
+  resource suffixes. Use synthetic aliases for screens and actions because
+  the report includes them. Keep the plan within 1 MiB, 256 screens and
+  256 taps per screen.
+- Optional `changed_screens` and destination `hints` rank permitted taps.
+  Only a fresh observation establishes a destination. The supervisor must
+  explicitly supply `--live` and a budget of 0–256 taps. Back, other input
+  types, text selectors and coordinates are unavailable.
+- The Rust `explore-step` command authenticates the original generation
+  and checks the [fixture scope](api.md#session-action-scopes) on each
+  request. Only a fresh ADB lease granting tap on exactly one package
+  qualifies. The Android agent binds a click to a single-use observation,
+  recaptures the UI and checks the foreground and exact node before acting.
+  Keep the proof, token and host command private. The plan and budget are
+  enforced by the Python controller. A holder of the supervisor credentials
+  can invoke the host directly.
+- A missing or ambiguous marker, stale screen, denied operation or lost
+  reply stops the walk. Each attempted tap costs one move, including when
+  the outcome is uncertain. There is no automatic retry. Only a confirmed,
+  settled click followed by an observed screen adds a graph edge.
+- Exit 0 means `observed`, 1 means `inconclusive` and 2 means invalid
+  input. `live_backend` stays null until the first usable live observation.
+  `unvisited_screens` lists declared screens absent from the path. It makes
+  no claim about reachability. Raw UI strings, device and session identities,
+  selector mappings and observation tokens are excluded from the report.
+
 ## Common workflows
 
 Replay a schema-1 flow against a local semantic guest. The flow parser and

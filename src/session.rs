@@ -1795,7 +1795,7 @@ fn print_json<T: Serialize>(value: &T) -> Result<()> {
     Ok(())
 }
 
-fn read_private_proof(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read_private_proof(path: &Path) -> Result<Vec<u8>> {
     let mut open = OpenOptions::new();
     open.read(true);
     #[cfg(unix)]

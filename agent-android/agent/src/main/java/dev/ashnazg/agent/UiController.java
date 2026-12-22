@@ -36,6 +36,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+import java.security.MessageDigest;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicLong;
 
 final class UiController {
@@ -63,6 +66,7 @@ final class UiController {
     private long lastReadyWindowGeneration = -1;
     private WindowGeometryStability.Bounds lastReadyWindowBounds;
     private Snapshot current;
+    private ExploreObservation explorationObservation;
     private final ActivityGovernor governor;
 
     UiController(UiAutomation automation, Instrumentation instrumentation, String secretToken) {
@@ -141,6 +145,67 @@ final class UiController {
         foregroundForExpected(request.packageName);
         try (ActionDisplayLease display = new ActionDisplayLease(governor)) {
             return performAction(request.params, display, progress, request.packageName);
+        }
+    }
+
+    /** Return a deliberately small semantic observation for the live explorer. */
+    synchronized JSONObject scopedExploreSnapshot(JSONObject wrapper) throws JSONException {
+        ActionScope.Request request = ActionScope.request(wrapper);
+        ActionScope.validateExploreSnapshotParams(request.params);
+        Snapshot snapshot = captureScoped(request.packageName, false, null, false);
+        if (snapshot.truncated) throw new IllegalStateException("exploration observation is truncated");
+
+        JSONArray nodes = new JSONArray();
+        for (Record record : snapshot.records) {
+            if (!isExploreSafeId(record, request.packageName)) continue;
+            // Preserve duplicates, so the controller can reject ambiguous markers.
+            nodes.put(new JSONObject().put("testId", record.testId)
+                    .put("enabled", record.enabled).put("clickable", record.clickable && !record.editable)
+                    .put("password", record.password));
+        }
+        String observation = UUID.randomUUID().toString();
+        explorationObservation = new ExploreObservation(observation, request.packageName,
+                explorationFingerprint(snapshot));
+        return new JSONObject().put("observation", observation).put("truncated", false).put("nodes", nodes);
+    }
+
+    synchronized void invalidateExploration() {
+        explorationObservation = null;
+    }
+
+    /** Consume one observation and dispatch exactly one node-bound click. */
+    synchronized JSONObject scopedExploreTap(JSONObject wrapper, DispatchProgress progress) throws Exception {
+        ActionScope.Request request = ActionScope.request(wrapper);
+        ActionScope.validateExploreTapParams(request.params, request.packageName);
+        String observationValue = request.params.optString("observation");
+        String testId = request.params.getJSONObject("target").getString("testId");
+        ExploreObservation expected = explorationObservation;
+        if (expected == null || !expected.token.equals(observationValue)
+                || !expected.packageName.equals(request.packageName))
+            throw new IllegalStateException("exploration observation is stale");
+        // captureScoped consumes the previous observation even on failure.
+        // The fingerprint includes the window, full IDs, paths and actionable flags.
+        Snapshot fresh = captureScoped(request.packageName, false, null, false);
+        if (fresh.truncated || !MessageDigest.isEqual(expected.fingerprint, explorationFingerprint(fresh)))
+            throw new IllegalStateException("exploration observation is stale");
+        Record record = findExploreRecord(fresh, testId, request.packageName);
+        if (record == null || !record.enabled || !record.clickable || record.password || record.editable)
+            throw new IllegalArgumentException("exploration target is not actionable");
+        ensureScopedRecord(request.packageName, record);
+        if (!record.node.refresh() || !record.node.isVisibleToUser() || !record.node.isEnabled()
+                || !record.node.isClickable() || record.node.isPassword() || record.node.isEditable()
+                || !testId.equals(exploreTestId(record.node, request.packageName, record.composeTestTag))
+                || !exploreRecordStillMatches(record, request.packageName))
+            throw new IllegalStateException("exploration target is stale");
+        try (ActionDisplayLease display = new ActionDisplayLease(governor)) {
+            DispatchOutcome outcome = progress.attempt(() -> DispatchOutcome.fromInjection(
+                    record.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)));
+            display.observe(outcome);
+            boolean settled = outcome != DispatchOutcome.ACCEPTED
+                    || awaitQuietWindow(SystemClock.elapsedRealtime());
+            if (settled && outcome == DispatchOutcome.ACCEPTED) display.settled();
+            return new JSONObject().put("settled", settled)
+                    .put("dispatch", new JSONObject().put("outcome", outcome.wireName()));
         }
     }
 
@@ -389,6 +454,7 @@ final class UiController {
 
     private Snapshot captureScoped(String expectedPackage, boolean includeInvisible, Long maxBytes,
                                    boolean keyed) throws JSONException {
+        invalidateExploration();
         releaseCurrent();
         int id = nextSnapshotId++;
         Snapshot snap = new Snapshot(id);
@@ -398,6 +464,7 @@ final class UiController {
         try {
             ActionScope.Foreground foreground = foregroundRoot(root);
             ActionScope.requireForeground(expectedPackage, foreground);
+            snap.windowId = foreground.windowId;
             walk(root, 0, snap, includeInvisible, 0, "0", expectedPackage, foreground.windowId);
             snap.json = toJson(snap, maxBytes, keyed);
             remember(snap, includeInvisible);
@@ -412,6 +479,7 @@ final class UiController {
     }
 
     private Snapshot capture(boolean includeInvisible, Long maxBytes, boolean keyed) throws JSONException {
+        invalidateExploration();
         releaseCurrent();
         int id = nextSnapshotId++;
         Snapshot snap = new Snapshot(id);
@@ -432,21 +500,21 @@ final class UiController {
         boolean visible = node.isVisibleToUser();
         CharSequence raw = node.getText();
         boolean password = node.isPassword();
-        String text = NodeText.snapshotText(raw, password, node.isShowingHintText());
         String viewId = node.getViewIdResourceName();
+        boolean composeTestTag = false;
         if ((viewId == null || viewId.isEmpty()) && node.getExtras() != null) {
             Bundle extras = node.getExtras();
             CharSequence tag = extras.getCharSequence("androidx.compose.ui.semantics.testTag");
-            if (tag != null) viewId = tag.toString();
+            if (tag != null) { viewId = tag.toString(); composeTestTag = true; }
         }
         CharSequence description = node.getContentDescription();
         String contentDescription = description == null || password ? "" : description.toString();
+        String text = NodeText.displayText(raw, password, node.isShowingHintText(), contentDescription);
         CharSequence rawHint = node.getHintText();
         String hint = rawHint == null || password ? "" : rawHint.toString();
         boolean enabled = node.isEnabled(), clickable = node.isClickable();
         boolean editable = node.isEditable();
         boolean meaningful = !text.isEmpty() || !contentDescription.isEmpty() || viewId != null || clickable || node.isLongClickable() || editable || node.isCheckable() || node.isScrollable();
-        if (text.isEmpty() && !password && !node.isShowingHintText() && !contentDescription.isEmpty()) text = contentDescription;
         int semanticParent = parentId;
         if (meaningful && (includeInvisible || visible)) {
             int nodeId = snap.records.size() + 1;
@@ -457,7 +525,7 @@ final class UiController {
                     && (!scopedPackage.equals(packageName) || node.getWindowId() != scopedWindowId))
                 throw new IllegalStateException("foreground scope changed");
             AccessibilityNodeInfo retained = AccessibilityNodeInfo.obtain(node);
-            Record record = new Record(nodeId, viewId, text, role(node, editable), packageName, rect, enabled, node.isFocused(), clickable,
+            Record record = new Record(nodeId, viewId, composeTestTag, text, role(node, editable), packageName, rect, enabled, node.isFocused(), clickable,
                     editable, password, node.isCheckable(), node.isChecked(), node.isSelected(), node.isScrollable(), node.isLongClickable(),
                     hint, contentDescription, retained, parentId, node.getWindowId(), path);
             snap.records.add(record);
@@ -566,6 +634,112 @@ final class UiController {
                     .put("reason", budget.reason()).put("recovery", "raise_maxBytes_or_request_a_smaller_scope"));
         }
         return result;
+    }
+
+    private Record findExploreRecord(Snapshot snapshot, String testId, String expectedPackage) {
+        Record match = null;
+        for (Record record : snapshot.records) {
+            if (!testId.equals(record.testId)) continue;
+            if (!isExploreSafeId(record, expectedPackage)) continue;
+            if (match != null) throw new IllegalStateException("exploration observation is ambiguous");
+            match = record;
+        }
+        return match;
+    }
+
+    private boolean isExploreSafeId(Record record, String expectedPackage) {
+        return ActionScope.validExploreSelector(record.testId, expectedPackage, record.composeTestTag);
+    }
+
+    private String exploreTestId(AccessibilityNodeInfo node, String expectedPackage, boolean composeTestTag) {
+        String id = node.getViewIdResourceName();
+        if (!composeTestTag)
+            return id != null && ActionScope.validExploreSelector(id, expectedPackage, false) ? id : null;
+        if (id != null && !id.isEmpty()) return null;
+        Bundle extras = node.getExtras();
+        CharSequence tag = extras == null ? null : extras.getCharSequence("androidx.compose.ui.semantics.testTag");
+        String value = tag == null ? null : tag.toString();
+        return ActionScope.validExploreSelector(value, expectedPackage, true) ? value : null;
+    }
+
+    private boolean exploreRecordStillMatches(Record record, String expectedPackage) {
+        CharSequence rawPackage = record.node.getPackageName();
+        if (rawPackage == null || !expectedPackage.equals(rawPackage.toString())
+                || record.node.getWindowId() != record.windowId) return false;
+        boolean password = record.node.isPassword();
+        boolean editable = record.node.isEditable();
+        if (password != record.password || editable != record.editable
+                || record.node.isEnabled() != record.enabled || record.node.isClickable() != record.clickable
+                || record.node.isCheckable() != record.checkable || record.node.isChecked() != record.checked
+                || record.node.isSelected() != record.selected || record.node.isFocused() != record.focused
+                || record.node.isScrollable() != record.scrollable || record.node.isLongClickable() != record.longClickable
+                || !record.role.equals(role(record.node, editable)))
+            return false;
+        CharSequence description = record.node.getContentDescription();
+        String freshDescription = description == null || password ? "" : description.toString();
+        if (!record.contentDescription.equals(freshDescription)) return false;
+        if (!record.text.equals(NodeText.displayText(record.node.getText(), password,
+                record.node.isShowingHintText(), freshDescription))) return false;
+        CharSequence hint = record.node.getHintText();
+        String freshHint = hint == null || password ? "" : hint.toString();
+        if (!record.hint.equals(freshHint)) return false;
+        Rect bounds = new Rect();
+        record.node.getBoundsInScreen(bounds);
+        return record.rect.equals(bounds);
+    }
+
+    private byte[] explorationFingerprint(Snapshot snapshot) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            fingerprintInt(digest, snapshot.windowId);
+            for (Record record : snapshot.records) {
+                fingerprintString(digest, record.testId);
+                fingerprintString(digest, record.text);
+                fingerprintString(digest, record.role);
+                fingerprintString(digest, record.packageName);
+                fingerprintString(digest, record.hint);
+                fingerprintString(digest, record.contentDescription);
+                fingerprintString(digest, record.path);
+                fingerprintBoolean(digest, record.composeTestTag);
+                fingerprintBoolean(digest, record.enabled);
+                fingerprintBoolean(digest, record.focused);
+                fingerprintBoolean(digest, record.clickable);
+                fingerprintBoolean(digest, record.editable);
+                fingerprintBoolean(digest, record.password);
+                fingerprintBoolean(digest, record.checkable);
+                fingerprintBoolean(digest, record.checked);
+                fingerprintBoolean(digest, record.selected);
+                fingerprintBoolean(digest, record.scrollable);
+                fingerprintBoolean(digest, record.longClickable);
+                fingerprintInt(digest, record.rect.left);
+                fingerprintInt(digest, record.rect.top);
+                fingerprintInt(digest, record.rect.right);
+                fingerprintInt(digest, record.rect.bottom);
+                fingerprintInt(digest, record.parentId);
+                fingerprintInt(digest, record.windowId);
+            }
+            return digest.digest();
+        } catch (java.security.NoSuchAlgorithmException error) {
+            throw new IllegalStateException("exploration fingerprint unavailable");
+        }
+    }
+
+    private static void fingerprintString(MessageDigest digest, String value) {
+        if (value == null) { fingerprintInt(digest, -1); return; }
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        fingerprintInt(digest, bytes.length);
+        digest.update(bytes);
+    }
+
+    private static void fingerprintBoolean(MessageDigest digest, boolean value) {
+        digest.update((byte) (value ? 1 : 0));
+    }
+
+    private static void fingerprintInt(MessageDigest digest, int value) {
+        digest.update((byte) (value >>> 24));
+        digest.update((byte) (value >>> 16));
+        digest.update((byte) (value >>> 8));
+        digest.update((byte) value);
     }
 
     private Record resolve(Snapshot snap, SelectorResolver.Target target) {
@@ -1209,8 +1383,18 @@ final class UiController {
 
     private void releaseCurrent() { if (current != null) { for (Record record : current.records) record.node.recycle(); current = null; } }
     private static final class Snapshot {
-        final int id; final List<Record> records = new ArrayList<>(); int visited; boolean truncated; boolean budgetLimited; JSONObject json;
+        final int id; final List<Record> records = new ArrayList<>(); int visited; int windowId = -1; boolean truncated; boolean budgetLimited; JSONObject json;
         Snapshot(int id) { this.id = id; }
+    }
+    private static final class ExploreObservation {
+        final String token, packageName;
+        final byte[] fingerprint;
+
+        ExploreObservation(String token, String packageName, byte[] fingerprint) {
+            this.token = token;
+            this.packageName = packageName;
+            this.fingerprint = fingerprint;
+        }
     }
     private static final class SnapshotState {
         final Map<String, SemanticDiff.Node> nodes;
@@ -1247,9 +1431,9 @@ final class UiController {
         }
     }
     private static final class Record {
-        final int id; final String testId, text, role, packageName, hint, contentDescription, path; final Rect rect; final boolean enabled, focused, clickable, editable, password, checkable, checked, selected, scrollable, longClickable; final AccessibilityNodeInfo node; final int parentId, windowId;
-        Record(int id, String testId, String text, String role, String packageName, Rect rect, boolean enabled, boolean focused, boolean clickable, boolean editable, boolean password, boolean checkable, boolean checked, boolean selected, boolean scrollable, boolean longClickable, String hint, String contentDescription, AccessibilityNodeInfo node, int parentId, int windowId, String path) {
-            this.id=id; this.testId=testId; this.text=text; this.role=role; this.packageName=packageName; this.rect=rect; this.enabled=enabled; this.focused=focused; this.clickable=clickable; this.editable=editable; this.password=password; this.checkable=checkable; this.checked=checked; this.selected=selected; this.scrollable=scrollable; this.longClickable=longClickable; this.hint=hint; this.contentDescription=contentDescription; this.node=node; this.parentId=parentId; this.windowId=windowId; this.path=path;
+        final int id; final String testId, text, role, packageName, hint, contentDescription, path; final Rect rect; final boolean composeTestTag, enabled, focused, clickable, editable, password, checkable, checked, selected, scrollable, longClickable; final AccessibilityNodeInfo node; final int parentId, windowId;
+        Record(int id, String testId, boolean composeTestTag, String text, String role, String packageName, Rect rect, boolean enabled, boolean focused, boolean clickable, boolean editable, boolean password, boolean checkable, boolean checked, boolean selected, boolean scrollable, boolean longClickable, String hint, String contentDescription, AccessibilityNodeInfo node, int parentId, int windowId, String path) {
+            this.id=id; this.testId=testId; this.composeTestTag=composeTestTag; this.text=text; this.role=role; this.packageName=packageName; this.rect=rect; this.enabled=enabled; this.focused=focused; this.clickable=clickable; this.editable=editable; this.password=password; this.checkable=checkable; this.checked=checked; this.selected=selected; this.scrollable=scrollable; this.longClickable=longClickable; this.hint=hint; this.contentDescription=contentDescription; this.node=node; this.parentId=parentId; this.windowId=windowId; this.path=path;
         }
     }
 }

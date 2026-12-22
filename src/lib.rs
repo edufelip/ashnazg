@@ -5,6 +5,7 @@ pub mod apk_doctor;
 pub mod apk_manifest;
 mod axml_package;
 pub mod build_identity;
+pub mod explore;
 mod guest;
 mod host;
 pub mod ios_app;

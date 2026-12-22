@@ -57,6 +57,8 @@ enum CommandLine {
     Capacity(ashnazg::admission::AdmissionArgs),
     /// Plan or execute a directory of mobile test flows.
     Test(suite::TestArgs),
+    /// Capture one bounded live exploration observation or perform one tap.
+    ExploreStep(ashnazg::explore::ExploreStepArgs),
     /// Verify an existing suite against its original run ID and manifest digest.
     Verify(suite::VerifyArgs),
     /// Run the MCP server. Defaults to stdio; --http starts authenticated Streamable HTTP.
@@ -132,6 +134,7 @@ async fn run() -> anyhow::Result<()> {
         Some(CommandLine::Run(args)) => route::run(args),
         Some(CommandLine::Capacity(args)) => ashnazg::admission::run(args),
         Some(CommandLine::Test(args)) => suite::run(args),
+        Some(CommandLine::ExploreStep(args)) => ashnazg::explore::run(args).await,
         Some(CommandLine::Verify(args)) => suite::verify(args),
         Some(CommandLine::ApkDoctor { apk, json }) => {
             let Ok(report) = ashnazg::apk_doctor::diagnose(&apk) else {
