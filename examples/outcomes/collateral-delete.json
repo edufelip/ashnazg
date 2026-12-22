@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "plan": {
+    "assignment": {
+      "run_id": "mock-01",
+      "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "case_id": "fixture.save",
+      "replica": 0,
+      "attempt": 1,
+      "worker_id": "w0",
+      "session_id": "s0",
+      "generation": 1,
+      "backend": "fixture",
+      "mode": "mock"
+    },
+    "ui_assertion": "saved",
+    "ui_source": "view",
+    "observer": "store",
+    "actor": "A",
+    "resource_key": 17,
+    "expected_revision": 2,
+    "expected_count": 1,
+    "changes": {
+      "allow": [
+        ["A", "records", 17, "membership", "insert"]
+      ],
+      "required": [
+        ["A", "records", 17, "membership", "insert"]
+      ],
+      "before": {
+        "complete": true,
+        "count": 2,
+        "rows": [
+          ["A", "records", 4, "membership", true],
+          ["B", "records", 7, "membership", true]
+        ]
+      }
+    }
+  },
+  "receipt": {
+    "run_id": "mock-01",
+    "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "case_id": "fixture.save",
+    "replica": 0,
+    "attempt": 1,
+    "worker_id": "w0",
+    "session_id": "s0",
+    "generation": 1,
+    "backend": "fixture",
+    "mode": "mock",
+    "status": "passed",
+    "assertions": [
+      {
+        "id": "saved",
+        "status": "passed"
+      }
+    ]
+  },
+  "observation": {
+    "assignment": {
+      "run_id": "mock-01",
+      "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "case_id": "fixture.save",
+      "replica": 0,
+      "attempt": 1,
+      "worker_id": "w0",
+      "session_id": "s0",
+      "generation": 1,
+      "backend": "fixture",
+      "mode": "mock"
+    },
+    "source": "store",
+    "reopened": true,
+    "actor": "A",
+    "resource_key": 17,
+    "revision": 2,
+    "count": 1,
+    "after": {
+      "complete": true,
+      "count": 2,
+      "rows": [
+        ["A", "records", 17, "membership", true],
+        ["B", "records", 7, "membership", true]
+      ]
+    }
+  }
+}

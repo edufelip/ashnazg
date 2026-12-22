@@ -6,12 +6,12 @@ Allow only listed changes to fixture records and compare the rest before and aft
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Now |
 | Effort | M · 4–10 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-22 |
+| Evidence | [Tests](../../tests/test_experience_forbidden_changes.py) |
 
 **Required when implementing B02.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -53,19 +53,19 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/experience/forbidden_changes.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
-2. [ ] In `tests/test_experience_forbidden_changes.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Freeze the allowed edits with the test case before execution. Normalize rows by stable key. Distinguish deletion, insertion, null and missing. Refuse duplicate keys and incomplete inventory.
-4. [ ] Compute a structural diff over the union of keys. Match exact operation and owner, reject overly broad wildcards, and expose only opaque identifiers and field names. Keep values private.
-5. [ ] Combine the result with the expected outcome as a separate mandatory assertion. Test a legitimate save for user A with the entire user B fixture unchanged.
-6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+1. [x] Create `scripts/experience/forbidden_changes.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
+2. [x] In `tests/test_experience_forbidden_changes.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [x] Freeze the allowed edits with the test case before execution. Normalize rows by stable key. Distinguish deletion, insertion, null and missing. Refuse duplicate keys and incomplete inventory.
+4. [x] Compute a structural diff over the union of keys. Match exact operation and owner, reject overly broad wildcards, and expose only opaque identifiers and field names. Keep values private.
+5. [x] Combine the result with the expected outcome as a separate mandatory assertion. Test a legitimate save for user A with the entire user B fixture unchanged.
+6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [ ] **Acceptance** · An allowed insert also removes an unrelated record in a broken build. Name the unexpected deletion.
-- [ ] **Failure case** · Delete a second record during a permitted save. Report the unexpected deletion even when the intended save passed. A truncated after-image cannot clear this check.
-- [ ] **[Project independence](../README.md#project-independence)** · Repeat on another collection with string IDs and a different allowed operation. Catch an unrelated deletion without editing the diff logic.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · An allowed insert also removes an unrelated record in a broken build. Name the unexpected deletion.
+- [x] **Failure case** · Delete a second record during a permitted save. Report the unexpected deletion even when the intended save passed. A truncated after-image cannot clear this check.
+- [x] **[Project independence](../README.md#project-independence)** · Repeat on another collection with string IDs and a different allowed operation. Catch an unrelated deletion without editing the diff logic.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_evidence.py).
 
@@ -76,7 +76,20 @@ python3 -B -m unittest -v tests.test_suite_evidence
 
 ## Progress log
 
-Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+### 2026-12-22 · Offline fixtures · Unreleased
+
+```sh
+python3 -B -m unittest -v tests.test_experience_forbidden_changes tests.test_suite_evidence
+python3 -B -m scripts.experience outcome examples/outcomes/collateral-delete.json
+```
+
+The [combined example](../../examples/outcomes/collateral-delete.json) exited 1.
+The intended insertion passed and the check identified the forbidden
+deletion of A's record 4. Retaining record 4 and all of B's rows passed.
+A truncated inventory was inconclusive. A second collection with string
+IDs permitted a subject update and caught a different owner's deletion
+without publishing field values. These were local fixture inventories.
+No external database or live app was tested.
 
 ## References
 

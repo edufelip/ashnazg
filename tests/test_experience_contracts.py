@@ -24,6 +24,8 @@ class ExperienceContractsTests(unittest.TestCase):
 
     def test_rejects_invalid_identity_and_evidence_statuses(self):
         for variant, pattern in (
+            (identity(schema=True), "schema"),
+            (identity(schema=1.0), "schema"),
             (identity(replica=True), "replica"),
             (identity(attempt=0), "attempt"),
             (identity(generation=0), "generation"),

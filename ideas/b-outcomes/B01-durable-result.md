@@ -6,12 +6,12 @@ Pair a visible success with an independent read of the changed fixture record af
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Now |
 | Effort | M · 4–10 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-22 |
+| Evidence | [Tests](../../tests/test_experience_durable_result.py) |
 
 **Required when implementing B01.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -57,19 +57,20 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/experience/durable_result.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
-2. [ ] In `tests/test_experience_durable_result.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] In the test adapter create a temporary SQLite file with `records(actor TEXT, id INTEGER, revision INTEGER, PRIMARY KEY(actor, id))` and a separate revision watermark. Have the writer return success in both commit and discard modes. Advance the watermark when the fixture finishes processing, even on a discarded write. Close the writer and reopen with `mode=ro`. Pin the record key, account and operation revision.
-4. [ ] Compare the observed revision and count to the frozen expectation. Return failed for a contradictory fresh read and inconclusive for a missing, stale or same-cache observation. Never repeat the app action.
-5. [ ] Attach the result to a separate outcome document keyed by suite assignment. Keep the original suite receipt immutable. Demonstrate the check after reopening an Ashnazg fixture build before claiming live coverage.
-6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+1. [x] Create `scripts/experience/durable_result.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
+2. [x] In `tests/test_experience_durable_result.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [x] In the test adapter create a temporary SQLite file with `records(actor TEXT, id INTEGER, revision INTEGER, PRIMARY KEY(actor, id))` and a separate revision watermark. Have the writer return success in both commit and discard modes. Advance the watermark when the fixture finishes processing, even on a discarded write. Close the writer and reopen with `mode=ro`. Pin the record key, account and operation revision.
+4. [x] Compare the observed revision and count to the frozen expectation. Return failed for a contradictory fresh read and inconclusive for a missing, stale or same-cache observation. Never repeat the app action.
+5. [x] Attach the result to a separate outcome document keyed by suite assignment. Keep the original suite receipt immutable.
+6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+7. [ ] Demonstrate the check after reopening an Ashnazg fixture build before claiming live coverage.
 
 ## Verification
 
-- [ ] **Acceptance** · Make a mock return 200 and drop the write. The verifier must catch the dropped write despite the success toast.
-- [ ] **Failure case** · A Saved label, HTTP 200 and zero matching rows must fail. A row for user B must not satisfy user A. A missing reader must remain inconclusive.
-- [ ] **[Project independence](../README.md#project-independence)** · Compare the SQLite fixture with a fake service log using a string key. Change only the observer and case inputs. Both must distinguish committed, discarded and unobserved writes.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · Make a mock return 200 and drop the write. The verifier must catch the dropped write despite the success toast.
+- [x] **Failure case** · A Saved label, HTTP 200 and zero matching rows must fail. A row for user B must not satisfy user A. A missing reader must remain inconclusive.
+- [x] **[Project independence](../README.md#project-independence)** · Compare the SQLite fixture with a fake service log using a string key. Change only the observer and case inputs. Both must distinguish committed, discarded and unobserved writes.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_evidence.py).
 
@@ -80,7 +81,19 @@ python3 -B -m unittest -v tests.test_suite_evidence
 
 ## Progress log
 
-Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+### 2026-12-22 · Offline fixtures · Unreleased
+
+```sh
+python3 -B -m unittest -v tests.test_experience_durable_result tests.test_suite_evidence
+```
+
+The [outcome check](../../docs/experience.md#check-a-save-after-reopening) froze the
+suite assignment before dispatch. With the same Saved label and simulated
+HTTP 200, the reopened SQLite reader found one matching row after commit
+and zero after discard. A row for B did not satisfy A. The string-key
+service log gave the same decisions. Missing, cached and stale reads
+remained inconclusive. The suite still verified after writing a separate
+failed outcome. No live fixture app was reopened.
 
 ## References
 
