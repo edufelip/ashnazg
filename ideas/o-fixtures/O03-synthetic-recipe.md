@@ -35,18 +35,18 @@ Approved relationships, counts, relative dates and triggering action sequence 鈫
 
 **Worked example** 路 Five original names become five synthetic aliases with the same role counts. A unique input sentinel must never appear in output.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation鈥檚 types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
   "given": {
     "people": 5,
-    "roles": {"student": 4, "trainer": 1},
+    "roles": {"reader": 4, "writer": 1},
     "marker": "PRIVATE_SAMPLE_17"
   },
   "expect": {
     "unique_aliases": 5,
-    "roles": {"student": 4, "trainer": 1},
+    "roles": {"reader": 4, "writer": 1},
     "marker_count": 0
   }
 }
@@ -60,13 +60,14 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [ ] In `tests/test_experience_synthetic_recipe.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [ ] Define a structural input form that accepts counts, enums, relative order and opaque references. Exclude free text and original identifiers up front. Generate new identities and values deterministically.
 4. [ ] Use the fixture builder to reconstruct minimal state. Reduce optional relationships only while preserving referential integrity and the same independently verified failure signature.
-5. [ ] Reproduce a missing-plan case in a clean fixture and scan the serialized recipe, report and filenames for synthetic source canaries. Retain only permitted abstractions.
+5. [ ] Reproduce a missing-record case in a clean fixture and scan the serialized recipe, report and filenames for synthetic source canaries. Retain only permitted abstractions.
 6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [ ] **Acceptance** 路 Reproduce a missing plan with invented identities. Export contains no account identifiers from the original report.
+- [ ] **Acceptance** 路 Reproduce a missing record with invented identities. Export contains no account identifiers from the original report.
 - [ ] **Failure case** 路 If reproducing the failure requires a real credential or identifying record, mark it unavailable. A different failure must not qualify the reduction.
+- [ ] **[Project independence](../README.md#project-independence)** 路 Supply a different relationship graph and role vocabulary. Preserve the declared counts without copying identifying fields.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_checkpoints.py).

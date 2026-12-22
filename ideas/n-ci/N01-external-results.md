@@ -17,7 +17,7 @@ Read Detox, Maestro and XCTest reports into one schema with original source, sel
 
 ## Start here
 
-Keep both consumers’ existing triggers. Start from read-only result imports and compare against full suites before changing gates.
+Use synthetic workflow files and reports owned by Ashnazg. Read runner names, refs, required cases and triggers from the supplied inputs. Leave external repositories and CI settings untouched.
 
 Read these existing files in order. Paths below are relative to the repository root.
 
@@ -33,7 +33,7 @@ Keep a sidecar such as `imported-results.json` outside the sealed bundle. Store 
 
 **Worked example** · Plan [login,search], report only a passing login and exit 0. Report missing search, unknown cleanup and incomplete coverage.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -53,9 +53,9 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [ ] Create `scripts/experience/external_results.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
 2. [ ] In `tests/test_experience_external_results.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Begin with tiny redacted Detox and Maestro JUnit samples plus an XCTest JSON summary exported on a Mac. Select parsers explicitly. Preserve runner-specific test identifiers, skipped cases, retries, parser version and raw result digest.
+3. [ ] Check in small synthetic Detox and Maestro JUnit samples plus an XCTest summary generated from the iOS fixture. Keep the common result model independent of the parser. Select parsers explicitly. Preserve runner-specific test identifiers, skipped cases, retries, parser version and raw result digest.
 4. [ ] Join by stable case identity and planned replica. Flag collisions, empty selections, missing attempts and unsupported report formats. Retain runner exit and first outcome even when a later retry passes. Bound parser size and reject external XML entities.
-5. [ ] Write a new imported-result sidecar with origin, per-case rows, omissions and cleanup. Keep native verify inputs and return semantics unchanged. Compare one real sanitized report per supported runner with expected counts.
+5. [ ] Write a new imported-result sidecar with origin, per-case rows, omissions and cleanup. Keep native verify inputs and return semantics unchanged. For each supported parser, compare one sanitized report produced by an Ashnazg fixture with the planned counts. The importer must also work offline with just that report and the test plan.
 6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
@@ -63,6 +63,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · A zero exit with no executed tests is incomplete. A retried pass keeps its first failure. Missing cleanup stays unknown.
 - [ ] **Failure case** · A successful empty suite is incomplete. One failure followed by success remains recovered. No teardown evidence must remain unknown and never becomes a verified native pass.
 - [ ] Exercise a green and a broken consumer fixture. Record any disagreement with the existing result before proposing changes to required checks.
+- [ ] **[Project independence](../README.md#project-independence)** · Import two fixture suites with unrelated test names and no repository checkout. Derive coverage solely from each supplied plan and report.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_junit.py).

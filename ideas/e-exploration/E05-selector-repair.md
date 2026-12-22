@@ -25,7 +25,7 @@ Read these existing files in order. Paths below are relative to the repository r
 
 - [`scripts/experience/replay.py`](../../scripts/experience/replay.py) 路 `load_runner_artifact`, `replay_runner_artifact`
 - [`scripts/experience/divergence.py`](../../scripts/experience/divergence.py) 路 `build_report`, `render_html`
-- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) 路 `FlowSpec`, `parse_flow`
+- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) 路 `FlowSpec`, `parse_flow`. Parse the supplied fixture. Do not use or extend the bundled app profile lists.
 
 ## Input and expected result
 
@@ -33,7 +33,7 @@ Last passing tree, failing tree, target ancestry and unchanged assertion list 鈫
 
 **Worked example** 路 Old saveButton became confirmSave. A second matching candidate in the same scope prevents an automatic decision.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation鈥檚 types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -62,6 +62,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** 路 Two plausible Save buttons require a decision. The approved test remains unchanged until accepted.
 - [ ] **Failure case** 路 Two Save buttons with the same ancestor produce an ambiguity. A proposal dropping a failed assertion must be discarded.
+- [ ] **[Project independence](../README.md#project-independence)** 路 Rename all controls and move them under new parent IDs. The same ambiguity threshold must apply.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_replay.py).

@@ -31,7 +31,7 @@ Ordered accessibility focus events, modal boundaries and expected reachable cont
 
 **Worked example** · Modal order should be A,B,C,A. A,B,A,B is a trap and A,Home leaks focus outside the modal.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -55,6 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A seeded focus trap or jump behind a dialog fails. Mark missing screen-reader evidence separately.
 - [ ] **Failure case** · A visually correct screen with a trapped focus sequence must fail. Synthetic traversal cannot be reported as VoiceOver or TalkBack evidence.
+- [ ] **[Project independence](../README.md#project-independence)** · Run with a different focus order and modal contents. Respect the supplied traversal order and boundaries.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_profiles.py).

@@ -17,7 +17,7 @@ Record unstable journeys, recovered outcomes, owners and expiry without lowering
 
 ## Start here
 
-Keep both consumers’ existing triggers. Start from read-only result imports and compare against full suites before changing gates.
+Use synthetic workflow files and reports owned by Ashnazg. Read runner names, refs, required cases and triggers from the supplied inputs. Leave external repositories and CI settings untouched.
 
 **Related inputs** · [N01 · Normalize external test evidence](N01-external-results.md)
 
@@ -35,7 +35,7 @@ Attempt history, case identity, owner alias, acknowledged exception and expiry �
 
 **Worked example** · Test T fails attempt 1 and passes attempt 2. The next report shows one recovery and the original failure for a single test.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -60,6 +60,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · A fail-then-pass remains visible next week. An expired exception cannot silently omit the case.
 - [ ] **Failure case** · A successful retry must not erase the first failure. Reimporting the same retry cannot increase incidence or extend an exception.
 - [ ] Exercise a green and a broken consumer fixture. Record any disagreement with the existing result before proposing changes to required checks.
+- [ ] **[Project independence](../README.md#project-independence)** · Change case IDs and retry policy. Retain the actual initial status and retry count per planned identity.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_evidence.py).

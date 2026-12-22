@@ -35,7 +35,7 @@ Observed navigation graph, safe states, exempt terminal states and tested exits 
 
 **Worked example** · Home → A → B → A with both exit controls exhausted yields one candidate loop. B → Home clears it.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -60,6 +60,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · Detect a loop between two modals. Exclude intentionally terminal completion screens.
 - [ ] **Failure case** · An untried Cancel edge means unknown. Adding one verified exit to Home clears the finding without hiding other loops.
 - [ ] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
+- [ ] **[Project independence](../README.md#project-independence)** · Change graph node names and terminal markers. The same loop should be flagged only where exits are required.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_screen_graph.py).

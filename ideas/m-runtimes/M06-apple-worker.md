@@ -35,7 +35,7 @@ Operator-configured Mac worker alias, allowlisted test target and build digest �
 
 **Worked example** · Submit job J with build H twice. Exactly one worker invocation is permitted. Reject J with a different build.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Verify an Apple-hosted test and transfer its redacted receipt without copying an Apple runtime.
 - [ ] **Failure case** · A replayed job ID or arbitrary command string must not start another job. Network loss must not cause resubmission of a running test.
+- [ ] **[Project independence](../README.md#project-independence)** · Use a second approved fixture target and independent job IDs. No personal machine name, checkout or account may be required.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_xcode_mcp_fixture.py).

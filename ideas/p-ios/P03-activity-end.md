@@ -2,7 +2,7 @@
 
 [All plans](../README.md) · iOS beyond the foreground app · [Research](../RESEARCH.md) · [Sources](../SOURCES.md)
 
-Exercise update, stale and end states of a fixture workout and compare the lock screen with app state.
+Exercise update, stale and end states of a fixture timer and compare the lock screen with app state.
 
 | Tracking | Value |
 | --- | --- |
@@ -28,11 +28,11 @@ Read these existing files in order. Paths below are relative to the repository r
 
 ## Input and expected result
 
-Synthetic workout activity ID, ordered updates, stale date and end request → final activity state and visible lifecycle.
+Synthetic timer activity ID, ordered updates, stale date and end request → final activity state and visible lifecycle.
 
-**Worked example** · Activity A ends at revision 4. A late update at revision 3 must not create a new active workout.
+**Worked example** · Activity A ends at revision 4. A late update at revision 3 must not create a new active timer.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -54,9 +54,10 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 ## Verification
 
-- [ ] **Acceptance** · An ended workout never returns to active on a late update. Local and remote delivery evidence stay distinct.
-- [ ] **Failure case** · An old update must never re-create an ended workout. A local callback cannot be scored as proof of remote transport.
+- [ ] **Acceptance** · An ended timer never returns to active on a late update. Local and remote delivery evidence stay distinct.
+- [ ] **Failure case** · An old update must never re-create an ended timer. A local callback cannot be scored as proof of remote transport.
 - [ ] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
+- [ ] **[Project independence](../README.md#project-independence)** · Use two independent activity IDs with unrelated content. An update for one must never restart the other.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 On macOS with XcodeGen, run the focused test from the repository root using a dedicated simulator UDID and a fresh result path. The [fixture instructions](../../platform/ios/README.md) cover setup. Use a separate provisioned test configuration for capabilities requiring signing or hardware. The default scheme disables signing.

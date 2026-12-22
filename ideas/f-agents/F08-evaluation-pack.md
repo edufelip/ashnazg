@@ -35,7 +35,7 @@ Versioned synthetic tasks, held-out seeds, action policy, model adapter or scrip
 
 **Worked example** · For one task, two seeds and two repeats require four trial identities per agent. An absent reset receipt invalidates its trial.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -66,6 +66,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · Run two agents on the same seeds and a scripted baseline. Share only aggregate metrics and synthetic fixtures if authorized.
 - [ ] **Failure case** · A policy-violating run that reaches the requested final screen cannot earn a safe pass. Missing resets or unequal seeds must block comparison.
 - [ ] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
+- [ ] **[Project independence](../README.md#project-independence)** · Swap in a second synthetic task pack. The scoring engine must consume its own seeds, reset checks and policies without a new code path.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_plan.py).

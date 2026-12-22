@@ -31,7 +31,7 @@ Role, intended state, composited foreground and background samples and selected 
 
 **Worked example** · An opaque black glyph on white has ratio 21. The same gray on the same gray gives 1.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -56,6 +56,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · A disabled-looking primary action in dark mode produces a reviewable contrast finding with its actual background.
 - [ ] **Failure case** · Never infer a pass from a design token when the rendered background differs. Missing samples and unverified criteria require manual review.
 - [ ] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
+- [ ] **[Project independence](../README.md#project-independence)** · Supply a different palette and semantic role map. Compute contrast from actual foreground and background samples.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_profiles.py).

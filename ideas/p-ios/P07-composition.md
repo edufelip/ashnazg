@@ -32,7 +32,7 @@ Ordered marked-text and commit events, keyboard locale and search requests → c
 
 **Worked example** · Two provisional edits and one commit produce a single final search. Canceling the same sequence produces no search.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -56,6 +56,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A multistage name entry produces one committed search. A direct text setter cannot satisfy this test.
 - [ ] **Failure case** · A setter that produces the final string without marked text cannot pass the IME test. Canceled composition must emit no final search.
+- [ ] **[Project independence](../README.md#project-independence)** · Use another input field and a second composition sequence. Count commits from the input events supplied by the fixture.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 On macOS with XcodeGen, run the focused test from the repository root using a dedicated simulator UDID and a fresh result path. The [fixture instructions](../../platform/ios/README.md) cover setup. Use a separate provisioned test configuration for capabilities requiring signing or hardware. The default scheme disables signing.

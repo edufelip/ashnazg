@@ -34,7 +34,7 @@ Use a policy check that accepts an owner-bound session snapshot and a validated 
 
 **Worked example** · In read-only mode allow a permitted snapshot. Deny a tap, text entry, deep link and install. Guest mutation count must be zero.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -62,6 +62,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Read-only calls to tap, type, install or open another app are refused before dispatch. Audit only the operation name and decision.
 - [ ] **Failure case** · Try a stale session and a deep link to an unlisted package. Both must cause zero mutations even if an alternative tool path or HTTP transport is used.
+- [ ] **[Project independence](../README.md#project-independence)** · Use two disjoint allowed package sets in separate leases. The same operation on the same package must follow each lease’s scope, with no built-in exceptions.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after registering the integration target. The existing contract suite checks compatibility.

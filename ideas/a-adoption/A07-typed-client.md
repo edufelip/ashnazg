@@ -31,7 +31,7 @@ Advertised MCP tool schemas plus supported protocol revision → generated TypeS
 
 **Worked example** · Type-check a testId-only tap. A single selector object containing both testId and text must fail compilation.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Reject an invalid action at compile time and compare valid calls with CLI responses on the same fixture.
 - [ ] **Failure case** · Remove ui_act from the advertised tools. The client must refuse it locally, without sending or retrying a request.
+- [ ] **[Project independence](../README.md#project-independence)** · Generate from a second tool listing with different optional fields. No package name, selector or tenant may be built into the client.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run after creating the package, scripts and lockfile. Use a Node version supported by the chosen host.

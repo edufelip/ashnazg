@@ -23,7 +23,7 @@ This extends [I27](../../docs/superpowers/plans/2026-12-21-ashnazg/android.md#i2
 
 Read these existing files in order. Paths below are relative to the repository root.
 
-- [`scripts/android_compatibility.py`](../../scripts/android_compatibility.py) · `validate_row`, `validate_history`
+- [`scripts/android_compatibility.py`](../../scripts/android_compatibility.py) · `validate_row`, `validate_history`. Supply synthetic rows without relying on historical app records.
 - [`src/android.rs`](../../src/android.rs) · `ExecutionGate::authorize`, `Registry::route`
 - [`scripts/compare_journeys.py`](../../scripts/compare_journeys.py) · `compare`, `decide`
 
@@ -33,7 +33,7 @@ Claim ID, build fingerprint, runtime version, device class, observation method a
 
 **Worked example** · Identical builds on runtime 1 and 2 have distinct observation records. A login pass on 1 is insufficient for camera on 2.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -57,6 +57,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Promote basic login on a guest and leave camera and integrity checks on the physical device.
 - [ ] **Failure case** · A pass from an older SDK must not qualify a changed map dependency. A single contradictory reference suppresses that route immediately.
+- [ ] **[Project independence](../README.md#project-independence)** · Change app, build and backend IDs independently. A claim must never pass solely because a familiar name appears.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_compatibility.py).

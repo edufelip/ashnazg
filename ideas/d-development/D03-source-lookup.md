@@ -32,7 +32,7 @@ Debug bundle digest, stable test ID and component ancestry → unique project-re
 
 **Worked example** · Two controls share Save. The selected parent is row7. Open only the matching source entry for row7 and the current bundle.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -61,6 +61,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Resolve a nested React Native button to its source path. A release app exposes no paths.
 - [ ] **Failure case** · Rebuild with shifted lines or place the same button in two rows. The old line must not be opened as a unique match.
+- [ ] **[Project independence](../README.md#project-independence)** · Change component names, test IDs and source root. Resolve against the supplied map for that build only.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_bundle_check.py).

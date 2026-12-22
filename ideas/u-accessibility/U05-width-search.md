@@ -35,7 +35,7 @@ Width range, coarse stride, refinement budget, invariant and fixed density → f
 
 **Worked example** · At widths 409,410,430,431 the fixture must produce pass, fail, fail, pass.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -63,6 +63,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · On a seeded layout that breaks only in a middle band, report both edges and the observed samples.
 - [ ] **Failure case** · A search testing only 360 and 480 would miss the defect. A depleted budget must report the unexplored intervals.
+- [ ] **[Project independence](../README.md#project-independence)** · Change the failing interval in the fake layout. Discover new boundaries without altering the search.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_matrix.py).

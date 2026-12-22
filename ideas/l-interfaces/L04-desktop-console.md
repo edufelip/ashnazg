@@ -35,7 +35,7 @@ Local session and generation, mirror endpoint, current semantic target and sanit
 
 **Worked example** · Start a drag on A and switch to B before release. Both counters must remain unchanged by the stale release.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Switch projects while a gesture is pending. The new app never receives that gesture.
 - [ ] **Failure case** · A pending gesture from A may not touch B. A non-read-only mirror must be refused until there is only one authorized input path.
+- [ ] **[Project independence](../README.md#project-independence)** · Use two unrelated window titles and fixture identities. Route input by current session ownership.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_dev_viewer.py).

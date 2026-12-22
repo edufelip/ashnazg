@@ -35,7 +35,7 @@ Explicit trusted Cuttlefish build, host capability and bounded work directory 鈫
 
 **Worked example** 路 Run one reboot probe with a sibling sentinel. A failed start must not change the sibling鈥檚 process, port or files.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation鈥檚 types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -60,6 +60,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** 路 Run a permission, reboot and multi-window scenario. Keep the adapter only if it closes an observed gap within a host budget.
 - [ ] **Failure case** 路 A startup failure must release only the assigned resources. A visually successful trial with an incorrect permission result is ineligible.
 - [ ] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
+- [ ] **[Project independence](../README.md#project-independence)** 路 Supply a different trusted fixture and instance root. Require explicit host capability and resource limits for that trial.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_linux_binder.py).

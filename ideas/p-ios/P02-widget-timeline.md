@@ -32,7 +32,7 @@ Seeded appointment, fixture clock, widget timeline entries and refresh policy 鈫
 
 **Worked example** 路 Change the appointment at 10:00, require freshness by 10:15 and observe the old value at 10:16. Record a missed target.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation鈥檚 types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -61,6 +61,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** 路 An old appointment still visible beyond the agreed refresh window produces a discrepancy with both timestamps.
 - [ ] **Failure case** 路 A correct generated timeline cannot prove the rendered widget updated. Unknown app-group access must leave the system test unsupported.
+- [ ] **[Project independence](../README.md#project-independence)** 路 Replace the timeline entries and freshness target. The verdict must follow the configured deadline.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 On macOS with XcodeGen, run the focused test from the repository root using a dedicated simulator UDID and a fresh result path. The [fixture instructions](../../platform/ios/README.md) cover setup. Use a separate provisioned test configuration for capabilities requiring signing or hardware. The default scheme disables signing.

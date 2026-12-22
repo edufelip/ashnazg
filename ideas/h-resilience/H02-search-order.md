@@ -23,15 +23,15 @@ Read these existing files in order. Paths below are relative to the repository r
 
 - [`scripts/experience/http_replay.py`](../../scripts/experience/http_replay.py) · `ReplayTransport`, `derive_seed`
 - [`scripts/android_simulated_services.py`](../../scripts/android_simulated_services.py) · `service_receipt`, `validate_service_requests`
-- [`scripts/meer_dev_journey.py`](../../scripts/meer_dev_journey.py) · `MeerRun`
+- [`tests/fixtures/experience/support.py`](../../tests/fixtures/experience/support.py) · `FakeGuest`, `FakeClock`
 
 ## Input and expected result
 
-Search A and B with request generation, expected region and store IDs → selected generation, list and map results.
+Two queries with generation IDs, ordered result IDs and optional viewport bounds → selected generation and a verdict per declared display surface.
 
 **Worked example** · Search A returns [1,2], B returns [7,8]. Complete B and then A. The UI must keep [7,8].
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -51,14 +51,15 @@ The new paths and interfaces below are proposed. If the same functionality has s
 1. [ ] Create `scripts/search_order.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
 2. [ ] In `tests/test_search_order.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [ ] Use a test service with two controlled response barriers. Issue searches in order A then B. Wait for both request receipts, release B first and confirm the new selection.
-4. [ ] Release A last and wait through a bounded render interval. Read current selection, result IDs and viewport independently. Keep canceled requests distinguishable from responses actually delivered.
-5. [ ] Repeat with normal order and a faulty client that applies every reply. Use two equal-size store lists to rule out count-only checking. Preserve ordering evidence.
+4. [ ] Release A last and wait through a bounded render interval. Read the current selection and result IDs through a fixture adapter. Check the viewport independently only if the scenario declares a map. Keep canceled requests distinguishable from responses actually delivered.
+5. [ ] Repeat with normal order and a faulty client that applies every reply. Use two equal-size result lists to rule out count-only checking. Preserve ordering evidence.
 6. [ ] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
 
 ## Verification
 
-- [ ] **Acceptance** · Type two GuiaBrechó cities. The list and map still show the last city after both responses finish.
-- [ ] **Failure case** · If A overwrites either B’s list or viewport, fail. If A was canceled before delivery, report cancellation coverage separately from stale-response handling.
+- [ ] **Acceptance** · Run a list-only fixture and a second fixture with a linked map. Every declared surface must still show the latest query after both responses finish.
+- [ ] **Failure case** · If A overwrites any declared result for B, fail. If A was canceled before delivery, report cancellation coverage separately from stale-response handling.
+- [ ] **[Project independence](../README.md#project-independence)** · Use both an ordinary results list and a list with a map. The list-only case must need no map SDK or map selectors.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_simulated_services.py).

@@ -31,7 +31,7 @@ Installed and candidate manifests plus active lease inventory → compatibility 
 
 **Worked example** · Start on host 1 and schema 1. Break migration to schema 2 after staging. Restart must report host 1 with schema 1.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -55,6 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Interrupt an upgrade and reopen the last good version without consuming newer state.
 - [ ] **Failure case** · A new schema file unreadable by the old binary must remain isolated. A missing previous manifest must disable rollback with a reason.
+- [ ] **[Project independence](../README.md#project-independence)** · Use different installation prefixes and temporary homes. The rollback must find the supplied previous version in each.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_runtime_catalog.py).

@@ -28,7 +28,7 @@ Reuse these interfaces where present. If one is missing, use a labeled fixture f
 Read these existing files in order. Paths below are relative to the repository root.
 
 - [`scripts/experience/screen_graph.py`](../../scripts/experience/screen_graph.py) · `Graph`, `unexplored`
-- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) · `FlowSpec`, `parse_flow`
+- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) · `FlowSpec`, `parse_flow`. Parse the supplied fixture. Do not use or extend the bundled app profile lists.
 - [`scripts/suite_impact.py`](../../scripts/suite_impact.py) · `select`, `audit`
 
 ## Input and expected result
@@ -37,7 +37,7 @@ Observed screen fingerprint, changed screen set, approved semantic actions and a
 
 **Worked example** · Home links to Search, then Filters, then Empty. Budget three forward moves. Record the reachable path and residual actions.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -64,6 +64,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · In a fixture with a hidden empty state, find that state within the budget and report every unexplored edge.
 - [ ] **Failure case** · Give the explorer a two-screen cycle and a disabled destructive control. It must spend no more than the budget and never dispatch the control.
+- [ ] **[Project independence](../README.md#project-independence)** · Explore two synthetic graphs with unrelated screen names. Reachability must follow observed transitions and the supplied action policy.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_screen_graph.py).

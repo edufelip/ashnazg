@@ -22,7 +22,7 @@ Use opt-in debug builds with source maps and disposable services. Keep instrumen
 Read these existing files in order. Paths below are relative to the repository root.
 
 - [`scripts/android_bundle_check.py`](../../scripts/android_bundle_check.py) · `select_expected_members`, `check_bundle`
-- [`scripts/android_compatibility.py`](../../scripts/android_compatibility.py) · `validate_row`, `validate_history`
+- [`scripts/android_compatibility.py`](../../scripts/android_compatibility.py) · `validate_row`, `validate_history`. Supply synthetic rows without relying on historical app records.
 - [`scripts/dev_app.py`](../../scripts/dev_app.py) · `acceptance_checklist`
 
 ## Input and expected result
@@ -31,7 +31,7 @@ Test binary, previous and proposed local update, native runtime fingerprints and
 
 **Worked example** · Binary runtime A with OTA A2 may activate. OTA B1 must stay inactive. An early A2 crash should restore verified A1.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -55,6 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Reject an incompatible runtime and prove a compatible update can fall back after an induced early crash.
 - [ ] **Failure case** · An incompatible runtime version must prevent activation. A crash followed by an old marker cannot qualify the new bundle as healthy.
+- [ ] **[Project independence](../README.md#project-independence)** · Use a second runtime naming convention with the same compatibility rules. No app-specific channel or build ID may be assumed.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_bundle_check.py).

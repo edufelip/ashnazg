@@ -37,7 +37,7 @@ Local fixture endpoint, operation ID and response-cut schedule → pending UI st
 
 **Worked example** · Persist edit E once, cut the reply, then reconnect. The outbox must clear without a second committed E.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -53,14 +53,15 @@ The new paths and interfaces below are proposed. If the same functionality has s
 1. [ ] Create `scripts/commit_disconnect.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
 2. [ ] In `tests/test_commit_disconnect.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [ ] Build a loopback-only test handler that persists the operation and signals a barrier before writing its response. Close only the fixture connection at that barrier. Use a healthy response as control.
-4. [ ] Observe the consumer’s pending indicator and outbox after reconnection. Permit the application’s normal recovery logic, but the test driver must never repeat the original write.
-5. [ ] Run one MyChampions-style edit in a disposable fixture. Verify a single committed effect and cleared pending state by deadline. Report connection phase separately from data outcome.
+4. [ ] Use the fixture adapter to read its pending indicator and outbox after reconnection. Permit the application’s normal recovery logic, but the test driver must never repeat the original write.
+5. [ ] Edit a disposable note in the local fixture. Verify a single committed effect and cleared pending state by deadline. Report connection phase separately from data outcome.
 6. [ ] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
 
 ## Verification
 
-- [ ] **Acceptance** · A MyChampions edit survives reconnection exactly once with no permanently pending badge.
+- [ ] **Acceptance** · A single edit survives reconnection exactly once with no permanently pending badge.
 - [ ] **Failure case** · Dropping the request before commit produces a distinct result. Two commits or a stuck pending badge must fail even if the visible value is correct.
+- [ ] **[Project independence](../README.md#project-independence)** · Change the operation type, endpoint and pending indicator through the fixture adapter. Detect a second committed effect in both runs.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_simulated_services.py).

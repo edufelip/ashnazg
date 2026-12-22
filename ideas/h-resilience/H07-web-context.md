@@ -31,7 +31,7 @@ Owned native screen, expected HTTPS origin, embedded context ID and return route
 
 **Worked example** · Expect help.example.test. Reject other.example.test even if both pages are titled Help.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A wrong fixture origin or a second stacked screen is identified even if both titles match.
 - [ ] **Failure case** · A second domain with the same title must fail origin validation. A nested frame or duplicate modal cannot satisfy the expected top-level state.
+- [ ] **[Project independence](../README.md#project-independence)** · Swap the allowed origins in a second workspace. Trust decisions must follow the active profile.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_lifecycle_probe.py).

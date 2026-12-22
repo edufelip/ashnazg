@@ -35,7 +35,7 @@ Sanitized explanation, permitted frame references and client capabilities → sa
 
 **Worked example** · Text-only and interactive clients receive a failed save.count. Clicking the frame never changes the fixture counter.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -63,6 +63,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · An unsupported host gets the same verdict. Viewing a card cannot acquire a live session.
 - [ ] **Failure case** · A spoofed action request or unsafe attachment URI must be rejected. An unavailable frame must leave the text verdict usable.
+- [ ] **[Project independence](../README.md#project-independence)** · Replace the case IDs and artifact names. Both clients must display the new explanation without project-specific UI logic.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run after creating the package, scripts and lockfile. Use a Node version supported by the chosen host.

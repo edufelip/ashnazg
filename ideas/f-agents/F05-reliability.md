@@ -31,7 +31,7 @@ Frozen task and seed roster, planned replicas and first-attempt outcomes → all
 
 **Worked example** · Case A passes 5/5. Case B passes 4/5 first tries, then retries successfully. Expect 90% first-pass and 50% all-pass.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -55,6 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · One failure in five prevents that case from counting as fully reliable. Missing runs stay visible.
 - [ ] **Failure case** · Remove a trial or add conflicting duplicates. Never shrink the planned denominator or mark the affected task reliable.
+- [ ] **[Project independence](../README.md#project-independence)** · Rename tasks and vary repetition counts. Derive denominators from the manifest for each run.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_evidence.py).

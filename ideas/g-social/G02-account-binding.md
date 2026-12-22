@@ -1,4 +1,4 @@
-# G02 · Separate Guia and MyChampions workspaces
+# G02 · Isolate workspaces by provider account
 
 [All plans](../README.md) · Persistent apps and social workflows · [Research](../RESEARCH.md) · [Sources](../SOURCES.md)
 
@@ -33,13 +33,13 @@ Read these existing files in order. Paths below are relative to the repository r
 
 Expected provider account ID, workspace, owner and authenticated identity observation → bound, mismatched or locked session.
 
-**Worked example** · Assign alias A to Guia and B to MyChampions. Feed B as the current identity in A’s workspace. Expect locked before compose.
+**Worked example** · Bind workspace north to alias A and south to B. Feed B as the current identity in A’s workspace. Expect locked before compose.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
-  "given": {"workspace": "Guia", "expected_alias": "A", "observed_alias": "B"},
+  "given": {"workspace": "north", "expected_alias": "A", "observed_alias": "B"},
   "expect": {"locked": true, "compose_opened": false}
 }
 ```
@@ -50,9 +50,9 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [ ] Create `scripts/account_binding.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
 2. [ ] In `tests/test_account_binding.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Give each brand a separate private storage root, session namespace and operator-supplied credential reference. Persist only opaque local aliases in reports. Never copy a signed-in profile into a pool.
+3. [ ] Give each configured workspace a separate private storage root, session namespace and operator-supplied credential reference. Persist only opaque local aliases in reports. Never copy a signed-in profile into a pool.
 4. [ ] Read account identity from an approved provider integration or a controlled double before composition and again before a sensitive action. A display name, avatar or cached screen is insufficient.
-5. [ ] Create Guia and MyChampions fixture accounts with the same display name. Swap identity responses and confirm both handles lock. Rebind only after fresh owner confirmation.
+5. [ ] Create two synthetic accounts on an in-memory provider with the same display name. Swap identity responses and confirm both handles lock. Rebind only after fresh owner confirmation.
 6. [ ] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
 
 ## Verification
@@ -60,6 +60,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · Swap two fixture profiles with matching display names. Block the wrong account before composing anything.
 - [ ] **Failure case** · A missing identity or profile directory alias must halt input. A previous confirmation cannot unlock a different account.
 - [ ] Verify that the test created no real draft, message, upload or post. Keep account credentials out of fixtures and evidence.
+- [ ] **[Project independence](../README.md#project-independence)** · Add a third workspace and change every provider alias. Lock only mismatched workspaces. Never rely on a fixed pair of accounts.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_session_data.py).

@@ -21,7 +21,7 @@ Use a small set of dedicated phones for claims that need hardware. Mark every si
 
 Read these existing files in order. Paths below are relative to the repository root.
 
-- [`scripts/android_compatibility.py`](../../scripts/android_compatibility.py) · `validate_row`, `validate_history`
+- [`scripts/android_compatibility.py`](../../scripts/android_compatibility.py) · `validate_row`, `validate_history`. Supply synthetic rows without relying on historical app records.
 - [`scripts/session_status.py`](../../scripts/session_status.py) · `normalize_status`
 - [`scripts/qualification_modes.py`](../../scripts/qualification_modes.py) · `validate_attempt`, `QualificationLedger`
 
@@ -31,7 +31,7 @@ Pseudonymous device slot, OS build, service versions and health observations →
 
 **Worked example** · A services update invalidates a Play-dependent test. An unchanged local text-only assertion remains eligible.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -58,6 +58,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · An OS change expires only affected reference evidence and triggers a small requalification set.
 - [ ] **Failure case** · An unchanged model name with a new OS build cannot reuse outdated OS-specific evidence. A missing temperature sensor must not imply a cool device.
+- [ ] **[Project independence](../README.md#project-independence)** · Change the dependency graph and identities. Invalidate only claims that rely on the changed capability.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_compatibility.py).

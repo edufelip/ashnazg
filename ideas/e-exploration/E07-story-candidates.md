@@ -21,7 +21,7 @@ Start in explicitly bounded fixture apps. A generator may propose behavior, but 
 
 Read these existing files in order. Paths below are relative to the repository root.
 
-- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) · `FlowSpec`, `parse_flow`
+- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) · `FlowSpec`, `parse_flow`. Parse the supplied fixture. Do not use or extend the bundled app profile lists.
 - [`scripts/experience/replay.py`](../../scripts/experience/replay.py) · `load_runner_artifact`, `replay_runner_artifact`
 - [`scripts/experience/contracts.py`](../../scripts/experience/contracts.py) · `validate_record`, `write_json_atomic`
 
@@ -29,13 +29,13 @@ Read these existing files in order. Paths below are relative to the repository r
 
 Approved Given, When and Then examples plus semantic target dictionary → unapproved draft checks and unresolved phrases.
 
-**Worked example** · A story requiring one active plan and a fast refresh yields a count expectation plus a question asking for a timing threshold.
+**Worked example** · A story requiring one active record and a fast refresh yields a count expectation plus a question asking for a timing threshold.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
-  "given": {"story": "One active plan and a fast refresh"},
+  "given": {"story": "One active record and a fast refresh"},
   "expect": {
     "expected_active_count": 1,
     "unresolved": ["refresh_threshold"],
@@ -58,7 +58,8 @@ The new paths and interfaces below are proposed. If the same functionality has s
 ## Verification
 
 - [ ] **Acceptance** · A story saying fast and easy creates an unanswered question. A stated one-record rule yields a candidate check.
-- [ ] **Failure case** · Given exactly one plan and fast loading, emit a count requirement and ask for a time bound. Never convert fast into a made-up duration.
+- [ ] **Failure case** · Given exactly one record and fast loading, emit a count requirement and ask for a time bound. Never convert fast into a made-up duration.
+- [ ] **[Project independence](../README.md#project-independence)** · Replace the example with a different entity and timing phrase. Keep ambiguous requirements unresolved.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_flow_spec.py).

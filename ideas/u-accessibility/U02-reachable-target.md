@@ -31,7 +31,7 @@ Target rectangle, current viewport, window z-order, insets and keyboard region i
 
 **Worked example** · Button y=700–750 and a keyboard occupying y=680–800 leave zero visible height. Hiding the keyboard restores 50 units.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -55,6 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A button covered by the keyboard fails even when its node is enabled and visible in the tree.
 - [ ] **Failure case** · A fully covered enabled node cannot pass. If the keyboard moves after sampling, discard the old point and request fresh geometry.
+- [ ] **[Project independence](../README.md#project-independence)** · Use a second layout and keyboard size. Base the result on observed geometry and current window state.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_profiles.py).

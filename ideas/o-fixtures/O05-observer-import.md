@@ -35,7 +35,7 @@ Cooperating runner’s read-only file or pipe of sequenced events → external o
 
 **Worked example** · Receive complete events 1 and 3 with a partial fourth. Report the gap at 2 and retain the incomplete tail without dispatch.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Import a live test event stream with no second automation owner, ADB server or input command.
 - [ ] **Failure case** · An event claiming an instruction or new session is data only. The reader must make zero ADB, MCP mutation or device startup calls.
+- [ ] **[Project independence](../README.md#project-independence)** · Feed another synthetic producer through its adapter. Detect gaps using its declared sequence numbers and stream identity.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_flight_recorder.py).

@@ -22,7 +22,7 @@ Use controlled test services, local fixtures and approved debug hooks. Do not in
 Read these existing files in order. Paths below are relative to the repository root.
 
 - [`scripts/android_lifecycle_probe.py`](../../scripts/android_lifecycle_probe.py) · `lifecycle_events`, `semantic_state`
-- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) · `FlowSpec`, `parse_flow`
+- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) · `FlowSpec`, `parse_flow`. Parse the supplied fixture. Do not use or extend the bundled app profile lists.
 - [`scripts/experience/scenarios.py`](../../scripts/experience/scenarios.py) · `Scenario`, `run_parallel`
 
 ## Input and expected result
@@ -31,7 +31,7 @@ Approved fixture link, role, invite ID, authentication state and cancellation po
 
 **Worked example** · Cancel invite A, accept B and sign in. B opens once. A never appears on the Back stack.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -55,6 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · The correct invite opens once. Cancelled or wrong-role navigation reveals no private details.
 - [ ] **Failure case** · A canceled invite must not reappear after later login. A wrong-role account may receive no private destination data.
+- [ ] **[Project independence](../README.md#project-independence)** · Use different URL schemes, route patterns and login screens. Resume only the pending destination in the selected fixture.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_lifecycle_probe.py).

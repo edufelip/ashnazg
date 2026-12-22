@@ -2,7 +2,7 @@
 
 [All plans](../README.md) · Native features and real devices · [Research](../RESEARCH.md) · [Sources](../SOURCES.md)
 
-Keep local simulation, store test environment and actual provider confirmation separate for both MyChampions roles.
+Report local simulation, sandbox and provider evidence separately for each configured entitlement and account.
 
 | Tracking | Value |
 | --- | --- |
@@ -29,18 +29,24 @@ Read these existing files in order. Paths below are relative to the repository r
 
 Platform, fixture role, purchase environment, observed transaction and entitlement revision → evidence tier and role-specific verdict.
 
-**Worked example** · A local StoreKit success for the student leaves the professional unchanged and provider confirmation unknown.
+**Worked example** · A local StoreKit success for account A leaves control account B unchanged and provider confirmation unknown.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
   "given": {
     "tier": "local_storekit",
-    "student_purchase": "success",
-    "professional_changed": false
+    "purchaser": "A",
+    "control": "B",
+    "transaction": "success",
+    "entitlement": "feature_x"
   },
-  "expect": {"local_grant": true, "provider_confirmation": "unknown"}
+  "expect": {
+    "local_grants": ["A"],
+    "control_changed": false,
+    "provider_confirmation": "unknown"
+  }
 }
 ```
 
@@ -51,14 +57,15 @@ The new paths and interfaces below are proposed. If the same functionality has s
 1. [ ] Create `scripts/billing_tiers.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
 2. [ ] In `tests/test_billing_tiers.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [ ] Define distinct enums for in-process mock, local StoreKit, store sandbox and independently verified provider test receipt. Never infer the tier from a premium badge or app flag.
-4. [ ] Use sandbox-only student and professional fixtures. Exercise pending, success, repeated event, expiration and interruption. Correlate redacted transaction alias and fresh entitlement observation.
+4. [ ] Use two synthetic profiles and load the expected entitlement matrix from the scenario. Keep product IDs and role names in the fixture. Exercise pending, success, repeated event, expiration and interruption. Correlate redacted transaction alias and fresh entitlement observation.
 5. [ ] Render a matrix for each role with store state, app state and authorized provider readback. If provider access is absent keep that cell unverified. Never initiate a real charge.
 6. [ ] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
 
 ## Verification
 
 - [ ] **Acceptance** · A synthetic renewal grants the correct fixture entitlement but never appears as a provider-verified purchase.
-- [ ] **Failure case** · A mock renewal showing premium access must not count as provider confirmation. A canceled transaction must not grant the other role access.
+- [ ] **Failure case** · A mock renewal showing premium access must not count as provider confirmation. A canceled transaction must not grant the control account access.
+- [ ] **[Project independence](../README.md#project-independence)** · Switch product IDs, entitlement names and the number of roles. Only the adapter and scenario change. Local evidence must remain local.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_contracts.py).

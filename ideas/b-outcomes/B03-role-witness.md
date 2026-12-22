@@ -1,8 +1,8 @@
-# B03 · Two users verify one change
+# B03 · Verify visibility across isolated sessions
 
 [All plans](../README.md) · Proof of the intended outcome · [Research](../RESEARCH.md) · [Sources](../SOURCES.md)
 
-Have a MyChampions professional assign a synthetic plan and a student observe it in a second session.
+Have one actor grant access to a resource. Verify the intended recipient can see it, an unrelated actor cannot, and revocation takes effect.
 
 | Tracking | Value |
 | --- | --- |
@@ -31,16 +31,23 @@ Read these existing files in order. Paths below are relative to the repository r
 
 ## Input and expected result
 
-Revision 2 of plan P, professional T, intended student A and control B → one visibility result for each role.
+Writer ID, resource key, revision, and an expected visibility map per phase → one observed result for each actor and phase. The caller supplies the actors, their permissions and the expected outcomes.
 
-**Worked example** · T assigns P revision 2 to A. A sees [P], B sees [], then A sees [] after revocation.
+**Worked example** · W shares record R at revision 2 with A. A sees R, B sees nothing. After revocation neither can see R.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
-  "given": {"trainer": "T", "assignee": "A", "plan": "P", "revision": 2, "revoke": true},
-  "expect": {"assigned": {"A": ["P"], "B": []}, "revoked": {"A": [], "B": []}}
+  "given": {
+    "writer": "W",
+    "resource_key": "R",
+    "revision": 2,
+    "readers": ["A", "B"],
+    "grant_to": ["A"],
+    "revoke_from": ["A"]
+  },
+  "expect": {"granted": {"A": ["R"], "B": []}, "revoked": {"A": [], "B": []}}
 }
 ```
 
@@ -50,15 +57,16 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [ ] Create `scripts/role_witness.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
 2. [ ] In `tests/test_role_witness.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Allocate isolated fixture profiles and clients backed by the same seeded service namespace. Confirm role identity before each operation. Bring both readers to revision 1 and record their initial visibility.
-4. [ ] Assign once as T. Use a bounded revision barrier, refresh A and B independently and verify A sees P exactly once while B cannot read it. Then revoke and refresh A again.
+3. [ ] Allocate isolated fixture profiles and clients backed by the same seeded service namespace. Create one session per declared actor. Confirm identity before each operation. Bring all readers to revision 1 and record their initial visibility.
+4. [ ] Have the writer grant access once. Wait for the target revision with a timeout. Refresh each reader independently and compare the observed IDs and multiplicities with the supplied expectations. Revoke at the next revision and repeat for every reader.
 5. [ ] Return independent UI, fixture-read and cleanup outcomes per role. Run sequentially on isolated sessions if capacity is limited and label that mode. Keep a separate concurrency trial.
 6. [ ] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
 
 ## Verification
 
-- [ ] **Acceptance** · The intended student sees the new revision once. An unrelated student sees nothing.
+- [ ] **Acceptance** · The intended reader sees the new revision once. An unrelated reader sees nothing. A fresh independent read confirms revocation.
 - [ ] **Failure case** · Give B access in the broken fixture. The privacy assertion must fail even if A is correct. Disconnecting B leaves the negative assertion unproved.
+- [ ] **[Project independence](../README.md#project-independence)** · Change the role names and use two allowed readers plus one denied reader. The same verifier must catch a leak to the control and reject an absent observation as proof of denial.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_runner.py).

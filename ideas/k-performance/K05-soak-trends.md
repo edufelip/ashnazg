@@ -31,7 +31,7 @@ Ordered cycles, process identity, settled latency samples, file descriptor count
 
 **Worked example** · Descriptor counts 20,21,22,23 after warm-up indicate one extra handle per cycle. A process restart breaks that series.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -56,6 +56,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · A seeded growth trend is separated from the first-run cache increase and tied to the responsible process.
 - [ ] **Failure case** · A single cache allocation during warm-up cannot trigger a steady leak claim. Label missing cycles explicitly and exclude them from numeric calculations.
 - [ ] Save raw samples, units, denominators, exclusions and host conditions. Report missing measurements explicitly. A synthetic sample checks arithmetic only.
+- [ ] **[Project independence](../README.md#project-independence)** · Change process names and warm-up duration. Detect growth only from comparable samples of the same process lifetime.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_fleet_accounting.py).

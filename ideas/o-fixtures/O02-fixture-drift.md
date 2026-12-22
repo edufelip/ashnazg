@@ -23,7 +23,7 @@ Read these existing files in order. Paths below are relative to the repository r
 
 - [`scripts/android_simulated_services.py`](../../scripts/android_simulated_services.py) · `service_receipt`, `validate_service_requests`
 - [`scripts/experience/http_replay.py`](../../scripts/experience/http_replay.py) · `ReplayTransport`, `derive_seed`
-- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) · `FlowSpec`, `parse_flow`
+- [`scripts/flow_spec.py`](../../scripts/flow_spec.py) · `FlowSpec`, `parse_flow`. Parse the supplied fixture. Do not use or extend the bundled app profile lists.
 
 ## Input and expected result
 
@@ -31,7 +31,7 @@ Pinned approved contract, redacted examples and fixture routes → field-level r
 
 **Worked example** · Contract requires nextCursor as string or null. A fixture returning 17 must name the exact type mismatch.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -58,6 +58,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A changed pagination field blocks the affected fixture before an app test runs.
 - [ ] **Failure case** · A 200 fixture cannot conceal a missing 403 variant. No network request or raw service payload belongs in the checked-in report.
+- [ ] **[Project independence](../README.md#project-independence)** · Change the endpoint and schema. Report the new field path on mismatch without hard-coded response keys.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_simulated_services.py).

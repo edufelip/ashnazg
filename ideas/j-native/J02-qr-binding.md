@@ -33,14 +33,14 @@ Read these existing files in order. Paths below are relative to the repository r
 
 Fixture code digest, intended account, expiry, scanner mode and resulting connection ID → decoded and applied evidence.
 
-**Worked example** · A valid test code belongs to student A. A second scan leaves one connection. An expired code creates none.
+**Worked example** · A valid test code belongs to account A. A second scan leaves one connection. An expired code creates none.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
   "given": {
-    "synthetic_student": "A",
+    "synthetic_account": "A",
     "scans": ["codeA", "codeA"],
     "initial_connections": 0
   },
@@ -54,15 +54,16 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [ ] Create `scripts/qr_binding.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
 2. [ ] In `tests/test_qr_binding.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Generate short-lived synthetic codes for an intended student, another identity and an expired link. Use only an approved test encoder and receiver. Keep raw code content outside reports.
+3. [ ] Generate short-lived synthetic codes for an intended account, another identity and an expired link. Use only an approved test encoder and receiver. Keep raw code content outside reports.
 4. [ ] Enter the scanner through the UI. Feed a controlled image through a supported injection path or an approved physical target. Record camera entry, decode and fixture mutation independently.
 5. [ ] Verify exactly one intended relationship via the service observer. Reject expired links and repeat scans without duplicating links. Report whether evidence came from optical or injected input.
 6. [ ] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
 
 ## Verification
 
-- [ ] **Acceptance** · Opening the camera is insufficient. A valid test code selects one client and an expired code creates no link.
-- [ ] **Failure case** · A camera screen that opens without decoding cannot pass. Substituting a code for the wrong student must never count as the expected binding.
+- [ ] **Acceptance** · Opening the camera is insufficient. A valid test code selects one intended account and an expired code creates no link.
+- [ ] **Failure case** · A camera screen that opens without decoding cannot pass. Substituting a code for the wrong account must never count as the expected binding.
+- [ ] **[Project independence](../README.md#project-independence)** · Use another synthetic recipient and QR payload mapping. Count only the declared relationship and reject an expired code.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_control_probe.py).

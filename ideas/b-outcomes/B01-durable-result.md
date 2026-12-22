@@ -29,20 +29,21 @@ Read these existing files in order. Paths below are relative to the repository r
 
 ## Input and expected result
 
-Case identity, expected actor A, shop 17, desired count 1, UI assertion and independent post-reopen observation → separate runner and persistence verdicts.
+Case identity, opaque actor and resource keys, expected revision and count, UI assertion and independent post-reopen observation → separate runner and persistence verdicts.
 
-Create `saved(actor TEXT, shop INTEGER, revision INTEGER, PRIMARY KEY(actor, shop))` in a temporary file. Freeze `actor=A`, `shop=17`, `revision=2` before dispatch. Close the writer and reopen with `mode=ro`. Read the observer’s revision watermark independently so a fresh empty result can be distinguished from stale data.
+Freeze `actor`, `resource_key`, `expected_revision` and `expected_count` before dispatch. The observer returns the bound keys, source identity, observed revision and count or an explicit unavailable result. Verify that the observer is independent of the UI cache. Keep storage and query details in the adapter. An independent revision watermark distinguishes a fresh empty read from stale data.
 
-**Worked example** · User A saves shop 17. A fresh read of (A,17) at revision 2 returns one row for pass, zero for fail, no response for inconclusive.
+**Worked example** · Actor A saves record 17. A fresh read of (A,17) at revision 2 returns one row for pass, zero for fail, no response for inconclusive.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
   "given": {
     "actor": "A",
-    "shop": 17,
-    "revision": 2,
+    "resource_key": 17,
+    "expected_revision": 2,
+    "expected_count": 1,
     "mode": "discard",
     "ui": "saved",
     "http": 200,
@@ -58,15 +59,16 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [ ] Create `scripts/experience/durable_result.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
 2. [ ] In `tests/test_experience_durable_result.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Build a tiny temporary SQLite fixture. Have the writer return success in both commit and discard modes. Read from a new read-only connection after closing the writer. Pin the record key, account and operation revision.
+3. [ ] In the test adapter create a temporary SQLite file with `records(actor TEXT, id INTEGER, revision INTEGER, PRIMARY KEY(actor, id))` and a separate revision watermark. Have the writer return success in both commit and discard modes. Advance the watermark when the fixture finishes processing, even on a discarded write. Close the writer and reopen with `mode=ro`. Pin the record key, account and operation revision.
 4. [ ] Compare the observed revision and count to the frozen expectation. Return failed for a contradictory fresh read and inconclusive for a missing, stale or same-cache observation. Never repeat the app action.
-5. [ ] Attach the result to a separate outcome document keyed by suite assignment. Keep the original suite receipt immutable. Demonstrate the check after a genuine app reopen on an approved test build before claiming live coverage.
+5. [ ] Attach the result to a separate outcome document keyed by suite assignment. Keep the original suite receipt immutable. Demonstrate the check after reopening an Ashnazg fixture build before claiming live coverage.
 6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
 - [ ] **Acceptance** · Make a mock return 200 and drop the write. The verifier must catch the dropped write despite the success toast.
 - [ ] **Failure case** · A Saved label, HTTP 200 and zero matching rows must fail. A row for user B must not satisfy user A. A missing reader must remain inconclusive.
+- [ ] **[Project independence](../README.md#project-independence)** · Compare the SQLite fixture with a fake service log using a string key. Change only the observer and case inputs. Both must distinguish committed, discarded and unobserved writes.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_evidence.py).

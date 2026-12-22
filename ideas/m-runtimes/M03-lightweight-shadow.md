@@ -37,7 +37,7 @@ Two independently pinned engine descriptors, trusted fixture artifact and refere
 
 **Worked example** · An APK needs a second process. An engine lacking that capability reports unsupported and leaves the test unexecuted.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -62,6 +62,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · An unsupported split, service or secondary-process requirement is visible as a capability gap. Neither engine inherits the other’s result.
 - [ ] **Failure case** · A secondary-process requirement unsupported by one engine must block that trial. Its absence is neither a pass nor a defect in the other engine.
 - [ ] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
+- [ ] **[Project independence](../README.md#project-independence)** · Use a second synthetic package with different capability requirements. Report gaps from its manifest and observed engine support.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_contracts.py).

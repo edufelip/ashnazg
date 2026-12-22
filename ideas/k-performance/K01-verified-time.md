@@ -33,7 +33,7 @@ Monotonic phase intervals, planned case and seed identities, first attempt verdi
 
 **Worked example** · Intervals [0,60] and [30,90] seconds on one host total 90 occupied seconds, versus 120 on separate hosts.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -58,6 +58,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · A faster launch with a slower final result is reported as a regression in end-to-end time.
 - [ ] **Failure case** · An earlier first frame with slower verification must not register as an end-to-end improvement. An unobserved teardown is missing time, never zero.
 - [ ] Save raw samples, units, denominators, exclusions and host conditions. Report missing measurements explicitly. A synthetic sample checks arithmetic only.
+- [ ] **[Project independence](../README.md#project-independence)** · Change workload IDs and host aliases. Recompute interval unions within each host using only observed times.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_agent_session_report.py).

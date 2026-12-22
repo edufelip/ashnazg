@@ -30,16 +30,16 @@ Read these existing files in order. Paths below are relative to the repository r
 
 Approved test domain, app identifier, entitlements, association document and tapped URL path → association and routing diagnoses.
 
-**Worked example** · An owned fixture domain includes /stores/17 but excludes /private/17. A genuine external tap should open only the first in the app.
+**Worked example** · An owned fixture domain includes /items/17 but excludes /private/17. A genuine external tap should open only the first in the app.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
   "given": {
-    "include": ["/stores/*"],
+    "include": ["/items/*"],
     "exclude": ["/private/*"],
-    "external_taps": ["/stores/17", "/private/17"],
+    "external_taps": ["/items/17", "/private/17"],
     "association_verified": true
   },
   "expect": {"destinations": ["app", "browser"]}
@@ -61,6 +61,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · One deliberately excluded path stays in the browser. An included link reaches the intended screen.
 - [ ] **Failure case** · A direct deep link or address-bar navigation cannot satisfy universal link acceptance. An excluded URL opening private content must fail.
+- [ ] **[Project independence](../README.md#project-independence)** · Parse two synthetic app and domain combinations with different route rules. A live test must use its separately configured signed fixture.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 On macOS with XcodeGen, run the focused test from the repository root using a dedicated simulator UDID and a fresh result path. The [fixture instructions](../../platform/ios/README.md) cover setup. Use a separate provisioned test configuration for capabilities requiring signing or hardware. The default scheme disables signing.

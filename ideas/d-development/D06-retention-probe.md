@@ -32,7 +32,7 @@ Navigation cycles with fixed idle interval, process start identity, JS retained-
 
 **Worked example** · After warm-up, subscription counts 2,3,4,5 indicate growth. Counts 2,5,5,5 after cache fill should be distinguished.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -56,6 +56,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A seeded leaked subscription grows across cycles. A one-time image cache is reported separately.
 - [ ] **Failure case** · A single cache jump followed by flat samples is not growth. A PID reused by a fresh process breaks the series.
+- [ ] **[Project independence](../README.md#project-independence)** · Use another fixture subscription type. With the same observation windows the growth verdict must agree.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_fleet_accounting.py).

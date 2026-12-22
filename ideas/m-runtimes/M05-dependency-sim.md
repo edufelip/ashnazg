@@ -37,7 +37,7 @@ Seeded fixture time, network queue and service state → versioned event schedul
 
 **Worked example** · Release B before A twice from one schedule. The same final result and ordered event list are required for repeatability.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -67,6 +67,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · Reproduce a race from its schedule and independently verify it on a normal guest. Stop if app changes dominate maintenance.
 - [ ] **Failure case** · If a guest cannot reproduce the candidate or an app rewrite is required, retain a simulation-only finding and stop expansion.
 - [ ] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
+- [ ] **[Project independence](../README.md#project-independence)** · Replace the service routes and operation labels. Reproduce the same race using the supplied event ordering.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_runtime_decision.py).

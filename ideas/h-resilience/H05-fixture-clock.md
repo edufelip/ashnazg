@@ -29,9 +29,9 @@ Read these existing files in order. Paths below are relative to the repository r
 
 Injected UTC clock, IANA zone, fixture schedule and clock revision → ordered local occurrences and business dates.
 
-**Worked example** · On 2026-11-01 in America/New_York, 01:30 occurs twice. A once-per-local-day fixture should emit one workout.
+**Worked example** · On 2026-11-01 in America/New_York, 01:30 occurs twice. A once-per-local-day fixture should emit one scheduled event.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -41,7 +41,7 @@ Use this synthetic test case in step 2. Set up `given` on a clean fixture and as
     "folds": [0, 1],
     "frequency": "daily"
   },
-  "expect": {"workouts": 1}
+  "expect": {"events": 1}
 }
 ```
 
@@ -53,13 +53,14 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [ ] In `tests/test_experience_fixture_clock.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [ ] Add a per-scenario virtual clock used by the fixture service and app test adapter. Keep host time and harness deadlines monotonic and untouched. Declare behavior for skipped or repeated local times.
 4. [ ] Advance across midnight, spring gap and autumn repeat. Identify occurrences by schedule ID plus intended business date. Recompute the local display only at controlled instants.
-5. [ ] Use a pinned zone with a known DST transition and a UTC control. Compare the expected unique workout IDs and expiry boundaries on either side of the transition.
+5. [ ] Use a pinned zone with a known DST transition and a UTC control. Compare the expected unique scheduled event IDs and expiry boundaries on either side of the transition.
 6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [ ] **Acceptance** · A scheduled workout appears once across a repeated local hour and expires on the intended date.
-- [ ] **Failure case** · Moving the wall clock backward must never create a second workout or extend a real harness timeout. Missing timezone data blocks that case.
+- [ ] **Acceptance** · A scheduled event appears once across a repeated local hour and expires on the intended date.
+- [ ] **Failure case** · Moving the wall clock backward must never create a second scheduled event or extend a real harness timeout. Missing timezone data blocks that case.
+- [ ] **[Project independence](../README.md#project-independence)** · Run an unrelated recurring event schedule under another zone. Derive expected occurrences from the supplied rule.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_scenarios.py).

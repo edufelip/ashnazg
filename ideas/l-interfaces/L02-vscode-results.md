@@ -35,7 +35,7 @@ Selected workspace, verified local result and test identity → VS Code test tre
 
 **Worked example** · Worktrees A and B both have case login. Selecting A must not display B’s screenshot or schedule B’s rerun.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Select a failed case in Test Explorer and open its report offline without opening another device.
 - [ ] **Failure case** · An untrusted workspace or escaping source path must disable launch and navigation. A stale completion cannot update a newer run.
+- [ ] **[Project independence](../README.md#project-independence)** · Move the same case to an unrelated project root. Resolve navigation only against that workspace’s report and trust rules.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run after creating the package, scripts and lockfile. Use a Node version supported by the chosen host.

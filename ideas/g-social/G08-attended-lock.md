@@ -21,7 +21,7 @@ Default to offline previews and synthetic accounts. Treat actual provider eligib
 
 This extends [I14](../../docs/superpowers/plans/2026-12-21-ashnazg/pool.md#i14). Read the [earlier audit](../../docs/evidence/2026-12-21-waves/audit.md) before changing existing behavior.
 
-**Related inputs** · [G02 · Separate Guia and MyChampions workspaces](G02-account-binding.md) · [F01 · Give tools an explicit action scope](../f-agents/F01-action-scope.md)
+**Related inputs** · [G02 · Isolate workspaces by provider account](G02-account-binding.md) · [F01 · Give tools an explicit action scope](../f-agents/F01-action-scope.md)
 
 Reuse these interfaces where present. If one is missing, use a labeled fixture for the unit test and leave the integration check open.
 
@@ -37,7 +37,7 @@ Owner presence, account identity, expiry and authentication challenge events →
 
 **Worked example** · Queue input at generation 4, trigger a challenge, then reconnect. Reject the queued operation after ownership resumes at generation 5.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -66,6 +66,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · A simulated login challenge locks input, clears the shared view and resumes only after fresh owner confirmation.
 - [ ] **Failure case** · An old acknowledgment or reconnecting transport alone cannot restore input. No OTP, password or raw challenge screen may appear in the trace.
 - [ ] Verify that the test created no real draft, message, upload or post. Keep account credentials out of fixtures and evidence.
+- [ ] **[Project independence](../README.md#project-independence)** · Move the test to a different profile and session generation. No queued operation may cross workspace boundaries.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_handoff.py).

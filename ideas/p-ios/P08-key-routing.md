@@ -32,7 +32,7 @@ Focused responder, active sheet, command identifier and key events → handler i
 
 **Worked example** · Issue one shortcut to the parent, one to the modal and one after dismissal. Expect parent count 2 and modal count 1.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -56,6 +56,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A shortcut while a sheet is open affects only its owner. Closing the sheet restores the parent command.
 - [ ] **Failure case** · A key pressed with the sheet open may never increment the parent counter. An unavailable keyboard path leaves that acceptance case unverified.
+- [ ] **[Project independence](../README.md#project-independence)** · Change shortcut bindings and modal identifiers. Dispatch must follow the active command owner in the test fixture.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 On macOS with XcodeGen, run the focused test from the repository root using a dedicated simulator UDID and a fresh result path. The [fixture instructions](../../platform/ios/README.md) cover setup. Use a separate provisioned test configuration for capabilities requiring signing or hardware. The default scheme disables signing.

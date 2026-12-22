@@ -38,7 +38,7 @@ Identical bundle markers and fixture seed plus refreshed and clean-launch screen
 
 **Worked example** · Change counter initial state from 1 to 5. Preserved 1 on refresh and 5 on cold entry are a drift pair.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -62,6 +62,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A changed initial counter is stale only on refresh. Report the discrepancy with both values.
 - [ ] **Failure case** · A changed bundle ID on one arm invalidates the comparison. A preserved old counter must be flagged even though the new label is visible.
+- [ ] **[Project independence](../README.md#project-independence)** · Change the fixture component and initial values. The same check must catch preserved stale state.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_bundle_check.py).

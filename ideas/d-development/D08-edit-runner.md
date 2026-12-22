@@ -35,7 +35,7 @@ Saved revision sequence, build readiness marker and selected local case → resu
 
 **Worked example** · Saves 5,6,7 arrive before the build for 5 finishes. A late success for 5 must leave revision 7 pending.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -59,6 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · Save three times during a build. Only the newest completed revision can annotate the editor.
 - [ ] **Failure case** · A late success for generation one must never clear a failure on generation three. An unrelated workspace save must not schedule a run.
+- [ ] **[Project independence](../README.md#project-independence)** · Run with two different source roots and injected build commands. Late results must remain isolated per workspace.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_dev_session.py).

@@ -23,7 +23,7 @@ Read these existing files in order. Paths below are relative to the repository r
 
 - [`src/android.rs`](../../src/android.rs) · `ExecutionGate::authorize`, `Registry::route`
 - [`src/session_contract.rs`](../../src/session_contract.rs) · `SessionStatus`, `normalize_status`
-- [`scripts/android_compatibility.py`](../../scripts/android_compatibility.py) · `validate_row`, `validate_history`
+- [`scripts/android_compatibility.py`](../../scripts/android_compatibility.py) · `validate_row`, `validate_history`. Supply synthetic rows without relying on historical app records.
 
 ## Input and expected result
 
@@ -31,7 +31,7 @@ Adapter descriptor plus scripted lifecycle and observation fixtures → a capabi
 
 **Worked example** · Request capture at generation 8. Return a frame at generation 7. Capture fails and the mismatch names both generations.
 
-Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
 
 ```json
 {
@@ -55,6 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A reference adapter passes and one that reports a stale screenshot loses its capture capability.
 - [ ] **Failure case** · An adapter advertising capture but returning the previous generation must fail capture without invalidating a separately verified read-only capability.
+- [ ] **[Project independence](../README.md#project-independence)** · Supply two independent fake adapters with different names. Identical capability observations must earn identical verdicts.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_compatibility.py).
