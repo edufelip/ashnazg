@@ -102,7 +102,8 @@ final class RpcServer implements Closeable {
             if (!(request.opt("token") instanceof String) || !token.equals(request.optString("token"))) return hasId ? error(id, -32001, "unauthenticated") : null;
             if (!(request.opt("method") instanceof String) || request.optString("method").isEmpty()) return hasId ? error(id, -32600, "method is required") : null;
             String method = request.optString("method");
-            DispatchProgress progress = "ui_act".equals(method) ? new DispatchProgress() : null;
+            DispatchProgress progress = ("ui_act".equals(method) || "scoped_ui_act".equals(method))
+                    ? new DispatchProgress() : null;
             Object rawParams = request.opt("params");
             if (request.has("params") && !(rawParams instanceof JSONObject)) return hasId ? error(id, -32602, "params must be an object", failureData(progress)) : null;
             JSONObject params = rawParams instanceof JSONObject ? (JSONObject) rawParams : new JSONObject();
@@ -119,7 +120,12 @@ final class RpcServer implements Closeable {
                 } catch (UnknownMethod e) { return hasId ? error(id, -32601, e.getMessage()) : null; }
                 catch (BadParams e) { return hasId ? error(id, -32602, e.getMessage(), failureData(progress)) : null; }
                 catch (IllegalArgumentException | SelectorResolver.SelectorException e) { return hasId ? error(id, -32602, e.getMessage(), failureData(progress)) : null; }
-                catch (Exception e) { Log.e(TAG, "RPC operation failed: " + method, e); return hasId ? error(id, -32000, safeMessage(e), failureData(progress)) : null; }
+                catch (Exception e) {
+                    if (method.startsWith("scope"))
+                        return hasId ? error(id, -32000, "scoped operation failed", failureData(progress)) : null;
+                    Log.e(TAG, "RPC operation failed: " + method, e);
+                    return hasId ? error(id, -32000, safeMessage(e), failureData(progress)) : null;
+                }
             } finally {
                 shutdown.leave();
             }
@@ -129,6 +135,9 @@ final class RpcServer implements Closeable {
     private JSONObject invoke(String method, JSONObject params, DispatchProgress progress) throws Exception {
         switch (method) {
             case "ping": return new JSONObject().put("version", "0.1.0").put("apiLevel", Build.VERSION.SDK_INT);
+            case "scope_foreground": return ui.scopeForeground(params);
+            case "scoped_ui_snapshot": return ui.scopedSnapshot(params);
+            case "scoped_ui_act": return ui.scopedAct(params, progress);
             case "ui_snapshot": return ui.snapshot(params);
             case "ui_act": return ui.act(params, progress);
             case "ui_screenshot": return ui.screenshot(params);

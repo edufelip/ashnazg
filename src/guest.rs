@@ -22,6 +22,8 @@ const RPC_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum GuestError {
+    #[error("action_scope_denied: {0}")]
+    ScopeDenied(&'static str),
     #[error("invalid UI parameters, request was not dispatched")]
     InvalidParams,
     #[error("guest connection failed")]
@@ -73,6 +75,17 @@ impl GuestClient {
     }
 
     pub async fn call(&self, method: &str, params: Value) -> Result<Value, GuestError> {
+        self.call_checked(method, params, || Ok(())).await
+    }
+
+    /// Recheck leased requests after the socket queue and connect await points,
+    /// before writing any bytes. A rejected request is never retried.
+    pub(crate) async fn call_checked(
+        &self,
+        method: &str,
+        params: Value,
+        before_write: impl FnOnce() -> Result<(), GuestError>,
+    ) -> Result<Value, GuestError> {
         if !params.is_object() {
             return Err(GuestError::Malformed);
         }
@@ -113,6 +126,7 @@ impl GuestClient {
             return Err(GuestError::Timeout);
         }
         let result = timeout(remaining, async {
+            before_write()?;
             reader
                 .get_mut()
                 .write_all(&bytes)
@@ -193,6 +207,35 @@ mod tests {
         sync::oneshot,
         time::Duration,
     };
+
+    #[tokio::test]
+    async fn queued_dispatch_rechecks_authorization_before_writing() {
+        use std::cell::Cell;
+        use tokio::io::AsyncReadExt;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = GuestClient::new(listener.local_addr().unwrap(), "token".into());
+        let busy = client.request_lock.lock().await;
+        let revoked = Cell::new(false);
+        let request = client.call_checked("scoped_ui_act", json!({}), || {
+            assert!(revoked.get(), "authorization ran before the queue cleared");
+            Err(GuestError::ScopeDenied("lease_invalid"))
+        });
+        tokio::pin!(request);
+        tokio::select! {
+            biased;
+            _ = &mut request => panic!("request skipped the queue"),
+            _ = std::future::ready(()) => revoked.set(true)
+        }
+        drop(busy);
+        assert!(matches!(
+            request.await,
+            Err(GuestError::ScopeDenied("lease_invalid"))
+        ));
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut bytes = Vec::new();
+        socket.read_to_end(&mut bytes).await.unwrap();
+        assert!(bytes.is_empty());
+    }
 
     #[tokio::test]
     async fn queued_request_has_a_bounded_deadline_and_is_not_sent() {

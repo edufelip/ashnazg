@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::Path;
 
+use ashnazg::action_scope::{ActionScope, Profile};
 use ashnazg::session::{
     Backend, BoundEndpoint, CleanupTarget, ClientKind, DisposalEvidence, LeaseAuthority,
     LeaseError, LeaseState, Operation, SessionMode, SessionRequest,
@@ -22,6 +23,22 @@ fn request(root: &Path, owner_id: &str) -> SessionRequest {
         client_kind: ClientKind::Test,
         ttl_seconds: 300,
     }
+}
+
+fn scoped_request(root: &Path, owner_id: &str) -> SessionRequest {
+    SessionRequest {
+        backend: Backend::Adb,
+        ..request(root, owner_id)
+    }
+}
+
+fn read_only_scope() -> ActionScope {
+    ActionScope::new(
+        Profile::ReadOnly,
+        vec!["com.example.fixture".to_owned()],
+        vec![],
+    )
+    .unwrap()
 }
 
 fn authority() -> (tempfile::TempDir, LeaseAuthority) {
@@ -74,6 +91,97 @@ fn session_has_private_roots_and_safe_handle_contains_no_proof() {
     assert!(lease.root.join("lease.json").is_file());
     assert!(lease.root.join("lease.lock").is_file());
     assert!(lease.root.join("operations.lock").is_file());
+}
+
+#[test]
+fn scoped_lease_persists_policy_and_uses_a_separate_record_schema() {
+    let (root, authority) = authority();
+    let lease = authority
+        .acquire_scoped(scoped_request(root.path(), "agent-a"), read_only_scope())
+        .unwrap();
+    assert_eq!(lease.action_scope, Some(read_only_scope()));
+    let encoded = serde_json::to_string(&lease).unwrap();
+    assert!(encoded.contains("action_scope"));
+    assert!(!encoded.contains("proof"));
+    let record: serde_json::Value =
+        serde_json::from_slice(&fs::read(lease.root.join("lease.json")).unwrap()).unwrap();
+    assert_eq!(record["schema"], 2);
+    assert_eq!(record["action_scope"]["profile"], "read_only");
+
+    let renewed = authority.renew(&lease.fence, 300).unwrap();
+    assert_eq!(renewed.action_scope, lease.action_scope);
+}
+
+#[test]
+fn scoped_assertions_and_corrupt_records_cannot_bypass_dispatch() {
+    let (root, authority) = authority();
+    let lease = authority
+        .acquire_scoped(scoped_request(root.path(), "agent-a"), read_only_scope())
+        .unwrap();
+    for action in [
+        Operation::Install,
+        Operation::Launch,
+        Operation::Tree,
+        Operation::Screenshot,
+        Operation::Input,
+    ] {
+        assert!(authority.assert_current(&lease.fence, action).is_err());
+    }
+    let path = lease.root.join("lease.json");
+    let record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for (schema, scope) in [
+        (1, record["action_scope"].clone()),
+        (2, serde_json::Value::Null),
+        (
+            2,
+            serde_json::json!({"profile":"read_only","packages":["com.example.app"],"operations":["tap"]}),
+        ),
+    ] {
+        let mut broken = record.clone();
+        broken["schema"] = schema.into();
+        broken["action_scope"] = scope;
+        fs::write(&path, serde_json::to_vec(&broken).unwrap()).unwrap();
+        assert!(
+            authority
+                .assert_current(&lease.fence, Operation::Start)
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn scoped_lease_rejects_non_adb_and_nonfresh_fixture_requests() {
+    let (root, authority) = authority();
+    let mut request = scoped_request(root.path(), "agent-a");
+    request.backend = Backend::Redroid;
+    assert!(
+        authority
+            .acquire_scoped(request, read_only_scope())
+            .is_err()
+    );
+
+    let mut request = scoped_request(root.path(), "agent-b");
+    request.mode = SessionMode::Retained;
+    let fixture = ActionScope::new(
+        Profile::Fixture,
+        vec!["com.example.fixture".to_owned()],
+        vec![],
+    )
+    .unwrap();
+    assert!(authority.acquire_scoped(request, fixture).is_err());
+}
+
+#[test]
+fn scoped_bundle_pin_rejects_a_package_outside_the_policy() {
+    let (root, authority) = authority();
+    let lease = authority
+        .acquire_scoped(scoped_request(root.path(), "agent-a"), read_only_scope())
+        .unwrap();
+    let error = authority
+        .bind_bundle_identity(&lease.fence, "com.example.other", &"a".repeat(64))
+        .unwrap_err();
+    assert!(error.to_string().contains("outside the action scope"));
+    assert!(lease.action_scope.is_some());
 }
 
 #[test]

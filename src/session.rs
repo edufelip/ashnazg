@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use thiserror::Error;
 
+use crate::action_scope::{Action, ActionScope, Profile};
+
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 #[cfg(unix)]
@@ -23,6 +25,10 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 
 const SCHEMA: u32 = 1;
+// A scoped lease deliberately uses a different record schema. An older
+// Ashnazg binary accepts only SCHEMA and must refuse to open a scoped lease
+// instead of silently dropping its permissions.
+const SCOPED_SCHEMA: u32 = 2;
 const DEFAULT_TTL_SECONDS: u64 = 300;
 const MAX_TTL_SECONDS: u64 = 7 * 24 * 60 * 60;
 const RANDOM_BYTES: usize = 32;
@@ -250,6 +256,8 @@ pub struct SessionHandle {
     pub endpoints: Vec<BoundEndpoint>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_identity: Option<BundleIdentity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action_scope: Option<ActionScope>,
     #[serde(skip_serializing)]
     pub root: PathBuf,
     #[serde(skip_serializing)]
@@ -282,6 +290,8 @@ pub struct SessionSnapshot {
     pub endpoints: Vec<BoundEndpoint>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_identity: Option<BundleIdentity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action_scope: Option<ActionScope>,
 }
 
 #[derive(Debug, Error)]
@@ -340,6 +350,8 @@ struct LeaseRecord {
     drained: bool,
     #[serde(default)]
     app_identity: Option<BundleIdentity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    action_scope: Option<ActionScope>,
     #[serde(default)]
     runtime_identity: Option<String>,
     #[serde(default)]
@@ -398,7 +410,18 @@ impl LeaseAuthority {
     }
 
     pub fn acquire(&self, request: SessionRequest) -> Result<SessionHandle> {
-        self.acquire_with_binding(request, current_process_binding())
+        self.acquire_with_binding(request, current_process_binding(), None)
+    }
+
+    /// Reserve a lease whose action permissions are persisted with the
+    /// owner-bound record. Scoped leases are only supported by the ADB
+    /// backend, where the acting side can verify the foreground package.
+    pub fn acquire_scoped(
+        &self,
+        request: SessionRequest,
+        action_scope: ActionScope,
+    ) -> Result<SessionHandle> {
+        self.acquire_with_binding(request, current_process_binding(), Some(action_scope))
     }
 
     /// Reserve a lease for a still-running supervisor process.  The PID is
@@ -410,17 +433,38 @@ impl LeaseAuthority {
         owner_pid: u32,
     ) -> Result<SessionHandle> {
         let binding = process_binding_for_pid(owner_pid)?;
-        self.acquire_with_binding(request, binding)
+        self.acquire_with_binding(request, binding, None)
+    }
+
+    /// Reserve a scoped lease for a still-running supervisor process.
+    pub fn acquire_scoped_for_pid(
+        &self,
+        request: SessionRequest,
+        action_scope: ActionScope,
+        owner_pid: u32,
+    ) -> Result<SessionHandle> {
+        let binding = process_binding_for_pid(owner_pid)?;
+        self.acquire_with_binding(request, binding, Some(action_scope))
     }
 
     fn acquire_with_binding(
         &self,
         request: SessionRequest,
         owner_binding: OwnerBinding,
+        action_scope: Option<ActionScope>,
     ) -> Result<SessionHandle> {
         let worktree = canonical_private_worktree(&request.worktree)?;
         validate_owner_id(&request.owner_id)?;
         validate_ttl(request.ttl_seconds)?;
+        if let Some(scope) = &action_scope {
+            validate_action_scope(request.backend, request.mode, scope)?;
+            if scope.profile() == Profile::Attended {
+                ensure!(
+                    attended_owner_alive(&owner_binding),
+                    "attended action scope owner is not alive"
+                );
+            }
+        }
         let _lock = self.lock_exclusive()?;
         for record in self.read_records_locked()? {
             if record.state != LeaseState::Released
@@ -433,7 +477,11 @@ impl LeaseAuthority {
         let (session_id, _session_root) = self.create_session_root()?;
         let proof = random_bytes(RANDOM_BYTES)?;
         let record = LeaseRecord {
-            schema: SCHEMA,
+            schema: if action_scope.is_some() {
+                SCOPED_SCHEMA
+            } else {
+                SCHEMA
+            },
             session_id,
             generation: 1,
             worktree,
@@ -448,6 +496,7 @@ impl LeaseAuthority {
             proof_sha256: digest_hex(&proof),
             drained: true,
             app_identity: None,
+            action_scope,
             runtime_identity: None,
             revoke_operations: false,
         };
@@ -542,7 +591,20 @@ impl LeaseAuthority {
         );
         ensure_private_metadata(&metadata, false)?;
         let record: LeaseRecord = serde_json::from_slice(&fs::read(&path)?)?;
-        ensure!(record.schema == SCHEMA, "unsupported lease record schema");
+        match record.schema {
+            SCHEMA => ensure!(
+                record.action_scope.is_none(),
+                "legacy lease record cannot contain an action scope"
+            ),
+            SCOPED_SCHEMA => {
+                let scope = record
+                    .action_scope
+                    .as_ref()
+                    .context("scoped lease record is missing its action scope")?;
+                validate_action_scope(record.backend, record.mode, scope)?;
+            }
+            _ => bail!("unsupported lease record schema"),
+        }
         ensure!(record.generation > 0, "lease generation must be positive");
         ensure!(
             record.session_id
@@ -578,6 +640,7 @@ impl LeaseAuthority {
             expires_at: utc_from_ms(record.expires_at_ms),
             endpoints: record.endpoints.clone(),
             app_identity: record.app_identity.clone(),
+            action_scope: record.action_scope.clone(),
             root: record.root(self),
             worktree: record.worktree.clone(),
         })
@@ -595,6 +658,7 @@ impl LeaseAuthority {
             expires_at: utc_from_ms(record.expires_at_ms),
             endpoints: record.endpoints.clone(),
             app_identity: record.app_identity.clone(),
+            action_scope: record.action_scope.clone(),
         }
     }
 
@@ -679,10 +743,11 @@ impl LeaseAuthority {
     pub fn assert_current(
         &self,
         fence: &LeaseFence,
-        _operation: Operation,
+        operation: Operation,
     ) -> Result<SessionHandle> {
         let _lock = self.lock_exclusive()?;
         let record = self.check_locked(fence, false)?;
+        assert_operation_not_scope_bypass(record.action_scope.as_ref(), operation)?;
         self.handle_from_record(&record, &fence.proof)
     }
 
@@ -886,6 +951,12 @@ impl LeaseAuthority {
         validate_digest(digest)?;
         let guard = self.begin_operation(fence, Operation::Install)?;
         let handle = guard.check()?;
+        if let Some(scope) = &handle.action_scope {
+            ensure!(
+                scope.permits_package(bundle_id),
+                "bundle identity is outside the action scope"
+            );
+        }
         let roots = handle.data_roots();
         roots.ensure_private()?;
         let identity = BundleIdentity {
@@ -1306,6 +1377,28 @@ impl OperationGuard {
         self.authority
             .handle_from_record(&record, &self.fence.proof)
     }
+
+    /// Check an acting-side dispatch. This keeps scoped work active and
+    /// rejects an attended policy after its owner process has disappeared.
+    /// The ordinary `check` remains available to teardown paths that may run
+    /// while a lease is draining.
+    pub(crate) fn check_dispatch(&self) -> Result<SessionHandle> {
+        let _lock = self.authority.lock_exclusive()?;
+        let record = self.authority.read_record(&self.fence.session_id)?;
+        self.authority.check_record(&record, &self.fence, false)?;
+        if record
+            .action_scope
+            .as_ref()
+            .is_some_and(|scope| scope.profile() == Profile::Attended)
+        {
+            ensure!(
+                attended_owner_alive(&record.owner_binding),
+                "attended action scope owner is not alive"
+            );
+        }
+        self.authority
+            .handle_from_record(&record, &self.fence.proof)
+    }
 }
 
 #[derive(Debug, Args)]
@@ -1358,6 +1451,14 @@ pub struct SessionStartArgs {
     /// the CLI process is recorded as owner.
     #[arg(long = "owner-pid")]
     pub owner_pid: Option<u32>,
+    /// Optional owner-bound action policy. Package and operation flags require
+    /// an explicit scope profile.
+    #[arg(long = "action-scope", value_enum)]
+    pub action_scope: Option<Profile>,
+    #[arg(long = "allow-package")]
+    pub allow_packages: Vec<String>,
+    #[arg(long = "allow-operation", value_enum)]
+    pub allow_operations: Vec<Action>,
 }
 
 #[derive(Debug, Args)]
@@ -1539,9 +1640,36 @@ pub fn run(args: SessionArgs) -> Result<()> {
                 client_kind: args.client_kind,
                 ttl_seconds: args.ttl_seconds,
             };
-            let handle = match args.owner_pid {
-                Some(owner_pid) => authority.acquire_for_pid(request, owner_pid)?,
-                None => authority.acquire(request)?,
+            let scoped = match args.action_scope {
+                Some(profile) => Some(ActionScope::new(
+                    profile,
+                    args.allow_packages,
+                    args.allow_operations,
+                )?),
+                None => {
+                    ensure!(
+                        args.allow_packages.is_empty() && args.allow_operations.is_empty(),
+                        "--allow-package and --allow-operation require --action-scope"
+                    );
+                    None
+                }
+            };
+            if scoped
+                .as_ref()
+                .is_some_and(|scope| scope.profile() == Profile::Attended)
+            {
+                ensure!(
+                    args.owner_pid.is_some(),
+                    "attended action scopes require --owner-pid"
+                );
+            }
+            let handle = match (scoped, args.owner_pid) {
+                (Some(scope), Some(owner_pid)) => {
+                    authority.acquire_scoped_for_pid(request, scope, owner_pid)?
+                }
+                (Some(scope), None) => authority.acquire_scoped(request, scope)?,
+                (None, Some(owner_pid)) => authority.acquire_for_pid(request, owner_pid)?,
+                (None, None) => authority.acquire(request)?,
             };
             if let Err(error) = handle.write_proof(&args.proof_out) {
                 authority.drain(&handle.fence)?;
@@ -1714,6 +1842,40 @@ fn validate_bundle_id(bundle_id: &str) -> Result<()> {
             && !bundle_id.contains(".."),
         "bundle identity is invalid"
     );
+    Ok(())
+}
+
+fn validate_action_scope(backend: Backend, mode: SessionMode, scope: &ActionScope) -> Result<()> {
+    scope.validate()?;
+    ensure!(
+        backend == Backend::Adb,
+        "explicit action scopes require the adb backend"
+    );
+    if scope.profile() == Profile::Fixture {
+        ensure!(
+            mode == SessionMode::Fresh,
+            "fixture action scopes require a fresh session"
+        );
+    }
+    Ok(())
+}
+
+fn assert_operation_not_scope_bypass(
+    scope: Option<&ActionScope>,
+    operation: Operation,
+) -> Result<()> {
+    if scope.is_some()
+        && matches!(
+            operation,
+            Operation::Input
+                | Operation::Install
+                | Operation::Launch
+                | Operation::Screenshot
+                | Operation::Tree
+        )
+    {
+        bail!("scoped session assertions cannot authorize this operation")
+    }
     Ok(())
 }
 
@@ -2555,20 +2717,37 @@ fn owner_process_alive(binding: &OwnerBinding) -> bool {
     !matches!(owner_process_status(binding), OwnerProcessStatus::Dead)
 }
 
-#[cfg(target_os = "linux")]
+// A process can retain its PID and start time after exit until reaped. Read
+// state and start time together for attended dispatch. Recovery and admission
+// continue to use the original, conservative process identity check.
+fn attended_owner_alive(binding: &OwnerBinding) -> bool {
+    binding.pid != 0
+        && binding.start_time != 0
+        && process_identity(binding.pid) == Some((binding.start_time, true))
+}
+
 pub(crate) fn process_start_time(pid: u32) -> Option<u64> {
+    process_identity(pid).map(|(start, _)| start)
+}
+
+#[cfg(target_os = "linux")]
+fn process_identity(pid: u32) -> Option<(u64, bool)> {
     let text = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let end = text.rfind(')')?;
     let mut fields = text.get(end + 2..)?.split_whitespace();
-    fields.nth(19)?.parse().ok()
+    let state = fields.next()?;
+    let start = fields.nth(18)?.parse().ok()?;
+    Some((start, matches!(state, "R" | "S" | "D" | "I")))
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn process_start_time(pid: u32) -> Option<u64> {
+fn process_identity(pid: u32) -> Option<(u64, bool)> {
     let info = process_bsd_info(pid)?;
-    info.pbi_start_tvsec
+    let start = info
+        .pbi_start_tvsec
         .checked_mul(1_000_000)?
-        .checked_add(info.pbi_start_tvusec)
+        .checked_add(info.pbi_start_tvusec)?;
+    Some((start, matches!(info.pbi_status, libc::SRUN | libc::SSLEEP)))
 }
 
 #[cfg(target_os = "macos")]
@@ -2592,7 +2771,7 @@ fn process_bsd_info(pid: u32) -> Option<libc::proc_bsdinfo> {
 }
 
 #[cfg(all(not(target_os = "linux"), not(target_os = "macos")))]
-pub(crate) fn process_start_time(_pid: u32) -> Option<u64> {
+fn process_identity(_pid: u32) -> Option<(u64, bool)> {
     None
 }
 

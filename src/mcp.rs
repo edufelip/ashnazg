@@ -620,6 +620,13 @@ impl AshnazgServer {
     }
 
     fn guest_error_for(method: &str, error: GuestError) -> ErrorData {
+        if matches!(error, GuestError::ScopeDenied(_)) {
+            return ErrorData::internal_error(
+                error.to_string(),
+                matches!(method, "ui_act" | "app_install")
+                    .then(|| serde_json::json!({"dispatch":{"outcome":"not_attempted"}})),
+            );
+        }
         if matches!(error, GuestError::InvalidParams) {
             return ErrorData::invalid_params(
                 "invalid UI request",
@@ -739,8 +746,15 @@ impl AshnazgServer {
         request_cancel: CancellationToken,
     ) -> Result<Value, ErrorData> {
         let guard = self.begin_lease_operation(Self::operation_for_method(method))?;
-        if let Some(guard) = &guard {
-            Self::check_lease_operation(guard)?;
+        if let Some(guard) = &guard
+            && let Some(scope) = guard.check().map_err(LeaseContext::error)?.action_scope
+        {
+            let config = self.config.as_ref().ok_or_else(|| {
+                ErrorData::internal_error("action_scope_denied: unsupported", None)
+            })?;
+            return crate::android::scoped::dispatch(&config.guest, guard, &scope, method, params)
+                .await
+                .map_err(|error| Self::guest_error_for(method, error));
         }
         let result = match &self.provider {
             NativeProvider::Ready(native) => {
@@ -1232,6 +1246,18 @@ impl AshnazgServer {
                 None,
             ));
         }
+        // The legacy installer uses a separate adb channel. It cannot prove
+        // that it acts on the scoped guest. Reject before opening any APK.
+        let lease_guard = self.begin_lease_operation(Operation::Install)?;
+        if let Some(guard) = &lease_guard
+            && let Some(scope) = guard.check().map_err(LeaseContext::error)?.action_scope
+        {
+            let action = crate::action_scope::Action::Install;
+            return Err(Self::guest_error_for(
+                "app_install",
+                crate::android::scoped::denied(action, scope.preflight(action)),
+            ));
+        }
         let lease_install = self.prepare_lease_install(&params).await?;
         if let Some(install) = &lease_install {
             params.path = install
@@ -1240,7 +1266,6 @@ impl AshnazgServer {
                 .ok_or_else(|| ErrorData::internal_error("session root is not UTF-8", None))?
                 .to_owned();
         }
-        let lease_guard = self.begin_lease_operation(Operation::Install)?;
         if let Some(guard) = &lease_guard {
             Self::check_lease_operation(guard)?;
         }
@@ -2705,18 +2730,30 @@ mod tests {
             let server = AshnazgServer::new_with_lease(
                 crate::HostConfig {
                     guest: GuestClient::new("127.0.0.1:7777".parse().unwrap(), "token".into()),
-                    adb: "adb".into(),
+                    // Never invoke a real installer, even on a configured host.
+                    adb: "/usr/bin/true".into(),
                 },
                 false,
                 super::LeaseContext::new(authority.clone(), lease.fence).unwrap(),
             );
-            let prepared = server
-                .prepare_lease_install(&super::InstallParams {
-                    path: apk.to_str().unwrap().into(),
-                    launch: None,
-                    package: None,
-                })
-                .await;
+            let params = super::InstallParams {
+                path: apk.to_str().unwrap().into(),
+                launch: None,
+                package: None,
+            };
+            // Exercise the public guard and the staging permit together.
+            let result = server
+                .app_install(super::Parameters(params.clone()), CancellationToken::new())
+                .await
+                .map(|reply| reply.0);
+            if !accepted {
+                assert!(result.unwrap_err().message.contains("APK differs"));
+            } else if std::env::var("ANDROID_SERIAL").is_ok_and(|s| !s.trim().is_empty()) {
+                assert_eq!(result.unwrap()["installed"], true);
+            } else {
+                assert!(result.unwrap_err().message.contains("ANDROID_SERIAL"));
+            }
+            let prepared = server.prepare_lease_install(&params).await;
             assert_eq!(prepared.is_ok(), accepted, "{owner}");
             if let Ok(prepared) = prepared {
                 // Rebuilding the APK after the check must not change the install.
