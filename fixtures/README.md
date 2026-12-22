@@ -33,3 +33,8 @@ Compose applies safe-drawing insets before its content padding so the controls
 remain below system bars and display cutouts when target SDK 35 enables
 edge-to-edge layout. The API 35 Pixel 6 CI profile exercises this layout with
 the same single-tap counter assertion used on local devices.
+
+Run `make hermes-fixture` from the repository root for a separate
+[Hermes application](hermes/README.md). The [Expo input](expo/README.md)
+requires its own provenance. The [compatibility ladder](../docs/android-fixture-ladder.md)
+keeps missing inputs separate from verified runs.

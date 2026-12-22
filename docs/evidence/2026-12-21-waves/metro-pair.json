@@ -1,0 +1,73 @@
+{
+  "accounting": {
+    "duration_s": 2.0,
+    "interval_s": 0.2,
+    "minimum_duplicate_memberships_removed": 2,
+    "peak_rss_bytes": 1149693952,
+    "samples": 11,
+    "scope": "Linux test supervisor tree including two idle Metro and mock processes",
+    "status": "observed"
+  },
+  "branches": [
+    {
+      "branch": "cedar",
+      "bundle_sha256": "af446fb584030a061c368e5e07110944a5a2ff94597a9f14136537578bc664ec",
+      "frame_sha256": "5af277b73276dd3c2ae481e627cec43d5d9a70d93a9b610e547119a358a3dd33",
+      "guest_digest_matches": true,
+      "guest_downloads": 1,
+      "mock_user_requests": 1,
+      "rejected_foreign_epoch": true,
+      "retained_frame_sha256": "5af277b73276dd3c2ae481e627cec43d5d9a70d93a9b610e547119a358a3dd33",
+      "source_sha256": "8f1e4b88f4c52796223d3e8e22a23eb8587f0592f3852a02a240d07d34c805db"
+    },
+    {
+      "branch": "indigo",
+      "bundle_sha256": "e48e405c42bd4cab84a7ec8ba727f34c9e5d40a662dabada105fcdef3e007487",
+      "frame_sha256": "f909213e66cbfe9fa8d7aa5fbf2fa7b18a2df90eec4289be49e6a98e7f9c9c82",
+      "guest_digest_matches": true,
+      "guest_downloads": 1,
+      "mock_user_requests": 1,
+      "rejected_foreign_epoch": true,
+      "retained_frame_sha256": "f909213e66cbfe9fa8d7aa5fbf2fa7b18a2df90eec4289be49e6a98e7f9c9c82",
+      "source_sha256": "6438b4ea1432bad273860017bf756329dca94bf0460b04e492862d1436dfd861"
+    }
+  ],
+  "distinct_boots": true,
+  "distinct_service_ports": 4,
+  "distinct_tokens": true,
+  "guest_observations_per_branch": 2,
+  "independent_verification": {
+    "distinct_ports": 4,
+    "distinct_synthetic_users": 2,
+    "marker_actions": 13,
+    "matched_bundles": 2,
+    "observed_accounting_samples": 11,
+    "retained_frame_checks": 4,
+    "schema": 1
+  },
+  "launch_overlap_ns": 4178675611,
+  "negative_controls": {
+    "absent_metro": "unavailable",
+    "stale_asset": "digest_rejected",
+    "unexpected_user_requests": 0,
+    "wrong_branch": "digest_rejected"
+  },
+  "reverse_cleanup": "verified",
+  "schema": 1,
+  "scope": "Two API 35 React Native Metro fixture builds with synthetic users",
+  "services": "stopped",
+  "sha256": {
+    "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "apk": "a6a4efef6cf81e7b53fd2cd55baecfddf0e17b71eaf2e3e59b57db48b5119c24",
+    "binary": "64f4ac3f557339d0a71978b51386eca29f6c11c3f34293a0acd633df122f87ba",
+    "builder": "61df4ebd8720dbe29573720908e2a814c0e6d8ac763749835bbc4585882f20e1",
+    "fixture": "68953c9e3521ede4e870836e03d9eaec5b975b3b0edbf88a79d15c2deb04246c",
+    "launcher": "95a1d74d79be8384a30911955dc4d1963a6282e79b9a5df949946aeefe15803b",
+    "metro_config": "0e6718bb39055cf2ced5a1e0d1269f76659a37a7aa958ce90b46e01bd1820473",
+    "package_json": "00957acef533a48b634c867f9fa187d6f84026d71aeab0015c2c0d89b8d7f958",
+    "package_lock": "3aca22fd8088b992c755fbc1fc3f804617515b074883aa015b0e9e8341fb5634",
+    "probe": "1a5919221f2e1e2c0d1abc5e94046fad51b7646965d6da7cf626363f40869fa4"
+  },
+  "verified_releases": 2,
+  "verified_uninstalls": 2
+}

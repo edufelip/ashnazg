@@ -1,0 +1,233 @@
+# Local experience workflows
+
+The experience package is a deterministic, stdlib-only layer for inspecting
+worker state, replaying a frozen flow, comparing evidence, and reducing mock
+failures. It never starts a simulator, invokes ADB, opens a socket, contacts a
+network, accesses a credential store, or sends a guest action to a real
+session.
+
+Run the package from the repository root:
+
+```sh
+python3 -m scripts.experience --help
+python3 -m scripts.experience self-audit
+# ``audit`` is an alias for ``self-audit``.
+```
+
+`self-audit` runs the synthetic guest flow, profile expansion, observed screen
+graph, and HTTP recording checks. Its output includes `schema: 1`, an explicit
+status, `live_backend: false`, and the observed network-call count (zero).
+
+## Common workflows
+
+Replay a schema-1 flow against a local semantic guest. The flow parser and
+platform resolver are owned by `scripts.flow_spec`; the experience adapter only
+dispatches resolved semantic operations against an adapter explicitly marked
+`offline_only`. A guest without that marker is rejected, even if it happens to
+implement the same methods.
+
+```sh
+python3 -m scripts.experience replay tests/fixtures/experience/guest-home.json \
+  --platform ios --seed 17 --visible login-guest-cta --visible home-location-place
+python3 -m scripts.experience replay examples/suites/eight --case fixture.start \
+  --platform android --visible dev.ashnazg.fixture:id/increment \
+  --text 'dev.ashnazg.fixture:id/increment=Count: 0'
+python3 -m scripts.experience export-maestro tests/fixtures/experience/guest-home.json \
+  --platform ios --package-id com.example.fixture
+python3 -m scripts.experience replay /path/to/suite-results \
+  --runner-artifact --case fixture.title --platform android \
+  --visible 'Ashnazg fixture'
+```
+
+Replay output contains the deterministic `replay_id`, seed, ordered events and
+assertions. A failed assertion stops before later mutating steps. Credential-
+like literals, coordinate selectors, unsupported operations, missing
+capabilities, and unresolved targets fail closed. A suite directory is frozen
+through `scripts.suite_plan`; ordinary `load_frozen_flow` rejects a runner
+result as a flow source. Use the separately verified
+`replay_runner_artifact(...)` API when replaying the original flow from a
+completed runner bundle. Replay output declares
+`execution_kind: deterministic_frozen_replay`, `live_backend: false`, and
+`network_calls: 0`; it does not launch an app or send a guest action to a real
+session. Both flow selectors (`testId` and `text`) are preserved; Maestro
+exports the former as its `id` selector without changing the original flow.
+
+Inspect worker state without mutation:
+
+```sh
+python3 -m scripts.experience grid tests/fixtures/experience/worker-grid.json
+python3 -m scripts.experience grid /path/to/suite-results --watch 5 --interval 0.5
+```
+
+The grid exposes only `worker_id`, `owner_id`, `branch`, `step_id`, `frame_id`,
+and observed `status`. A suite-result directory is read while the runner is
+working: missing assignment/result/cleanup records remain `pending`, `running`,
+or `pending_cleanup`, and malformed records become `inconclusive`. The command
+is read-only (`mutations: false`) and never leases, cancels, releases, or
+retries a worker. If an optional current-generation map is supplied to the
+Python API, stale rows are labelled `stale`; they are never adopted. Human
+handoff artifacts are explicit and single-use:
+
+```sh
+python3 -m scripts.experience handoff request /tmp/ashnazg-handoff.json \
+  --id h1 --reason 'Approve fixture screen' --expected-input 'yes or no' --expires-at 2000000000
+python3 -m scripts.experience handoff ack /tmp/ashnazg-handoff.json --id h1 --response yes --now 1999999999
+```
+
+Handoff records reject password, token, bearer, OTP, MFA, and similar
+credential-like requests. An expired, wrong-ID, duplicate, or stale-revision
+acknowledgement does not progress the worker; acknowledgements use a local
+compare-and-swap lock.
+
+When the input is an actual `suite_runner` result directory, the grid also
+checks the assigned run identity before displaying a terminal failure. An
+orphan result is `inconclusive`, and a failure stage from `*.result` remains
+visible while cleanup is still pending. This is observation of runner files;
+it does not mean that a missing or stale session was recovered.
+
+Verify a trusted app bundle and exact semantic ready target:
+
+```sh
+python3 -m scripts.experience readiness tests/fixtures/experience/trusted-app \
+  tests/fixtures/experience/readiness-tree.json --bundle com.example.fixture --target home-feed
+```
+
+Readiness hashes `Info.plist`, checks its bundle identifier, requires one
+visible enabled `testId`, and can additionally enforce backend readiness and a
+session generation supplied through the Python API. It is an observation
+verifier; launch ownership remains with the session plan.
+
+## Evidence and comparison APIs
+
+`FlightRecorder` writes each bounded, redacted event to a durable
+`events.jsonl` journal before returning from `event()`, then publishes
+`manifest.json` and `receipt.json` beneath a private run directory. Receipts use
+the production identity fields:
+`run_id`, `manifest_sha256`, `case_id`, zero-based `replica`, one-based
+`attempt`, `worker_id`, opaque `session_id`, positive `generation`, `backend`,
+`mode`, `status`, `assertions`, and relative `diagnostics`. Event payloads are
+positive-listed. Logs are withheld, network query strings and auth material are
+removed, URL userinfo is stripped, assertion reasons are withheld, and frame
+attachments retain only an opaque hash/metadata summary by default. Raw PNG
+retention requires `attach(..., kind="frame", retain=True)`; that explicit path
+is bounded, must be a structurally valid PNG without ancillary metadata under
+`frames/*.png`, and is never enabled by the CLI. A budget overflow preserves
+prior complete events and finishes as `failed_to_record`; it is never a
+passing run. A `passed` receipt must contain at least one passing assertion.
+If the owner dies before `finish()`, `FlightRecorder.recover(...)` salvages
+only complete journal lines and publishes `failed_to_record` using the caller's
+already-assigned identity. It never invents a successful receipt or replays a
+partial event.
+
+`scripts.suite_runner` invokes that recovery path when an assigned worker (or
+one of its child processes) terminates before publishing its normal result. It
+writes a missing result at most once, retains an existing receipt/result byte
+for byte, and still performs the normal cleanup fence. A recovered
+`failed_to_record` receipt is projected as `inconclusive` in the strict runner
+row, so the suite remains `incomplete` rather than claiming a pass. Optional
+normalized Android status sidecars are independent and remain preserved.
+
+### Branch a mock checkpoint
+
+Start with a disposable mock seed. The example pins the same checkpoint
+and starting assertion for two branches. Keep the expected digest from the
+trusted parent when transferring a checkpoint between machines.
+
+```sh
+umask 077
+seed=tests/fixtures/experience/seed-state
+pin=$(sha256sum "$seed/checkpoint.json" | cut -d' ' -f1)
+out=$(mktemp -d)
+for branch in left right
+do
+  python3 -B -m scripts.experience branch "$seed" "$out/$branch" \
+    --name "$branch" --seed-value 7 --parent-sha256 "$pin" --parent-generation 0 \
+    --expect-screen home --expect-visible counter
+done
+```
+
+The root seed has generation zero. Each child binds its generation,
+parent manifest digest, branch name, seed value, state digest and initial
+assertion. The command requires the specified screen and exactly one
+matching visible control in `screen.json`. It writes only verified bytes
+to a fresh private directory. Changes after branching belong to the child
+and invalidate its manifest for future branching. State is limited to
+8 MiB per file and 32 MiB total. Keep real secrets, devices, live runner
+directories and simulator snapshots out of these seeds.
+
+### Compare two recordings
+
+Divergence reports align `case_id`, `replica`, and `step_id`, retaining
+missing/changed/failed evidence. When two runs of a case stopped at different
+steps, their row is named after the step that did not pass, and `steps` keeps
+where each run stopped. Compare two runner bundles with
+`python3 -m scripts.experience divergence BASE_RESULT_DIR BRANCH_RESULT_DIR`;
+frame files are hash-only by default. Add `--frames` only when bounded PNG
+reads and pixel-level differences are explicitly wanted. The result remains an
+evidence diff and declares `live_execution: not_performed`. The report also
+includes `first_divergence`: semantic status, flow-identity and assertion
+changes take precedence over fresh-run frame-hash noise, then the first frame
+change is retained as an observational fallback. The HTML renderer emits
+relative links and never produces a winner score.
+
+`load_runner_artifact(...)` verifies the immutable runner manifest, assignment,
+recording hashes, receipt identity, cleanup fence, original `flow_sha256`, and
+hash-only frame events before returning a flow for
+`replay_runner_artifact(...)`. The replay result is explicitly
+`deterministic_verified_runner_replay`, keeps the original flow hash in
+`replay_id`, and reports frame evidence as `observed`, `inconclusive`, or
+`missing`; it never turns missing pixels into a passing frame result. A runner
+result remains evidence, not a new live backend.
+
+`expand_profiles` requires the full cartesian matrix of `locale`, `font_scale`,
+`theme`, and `viewport`; hidden defaults and duplicate profile IDs are errors.
+`compare_runs` reports separate `accessibility`, `behavior`, and `visual`
+statuses (`passed`, `failed`, or `inconclusive`) and does not turn absent trees,
+frames, or assertions into zero.
+
+`FramePacer` is read-only: it samples a bounded source at a caller-selected
+cadence, drops stale frames, and records sequence/timestamp/age metadata. A
+missing or future source timestamp is unavailable/stale, never an age-zero
+frame. It does not dispatch input or affect guest control. `ReplayTransport`
+accepts only the recorded method/path/header exchange and requires an
+`offline_only` transport. Request-header credentials, query strings,
+credentials, malformed or oversized recordings, and exhausted recordings fail
+closed; `network_calls` remains zero.
+
+`Graph` records only screens and visible enabled clickable semantic nodes that
+were actually observed. Semantic test IDs and edge statuses are validated; it
+never invents coordinate actions, hidden routes, or labels. `minimize_case`
+runs bounded delta debugging only against
+`environment: disposable-mock`, requiring the original predicate to reproduce
+twice before accepting a reduction. The CLI binds the predicate to the seeded
+failure ID, operation/category, semantic target, and final position; it does
+not treat an arbitrary last step as proof of the same failure. Nondeterministic
+predicates return `status: inconclusive` with the original case preserved.
+
+All focused tests are synthetic and use `python3 -B -m unittest discover -s
+tests -p 'test_experience_*.py' -v`. The package has no runtime dependency on
+devices, network services, LLMs, or credentials. These fixtures establish
+developer-workflow correctness; they do not qualify an Android/iOS backend or
+replace the session owner, controls, evidence, or iOS flow contracts.
+Nothing in this package can claim that a device, simulator, live handoff,
+checkpoint lease, or external service was actually started; those facts must
+come from the session runner's production identity and evidence records.
+
+For an approved fresh Android fixture rerun on already-idle dedicated
+emulators, use the existing release CLI and pinned fixture suite:
+
+```sh
+out=$(mktemp -d)/run
+target/release/ashnazg test examples/suites/eight --execute --workers 2 --split \
+  --api 35 --abi x86_64 --serial "$FIRST_TEST_EMULATOR" \
+  --serial "$SECOND_TEST_EMULATOR" \
+  --agent agent-android/agent/build/outputs/apk/debug/agent-debug.apk \
+  --fixture agent-android/fixture/build/outputs/apk/debug/fixture-debug.apk \
+  --output "$out"
+```
+
+This command requires the APKs and release binary to already exist and the two
+serial variables to name approved disposable emulators. It was not run by the
+offline comparison. The retained baseline/negative-control receipt is
+`docs/evidence/2026-12-21-waves/retained-comparison.json`; it contains only
+sanitized run identities, assertion/frame hashes, and read-only grid locators.

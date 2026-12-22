@@ -1,0 +1,69 @@
+{
+  "apks": [
+    {
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "bytes": 316639801,
+      "execution": "offline",
+      "min_sdk": 24,
+      "native_limit_bytes": 134217728,
+      "package": "com.edufelip.meer.dev",
+      "sha256": "124bea55f2e45f07e2af1671c1f80f4dccf99a884087d444890ec7cb1b3bb00d",
+      "target_sdk": 36,
+      "version_name": "1.14.0-dev",
+      "within_native_limit": false
+    },
+    {
+      "abis": [
+        "arm64-v8a",
+        "x86_64"
+      ],
+      "bytes": 58486547,
+      "execution": "offline",
+      "min_sdk": 24,
+      "native_limit_bytes": 134217728,
+      "package": "com.ashnazg.fixture.reactnative",
+      "sha256": "514e19708ab10fe71fe57709371b76f742dec2e0e641e52e843460d491c43c6b",
+      "target_sdk": 35,
+      "version_name": "0.1.0",
+      "within_native_limit": true
+    }
+  ],
+  "fixture_bundle": {
+    "abis": [
+      "arm64-v8a",
+      "x86_64"
+    ],
+    "bundle_kind": "hermes",
+    "entries": [
+      {
+        "compressed_size": 898416,
+        "path": "assets/index.android.bundle",
+        "role": "javascript_bundle",
+        "sha256": "77ca68229e483c7239932213b9192467b86ed7a50bc2aee6afd755cd8850c408",
+        "size": 898416
+      },
+      {
+        "compressed_size": 3704464,
+        "path": "lib/arm64-v8a/libhermes.so",
+        "role": "native_library",
+        "sha256": "de9ec8dc062f6cb755b879802f5696ca540f6ea3dddd32245a960119d68b8daa",
+        "size": 3704464
+      },
+      {
+        "compressed_size": 4053288,
+        "path": "lib/x86_64/libhermes.so",
+        "role": "native_library",
+        "sha256": "f9fca697cea9384f1fbb618e6a6ead5156ac006efb7864414430e2b7fc874fbd",
+        "size": 4053288
+      }
+    ],
+    "evidence_scope": "offline APK members",
+    "schema_version": 1,
+    "status": "passed"
+  }
+}

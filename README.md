@@ -4,6 +4,17 @@
 
 This repository is public and MIT licensed. A Rust MCP host connects to a persistent Android UiAutomation agent. The [v0.3.1 experimental release](https://github.com/edufelip/ashnazg/releases/tag/v0.3.1) includes automatic Android VM setup on Apple Silicon macOS, with no host Android SDK required. External Android devices remain supported on Linux and macOS.
 
+## Testing from a checkout
+
+Start with the [parallel testing guide](docs/parallel-testing.md) to inspect a
+plan, run the eight example journeys on dedicated Android emulators, and
+verify receipts offline. The [APK doctor](docs/android-apk-doctor.md) checks
+packages before installation. The [session guide](docs/sessions.md) covers
+leases, ownership and recovery. The [wave audit](docs/evidence/2026-12-21-waves/README.md)
+separates device results, offline checks and experiments still awaiting a
+qualified host. These additions describe the source tree and have no published
+release attached.
+
 ## Control tools
 
 - Compact semantic snapshots with test IDs, text, bounds and state.

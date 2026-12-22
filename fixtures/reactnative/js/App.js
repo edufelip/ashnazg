@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {
   Pressable,
   SafeAreaView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -41,6 +42,9 @@ export default function App() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+    // Android 15 draws behind the status bar. Keep the entire press target
+    // inside the app, including on displays with a cutout.
+    paddingTop: StatusBar.currentHeight ?? 0,
     backgroundColor: '#f7f8fc',
   },
   content: {

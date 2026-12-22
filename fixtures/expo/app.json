@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "Ashnazg Expo Fixture",
+    "slug": "ashnazg-expo-fixture",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "jsEngine": "hermes",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.ashnazg.fixture.expo",
+      "versionCode": 1
+    }
+  }
+}

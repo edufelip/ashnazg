@@ -1,0 +1,79 @@
+{
+  "binaries": {
+    "agent": "969207f511c779745a2e7823409be2d237a0faa0e963d9c5ac431633df3e20b0",
+    "app": "d8430647d2d689350aaa58bd305ca26457e4a2517b18615a0635fc6923835f31",
+    "host": "fb1655f00fe266f235e2bd7f7791165d68bc6c7d51d3fb1550670673ff1928d1"
+  },
+  "images": {
+    "compose.png": "82ffd3a785b6aa5d799b00a3ec27b1e594b86e4ad07b00e78b99839f57ca349f",
+    "fixture-overlay.png": "a2804cb37435adb27a0b1cde6d46ca5c1709208cefbf82c49867b1b551e5dd1f",
+    "fixture.webp": "47386b0927ad552ac739558d5b5d9ec60a6650664423cc0cae00d5f33d3fac3b",
+    "mcp-crop.png": "c112e1afb8a0bc68ccb9e2002e560fdd684f4cb47f1e70ac99a89f2e01d7627e",
+    "mcp-screenshot.png": "0abbad1d9eb44a219f0e6efd25e79671efe5df69fbda0fe665869e9aff502112",
+    "react-native.png": "ee60236695e7fd5cff0e5c9546752e4865d361ec99f8cdfbe32db508bf2dd734"
+  },
+  "mcp_checks": [
+    "mcp_http_rejects_unauthenticated_request",
+    "mcp_http_authenticated_initialize_list_snapshot",
+    "mcp_initialize_and_tools_list",
+    "mcp_snapshot",
+    "mcp_ui_act_type_clear_deep_link_back",
+    "mcp_app_logs",
+    "mcp_app_install_without_launch",
+    "mcp_app_install_autodetect_and_launch",
+    "mcp_invalid_action_and_unknown_tool",
+    "mcp_screenshot_image",
+    "mcp_crop_and_trace",
+    "mcp_extended_discovery",
+    "mcp_single_tap_postcondition",
+    "mcp_snapshot_budget",
+    "mcp_counter_delta",
+    "mcp_wait_positive_negative",
+    "mcp_missing_base_recovery",
+    "mcp_scoped_duplicate_buttons",
+    "mcp_button_replacement_delta",
+    "mcp_reconstruct_semantics",
+    "mcp_long_list_budget_recovery"
+  ],
+  "profile": "release",
+  "rpc_checks": [
+    "ping",
+    "semantic_snapshot",
+    "password_redaction_and_clear_type",
+    "persistent_correlation",
+    "tap_and_updated_count",
+    "screenshot_mark_freshness",
+    "long_press",
+    "type_unicode",
+    "clear",
+    "scroll_to",
+    "stale_id_rejected",
+    "ambiguous_selector_rejected",
+    "back",
+    "deep_link",
+    "logs_shape_literal_since",
+    "authentication",
+    "unknown_method_and_invalid_params",
+    "malformed_envelope",
+    "oversized_request_bounded",
+    "png_webp_screenshots_and_overlay_freshness",
+    "com.ashnazg.fixture.compose_semantic_id",
+    "com.ashnazg.fixture.compose_tap_count",
+    "com.ashnazg.fixture.compose_unicode_type_clear",
+    "com.ashnazg.fixture.compose_screenshot",
+    "com.ashnazg.fixture.reactnative_semantic_id",
+    "com.ashnazg.fixture.reactnative_tap_count",
+    "com.ashnazg.fixture.reactnative_unicode_type_clear",
+    "com.ashnazg.fixture.reactnative_screenshot"
+  ],
+  "run_id": "20261221T163542.561340Z-3201506",
+  "run_mode": {
+    "framework_fixtures": true,
+    "mcp": true
+  },
+  "source": {
+    "dirty": true,
+    "github_sha": null,
+    "head": "05122593744030d0a2d188b3055cb38d5b543f50"
+  }
+}

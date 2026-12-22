@@ -1,0 +1,10 @@
+{
+  "backend": "aglose-apksim",
+  "production_route": false,
+  "purpose": "research",
+  "source_commit": "ecef6887e70aec5956236e31c6fa78b61a5208f5",
+  "schema_version": 1,
+  "status": "planned",
+  "workload": "native-fixture-counter",
+  "qualification_scope": "none; isolated experiment only"
+}

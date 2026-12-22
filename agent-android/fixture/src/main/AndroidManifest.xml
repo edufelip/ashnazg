@@ -4,5 +4,7 @@
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="ashnazg" android:host="fixture"/></intent-filter>
         </activity>
+        <activity android:name=".GuestIsolationActivity" android:exported="true"
+            android:excludeFromRecents="true" android:launchMode="singleTop" />
     </application>
 </manifest>

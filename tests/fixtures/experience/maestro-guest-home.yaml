@@ -1,0 +1,6 @@
+appId: "com.example.fixture"
+---
+- tapOn:
+    id: "login-guest-cta"
+- assertVisible:
+    id: "home-location-place"

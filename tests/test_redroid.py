@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 
@@ -308,6 +309,23 @@ class RedroidLifecycleTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertIn("cleanup_refused", supervisor.receipt)
 
+    def test_pool_cleanup_requires_matching_run_and_slot_labels(self):
+        with tempfile.TemporaryDirectory() as temp:
+            bootstrap = Path(temp) / "binder-bootstrap"
+            bootstrap.write_bytes(b"bootstrap")
+            bootstrap.chmod(0o755)
+            supervisor = redroid.RedroidSupervisor(
+                output_dir=Path(temp), adb_port=5555, timeout=5, runner=lambda *args, **kwargs: None,
+                docker_path="docker", slot_id="slot-00", pool_slot=True,
+                image_profile="android15-64only", binder_bootstrap=bootstrap,
+            )
+            supervisor._command = lambda *args, **kwargs: redroid.CommandResult(
+                0, f"{supervisor.run_id}|slot-01", "")
+            self.assertFalse(supervisor._owned_container())
+            supervisor._command = lambda *args, **kwargs: redroid.CommandResult(
+                0, f"{supervisor.run_id}|slot-00", "")
+            self.assertTrue(supervisor._owned_container())
+
     def test_cli_passes_command_arguments_through_without_shell(self):
         calls = []
 
@@ -423,6 +441,123 @@ class RedroidLifecycleTests(unittest.TestCase):
         self.assertTrue(any(command[1:2] == ["rm"] for command in commands))
 
 class RedroidRegressionTests(unittest.TestCase):
+    def test_ephemeral_endpoint_is_delegated_to_docker(self):
+        with self.assertRaisesRegex(redroid.RedroidError, "selected by Docker"):
+            redroid.bind_loopback_endpoint()
+
+    def test_ephemeral_launch_uses_docker_mapping_owned_by_this_run(self):
+        with tempfile.TemporaryDirectory() as temp:
+            supervisor = redroid.RedroidSupervisor(
+                output_dir=Path(temp), adb_port=0, docker_path="docker",
+                host_system="Linux", host_arch="x86_64", binder_available=True,
+            )
+            supervisor.architecture = "amd64"
+            supervisor.deadline = redroid.time.monotonic() + 20
+            inspection = json.dumps([{
+                "Config": {"Labels": {"org.ashnazg.redroid.run-id": supervisor.run_id}},
+                "NetworkSettings": {"Ports": {
+                    "5555/tcp": [{"HostIp": "127.0.0.1", "HostPort": "56432"}]
+                }},
+            }])
+            run_args = []
+
+            def command(args, **kwargs):
+                if args[1] == "run":
+                    run_args.append(args)
+                    return redroid.CommandResult(0, "container-id")
+                self.assertEqual(args[1:3], ["inspect", supervisor.container_name])
+                return redroid.CommandResult(0, inspection)
+
+            with patch.object(supervisor, "_command", side_effect=command):
+                supervisor._launch_container()
+            self.assertIn("127.0.0.1:0:5555", run_args[0])
+            self.assertEqual(supervisor.adb_port, 56432)
+            self.assertEqual(supervisor.serial, "127.0.0.1:56432")
+            self.assertEqual(supervisor.receipt["published_endpoint"],
+                             {"host": "127.0.0.1", "port": 56432})
+
+    def test_explicit_port_is_not_prechecked_then_reused(self):
+        supervisor = redroid.RedroidSupervisor(
+            output_dir=Path("unused"), adb_port=5556, adb_path="adb",
+        )
+        with patch.object(supervisor, "_command",
+                          return_value=redroid.CommandResult(0, "List of devices attached\n")), \
+                patch.object(redroid, "check_port_available") as check:
+            supervisor._check_endpoint()
+        check.assert_not_called()
+        self.assertEqual(supervisor.serial, "127.0.0.1:5556")
+
+    def test_ephemeral_mapping_rejects_foreign_container_label(self):
+        with tempfile.TemporaryDirectory() as temp:
+            supervisor = redroid.RedroidSupervisor(
+                output_dir=Path(temp), adb_port=0, docker_path="docker",
+            )
+            supervisor.deadline = redroid.time.monotonic() + 10
+            foreign = json.dumps([{
+                "Config": {"Labels": {"org.ashnazg.redroid.run-id": str(uuid.uuid4())}},
+                "NetworkSettings": {"Ports": {
+                    "5555/tcp": [{"HostIp": "127.0.0.1", "HostPort": "56432"}]
+                }},
+            }])
+            with patch.object(supervisor, "_command",
+                              return_value=redroid.CommandResult(0, foreign)), \
+                    self.assertRaisesRegex(redroid.RedroidError, "ownership"):
+                supervisor._resolve_published_endpoint()
+
+    def test_binder_bootstrap_symlink_is_rejected_before_resolution(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "real-bootstrap"
+            target.write_bytes(b"bootstrap")
+            target.chmod(0o755)
+            link = root / "binder-bootstrap"
+            link.symlink_to(target)
+            with self.assertRaisesRegex(redroid.RedroidError, "symlink"):
+                redroid.RedroidSupervisor(output_dir=root, image_profile="android15-64only",
+                                          binder_bootstrap=link)
+
+    def test_capability_audit_fails_closed_for_missing_lean_guest(self):
+        with self.assertRaisesRegex(redroid.CapabilityLostError, "input"):
+            redroid.audit_capabilities(lambda command: 1, "lean-android15-64only",
+                                       shell_capability=lambda name: False)
+
+    def test_governor_marker_cannot_replace_selected_config_readback(self):
+        def audit(readback):
+            return redroid.audit_capabilities(lambda cmd: 0, "display-governor-test",
+                                               mode_readback=readback)
+        def receipt():
+            return {"during": {"selected_config": 1, "request_sequence": 17, "acknowledged": True},
+                    "after": {"selected_config": 0, "request_sequence": 18, "acknowledged": True}}
+        self.assertTrue(audit(receipt)["qualified"])
+        with self.assertRaisesRegex(redroid.CapabilityLostError, "hwc-mode-ack"):
+            audit(None)
+        for field, bad in (("acknowledged", False), ("selected_config", False), ("selected_config", 1),
+                           ("request_sequence", 17), ("request_sequence", "18")):
+            sample = receipt()
+            sample["after"][field] = bad
+            with self.subTest(field=field, value=bad), self.assertRaisesRegex(
+                    redroid.CapabilityLostError, "hwc-mode-ack"):
+                audit(lambda: sample)
+
+    def test_pool_supervisor_seeds_identity_for_precloned_private_data(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "data").mkdir(mode=0o700)
+            bootstrap = root / "binder-bootstrap"
+            bootstrap.write_bytes(b"bootstrap")
+            bootstrap.chmod(0o755)
+            supervisor = redroid.RedroidSupervisor(output_dir=root, state_dir=root,
+                image_profile="android15-64only", pool_slot=True, binder_bootstrap=bootstrap)
+            supervisor.architecture = "amd64"
+            supervisor.deadline = redroid.time.monotonic() + 10
+            supervisor._seed_pool_manifest()
+            document = json.loads((root / "manifest.json").read_text())
+            self.assertEqual(document["schema"], 1)
+            with patch.object(supervisor, "_command", return_value=redroid.CommandResult(0, "", "")):
+                supervisor._prepare_storage()
+            self.assertTrue(supervisor.storage.identity)
+            supervisor.storage.close()
+
     def test_direct_cli_entrypoint_imports_without_pythonpath(self):
         result = subprocess.run([sys.executable, str(Path(redroid.__file__)), '--help'],
                                 cwd=tempfile.gettempdir(), capture_output=True, text=True)

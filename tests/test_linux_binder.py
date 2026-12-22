@@ -8,6 +8,40 @@ from unittest.mock import patch
 from scripts import linux_binder
 
 class BinderFixtureTests(unittest.TestCase):
+    def test_private_pool_fixture_validates_slot_identity_and_bootstrap(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            bootstrap = root / "binder-bootstrap"
+            bootstrap.write_bytes(b"bootstrap")
+            bootstrap.chmod(0o755)
+            state = {
+                "schema_version": 2,
+                "run_id": "12345678-1234-4234-8234-123456789abc",
+                "slot_id": "slot-00",
+                "binder_mode": "private-guest-binderfs",
+                "bootstrap": str(bootstrap),
+                "adb_port": 5555,
+            }
+            result = linux_binder.validate_pool_fixture(state, slot_id="slot-00",
+                                                        bootstrap=bootstrap, adb_port=5555)
+            self.assertTrue(result["qualified"])
+            self.assertEqual(result["slot_id"], "slot-00")
+
+    def test_private_pool_fixture_rejects_symlink_and_shared_host_device(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "real"
+            target.write_bytes(b"bootstrap")
+            target.chmod(0o755)
+            bootstrap = root / "binder-bootstrap"
+            bootstrap.symlink_to(target)
+            state = {"run_id": "12345678-1234-4234-8234-123456789abc",
+                     "slot_id": "slot-00", "binder_mode": "shared-host-binder",
+                     "bootstrap": str(bootstrap), "adb_port": 5555}
+            with self.assertRaisesRegex(RuntimeError, "symlink"):
+                linux_binder.validate_pool_fixture(state, slot_id="slot-00",
+                                                   bootstrap=bootstrap, adb_port=5555)
+
     def test_missing_devices_are_created_with_kernel_binderfs_ioctl(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

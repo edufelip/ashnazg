@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "workers": [
+    {"worker_id":"w1","owner_id":"local","branch":"main","step_id":"enter","frame_id":"f1","status":"running"},
+    {"worker_id":"w2","owner_id":"local","branch":"copy","step_id":"ready","frame_id":"f2","status":"waiting"}
+  ]
+}

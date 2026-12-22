@@ -26,13 +26,86 @@ use tokio::sync::{Mutex, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::android::backend::{AndroidBackendSet, InstallRequest};
+use crate::host::{validate_ui_screenshot, validate_ui_snapshot, validate_ui_wait};
 use crate::native_session::NativeSession;
-use crate::{GuestError, HostConfig, app_install, validate_loopback_addr, validate_ui_act};
+use crate::session::{
+    BundleIdentity, LeaseAuthority, LeaseError, LeaseFence, Operation, OperationGuard,
+};
+use crate::{GuestError, HostConfig, validate_loopback_addr, validate_ui_act};
+
+/// Optional lease authority attached to a generic Android MCP lifecycle.
+/// Legacy MCP construction remains unchanged when no context is supplied;
+/// attached sessions fence every guest operation with a pre/post generation
+/// check and keep the private proof in memory only.
+#[derive(Clone)]
+pub struct LeaseContext {
+    authority: LeaseAuthority,
+    fence: LeaseFence,
+}
+
+impl LeaseContext {
+    pub fn new(authority: LeaseAuthority, fence: LeaseFence) -> anyhow::Result<Self> {
+        authority.assert_current(&fence, Operation::Start)?;
+        Ok(Self { authority, fence })
+    }
+
+    pub fn authority(&self) -> &LeaseAuthority {
+        &self.authority
+    }
+
+    pub fn fence(&self) -> &LeaseFence {
+        &self.fence
+    }
+
+    fn error(error: anyhow::Error) -> ErrorData {
+        let message = if error
+            .downcast_ref::<LeaseError>()
+            .is_some_and(|error| matches!(error, LeaseError::StaleGeneration))
+        {
+            "stale_generation".to_owned()
+        } else {
+            error.to_string()
+        };
+        ErrorData::internal_error(message, None)
+    }
+
+    fn begin(&self, operation: Operation) -> Result<OperationGuard, ErrorData> {
+        self.authority
+            .begin_operation(&self.fence, operation)
+            .map_err(Self::error)
+    }
+
+    pub fn bundle_identity(&self) -> Result<Option<BundleIdentity>, ErrorData> {
+        self.authority
+            .bundle_identity(&self.fence)
+            .map_err(Self::error)
+    }
+
+    /// Verify an observed package/bundle ID against the pinned lease epoch.
+    pub fn verify_bundle(
+        &self,
+        expected: &str,
+        observed: &str,
+    ) -> Result<crate::session::SessionHandle, ErrorData> {
+        self.authority
+            .assert_bundle_identity(&self.fence, expected, observed)
+            .map_err(Self::error)
+    }
+}
+
+/// The checked private copy of a leased install. Dropping it removes the copy.
+struct LeaseInstall {
+    identity: BundleIdentity,
+    apk: tempfile::TempPath,
+}
 
 #[derive(Clone)]
 pub struct AshnazgServer {
     config: Option<HostConfig>,
     provider: NativeProvider,
+    backend_set: Option<Arc<AndroidBackendSet>>,
+    lease: Option<Arc<LeaseContext>>,
     tool_router: ToolRouter<Self>,
     #[cfg(target_os = "macos")]
     ios: Option<std::sync::Arc<crate::ios_fixture::FixtureSession>>,
@@ -254,11 +327,17 @@ impl InstallLifecycle {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SnapshotParams {
     #[serde(default)]
     pub include_invisible: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_snapshot_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
+    #[serde(default)]
+    pub trace: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
@@ -284,6 +363,27 @@ pub struct Target {
     pub id: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapshot_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<ScopeParams>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScopeParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<Box<Target>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialog: Option<Box<Target>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ancestor: Option<Box<Target>>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExpectParams {
+    pub visible: Target,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
@@ -305,18 +405,53 @@ pub struct ActParams {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direction: Option<Direction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect: Option<ExpectParams>,
+    #[serde(default)]
+    pub trace: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ScreenshotParams {
     #[serde(default)]
     pub format: Option<ScreenshotFormat>,
     #[serde(default)]
     pub som_overlay: bool,
+    #[serde(default)]
+    pub trace: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<CropParams>,
 }
 
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CropParams {
+    pub target: Target,
+    pub padding_px: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WaitCondition {
+    Visible,
+    Disappeared,
+    Focused,
+    Value,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WaitParams {
+    pub condition: WaitCondition,
+    pub target: Target,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ScreenshotFormat {
     Webp,
@@ -350,16 +485,64 @@ pub struct ScreenshotText {
     marks: Value,
     width: u32,
     height: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frame_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crop_rect: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trace: Option<Value>,
+}
+
+fn screenshot_trace(response: &Value) -> Result<Value, ErrorData> {
+    let invalid = || ErrorData::internal_error("invalid or missing screenshot trace", None);
+    let phases = response
+        .pointer("/trace/phases")
+        .and_then(Value::as_array)
+        .ok_or_else(invalid)?;
+    if phases.len() != 2 {
+        return Err(invalid());
+    }
+    let mut clean = Vec::new();
+    for (phase, name) in phases
+        .iter()
+        .zip(["screenshot.capture", "screenshot.encode"])
+    {
+        if phase["name"] != name {
+            return Err(invalid());
+        }
+        let duration = phase["durationMs"]
+            .as_f64()
+            .filter(|d| d.is_finite() && *d >= 0.0)
+            .ok_or_else(invalid)?;
+        clean.push(serde_json::json!({"name":name, "durationMs":duration}));
+    }
+    Ok(serde_json::json!({"phases":clean}))
 }
 
 impl AshnazgServer {
     pub fn new(config: HostConfig) -> Self {
+        Self::new_with_extensions(config, false)
+    }
+
+    pub fn new_with_extensions(config: HostConfig, ui_extensions: bool) -> Self {
+        let backend_set = Arc::new(AndroidBackendSet::external(config.clone()));
         Self {
             config: Some(config),
             provider: NativeProvider::External,
-            tool_router: Self::tool_router(),
+            backend_set: Some(backend_set),
+            lease: None,
+            tool_router: Self::router(ui_extensions),
             #[cfg(target_os = "macos")]
             ios: None,
+        }
+    }
+
+    fn router(ui_extensions: bool) -> ToolRouter<Self> {
+        let router = Self::tool_router();
+        if ui_extensions {
+            router
+        } else {
+            router.with_disabled("ui_wait")
         }
     }
 
@@ -367,7 +550,9 @@ impl AshnazgServer {
         Self {
             config: None,
             provider: NativeProvider::Ready(Arc::new(native)),
-            tool_router: Self::tool_router(),
+            backend_set: None,
+            lease: None,
+            tool_router: Self::router(false),
             #[cfg(target_os = "macos")]
             ios: None,
         }
@@ -377,7 +562,9 @@ impl AshnazgServer {
         Self {
             config: None,
             provider: NativeProvider::Initializing(readiness),
-            tool_router: Self::tool_router(),
+            backend_set: None,
+            lease: None,
+            tool_router: Self::router(false),
             #[cfg(target_os = "macos")]
             ios: None,
         }
@@ -390,11 +577,23 @@ impl AshnazgServer {
         Self {
             config: None,
             provider: NativeProvider::External,
+            backend_set: None,
+            lease: None,
             tool_router: Self::tool_router()
                 .with_disabled("app_install")
-                .with_disabled("app_logs"),
+                .with_disabled("app_logs")
+                .with_disabled("ui_wait"),
             ios: Some(session),
         }
+    }
+
+    /// Construct the legacy external Android server with an authenticated
+    /// session fence. The existing `new` constructor intentionally remains
+    /// lease-free for clients that use the pre-session MCP contract.
+    pub fn new_with_lease(config: HostConfig, ui_extensions: bool, lease: LeaseContext) -> Self {
+        let mut server = Self::new_with_extensions(config, ui_extensions);
+        server.lease = Some(Arc::new(lease));
+        server
     }
 
     #[cfg(target_os = "macos")]
@@ -411,11 +610,126 @@ impl AshnazgServer {
 
     fn guest_error(error: GuestError) -> ErrorData {
         match error {
-            GuestError::Remote { code, message } => {
-                ErrorData::new(rmcp::model::ErrorCode(code as i32), message, None)
-            }
+            GuestError::Remote {
+                code,
+                message,
+                data,
+            } => ErrorData::new(rmcp::model::ErrorCode(code as i32), message, data),
             other => ErrorData::internal_error(other.to_string(), None),
         }
+    }
+
+    fn guest_error_for(method: &str, error: GuestError) -> ErrorData {
+        if matches!(error, GuestError::InvalidParams) {
+            return ErrorData::invalid_params(
+                "invalid UI request",
+                Some(serde_json::json!({
+                    "dispatch":{"outcome":"not_attempted"}
+                })),
+            );
+        }
+        if method == "ui_act" && !matches!(error, GuestError::Remote { .. }) {
+            return ErrorData::internal_error(
+                error.to_string(),
+                Some(serde_json::json!({"dispatch":{"outcome":"unknown"}})),
+            );
+        }
+        Self::guest_error(error)
+    }
+
+    fn operation_for_method(method: &str) -> Operation {
+        match method {
+            "ui_act" => Operation::Input,
+            "ui_screenshot" => Operation::Screenshot,
+            "app_install" => Operation::Install,
+            // Logs and waits are reads against the current guest epoch. They
+            // still need a generation fence so a delayed response cannot be
+            // attributed to a recovered lease.
+            "app_logs" | "ui_wait" | "ui_snapshot" => Operation::Tree,
+            _ => Operation::Assert,
+        }
+    }
+
+    fn begin_lease_operation(
+        &self,
+        operation: Operation,
+    ) -> Result<Option<OperationGuard>, ErrorData> {
+        self.lease
+            .as_ref()
+            .map(|lease| lease.begin(operation))
+            .transpose()
+    }
+
+    fn check_lease_operation(guard: &OperationGuard) -> Result<(), ErrorData> {
+        guard.check().map(|_| ()).map_err(LeaseContext::error)
+    }
+
+    async fn prepare_lease_install(
+        &self,
+        params: &InstallParams,
+    ) -> Result<Option<LeaseInstall>, ErrorData> {
+        let Some(lease) = &self.lease else {
+            return Ok(None);
+        };
+        if params.launch.unwrap_or(false) && params.package.is_none() {
+            return Err(ErrorData::invalid_params(
+                "lease-attached launch requires an explicit package",
+                None,
+            ));
+        }
+        let identity = lease.bundle_identity()?.ok_or_else(|| {
+            ErrorData::invalid_params(
+                "lease-attached app_install requires a pinned bundle identity",
+                None,
+            )
+        })?;
+        if let Some(package) = &params.package {
+            lease.verify_bundle(&identity.bundle_id, package)?;
+        }
+        // The caller's package name proves nothing about the file itself, and
+        // the file can change after it was checked. Check and install one
+        // private copy.
+        let path = std::path::PathBuf::from(&params.path);
+        let app_root = lease
+            .authority
+            .session_data_roots(&lease.fence)
+            .map_err(LeaseContext::error)?
+            .app;
+        let (apk, report) = tokio::task::spawn_blocking(move || {
+            use std::io::Read;
+            // One byte over the limit is enough for the check to refuse the copy.
+            let mut source = crate::apk_manifest::open_regular_nofollow(&path)?
+                .take(crate::apk_doctor::INSPECTION_LIMIT_BYTES + 1);
+            let mut copy = tempfile::Builder::new()
+                .prefix("install-")
+                .suffix(".apk")
+                .tempfile_in(app_root)?;
+            std::io::copy(&mut source, copy.as_file_mut())?;
+            let apk = copy.into_temp_path();
+            let report = crate::apk_doctor::diagnose(&apk)?;
+            anyhow::Ok((apk, report))
+        })
+        .await
+        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?
+        .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+        if report.package != identity.bundle_id || report.sha256 != identity.digest {
+            return Err(ErrorData::invalid_params(
+                "APK differs from the pinned bundle identity",
+                None,
+            ));
+        }
+        Ok(Some(LeaseInstall { identity, apk }))
+    }
+
+    fn finish_lease_install(
+        &self,
+        install: Option<&LeaseInstall>,
+        package: &str,
+    ) -> Result<(), ErrorData> {
+        if let (Some(install), Some(lease)) = (install, &self.lease) {
+            lease.verify_bundle(&install.identity.bundle_id, package)?;
+        }
+        Ok(())
     }
 
     async fn guest_json(
@@ -424,7 +738,11 @@ impl AshnazgServer {
         params: Value,
         request_cancel: CancellationToken,
     ) -> Result<Value, ErrorData> {
-        match &self.provider {
+        let guard = self.begin_lease_operation(Self::operation_for_method(method))?;
+        if let Some(guard) = &guard {
+            Self::check_lease_operation(guard)?;
+        }
+        let result = match &self.provider {
             NativeProvider::Ready(native) => {
                 Self::native_guest_json(native, method, params, request_cancel).await
             }
@@ -432,15 +750,30 @@ impl AshnazgServer {
                 let native = readiness.wait(request_cancel.clone()).await?;
                 Self::native_guest_json(&native, method, params, request_cancel).await
             }
-            NativeProvider::External => self
-                .config
-                .as_ref()
-                .ok_or_else(|| ErrorData::internal_error("native runtime failed to start", None))?
-                .guest
-                .call(method, params)
-                .await
-                .map_err(Self::guest_error),
+            NativeProvider::External => {
+                let backend = self.backend_set.as_ref().ok_or_else(|| {
+                    ErrorData::internal_error("Android backend unavailable", None)
+                })?;
+                backend
+                    .dispatch(method, params)
+                    .await
+                    .map_err(|error| Self::guest_error_for(method, error))
+            }
+        };
+        if let Some(guard) = &guard {
+            // A successful child/guest response is not proof that the lease
+            // stayed current during the await. Prefer the stale-generation
+            // result if recovery won the race.
+            guard.check().map_err(|error| {
+                let mut error = LeaseContext::error(error);
+                if method == "ui_act" {
+                    // The guest may already have acted on this request.
+                    error.data = Some(serde_json::json!({"dispatch":{"outcome":"unknown"}}));
+                }
+                error
+            })?;
         }
+        result
     }
 
     async fn native_guest_json(
@@ -453,7 +786,7 @@ impl AshnazgServer {
             biased;
             _ = request_cancel.cancelled() => Err(ErrorData::internal_error("native request cancelled", None)),
             _ = native.lifecycle.cancellation.cancelled() => Err(ErrorData::internal_error("native runtime is stopping", None)),
-            result = native.guest.call(method, params) => result.map_err(Self::guest_error),
+            result = crate::android::dispatch(&native.guest, method, params) => result.map_err(|error| Self::guest_error_for(method, error)),
         }
     }
 }
@@ -584,21 +917,26 @@ impl AshnazgServer {
         Parameters(params): Parameters<SnapshotParams>,
         request_cancel: CancellationToken,
     ) -> Result<Json<Value>, ErrorData> {
+        let value = serde_json::to_value(&params)
+            .map_err(|e| ErrorData::invalid_params(e.to_string(), None))?;
+        validate_ui_snapshot(&value).map_err(|e| ErrorData::invalid_params(e.to_string(), None))?;
         #[cfg(target_os = "macos")]
         if let Some(ios) = &self.ios {
+            if params.trace || params.since_snapshot_id.is_some() || params.max_bytes.is_some() {
+                return Err(ErrorData::invalid_params(
+                    "the iOS fixture bridge does not support Android snapshot extensions",
+                    None,
+                ));
+            }
             let snapshot = ios
                 .snapshot(&request_cancel)
                 .await
                 .map_err(Self::ios_error)?;
             return Ok(Json(snapshot));
         }
-        self.guest_json(
-            "ui_snapshot",
-            serde_json::json!({"includeInvisible":params.include_invisible}),
-            request_cancel,
-        )
-        .await
-        .map(Json)
+        self.guest_json("ui_snapshot", value, request_cancel)
+            .await
+            .map(Json)
     }
 
     #[tool(
@@ -616,6 +954,18 @@ impl AshnazgServer {
         validate_ui_act(&value).map_err(|e| ErrorData::invalid_params(e.to_string(), None))?;
         #[cfg(target_os = "macos")]
         if let Some(ios) = &self.ios {
+            if params.trace
+                || params.expect.is_some()
+                || params
+                    .target
+                    .as_ref()
+                    .is_some_and(|target| target.scope.is_some())
+            {
+                return Err(ErrorData::invalid_params(
+                    "the iOS fixture bridge does not support Android control extensions",
+                    None,
+                ));
+            }
             let command = if ios.is_app_launch() {
                 ios_app_bridge_command(&params, ios.deep_links())
                     .map_err(|message| ErrorData::invalid_params(message.to_owned(), None))?
@@ -644,8 +994,18 @@ impl AshnazgServer {
         Parameters(params): Parameters<ScreenshotParams>,
         request_cancel: CancellationToken,
     ) -> Result<CallToolResult, ErrorData> {
+        let request_value = serde_json::to_value(&params)
+            .map_err(|e| ErrorData::invalid_params(e.to_string(), None))?;
+        validate_ui_screenshot(&request_value)
+            .map_err(|e| ErrorData::invalid_params(e.to_string(), None))?;
         #[cfg(target_os = "macos")]
         if let Some(ios) = &self.ios {
+            if params.trace || params.crop.is_some() {
+                return Err(ErrorData::invalid_params(
+                    "the iOS fixture bridge does not support Android screenshot extensions",
+                    None,
+                ));
+            }
             match params.format.as_ref() {
                 None | Some(ScreenshotFormat::Png) => {}
                 Some(ScreenshotFormat::Webp) => {
@@ -689,12 +1049,13 @@ impl AshnazgServer {
             ScreenshotFormat::Webp => "webp",
             ScreenshotFormat::Png => "png",
         };
+        let mut request = request_value;
+        request["format"] = serde_json::json!(format);
+        if !params.trace {
+            request.as_object_mut().unwrap().remove("trace");
+        }
         let value = self
-            .guest_json(
-                "ui_screenshot",
-                serde_json::json!({"format":format,"somOverlay":params.som_overlay}),
-                request_cancel,
-            )
+            .guest_json("ui_screenshot", request, request_cancel)
             .await?;
         let encoded = value.get("data").and_then(Value::as_str).ok_or_else(|| {
             ErrorData::internal_error("guest screenshot omitted image data", None)
@@ -724,6 +1085,7 @@ impl AshnazgServer {
             ));
         }
         let metadata = ScreenshotText {
+            trace: params.trace.then(|| screenshot_trace(&value)).transpose()?,
             mime_type: mime.to_owned(),
             snapshot_id: value
                 .get("snapshotId")
@@ -753,13 +1115,85 @@ impl AshnazgServer {
                 .ok_or_else(|| {
                     ErrorData::internal_error("guest screenshot omitted valid height", None)
                 })? as u32,
+            frame_id: value.get("frameId").and_then(Value::as_u64),
+            crop_rect: value
+                .get("cropRect")
+                .filter(|value| value.is_array())
+                .cloned(),
         };
+        if params.crop.is_some() && (metadata.frame_id.is_none() || metadata.crop_rect.is_none()) {
+            return Err(ErrorData::internal_error(
+                "guest crop omitted frame identity or crop rectangle",
+                None,
+            ));
+        }
+        if params.crop.is_some() {
+            let frame_id = metadata
+                .frame_id
+                .filter(|value| *value > 0)
+                .ok_or_else(|| {
+                    ErrorData::internal_error("guest crop omitted a positive frameId", None)
+                })?;
+            let rect = metadata
+                .crop_rect
+                .as_ref()
+                .and_then(Value::as_array)
+                .ok_or_else(|| ErrorData::internal_error("guest cropRect is not an array", None))?;
+            if rect.len() != 4 || rect.iter().any(|value| value.as_i64().is_none()) {
+                return Err(ErrorData::internal_error(
+                    "guest cropRect must contain four integer coordinates",
+                    None,
+                ));
+            }
+            let left = rect[0].as_i64().unwrap();
+            let top = rect[1].as_i64().unwrap();
+            let right = rect[2].as_i64().unwrap();
+            let bottom = rect[3].as_i64().unwrap();
+            if left < 0
+                || top < 0
+                || right <= left
+                || bottom <= top
+                || right - left != i64::from(metadata.width)
+                || bottom - top != i64::from(metadata.height)
+            {
+                return Err(ErrorData::internal_error(
+                    "guest cropRect does not match the encoded crop",
+                    None,
+                ));
+            }
+            let _ = frame_id;
+        }
         let meta_json = serde_json::to_string(&metadata)
             .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
         Ok(CallToolResult::success(vec![
             ContentBlock::image(encoded.to_owned(), mime.to_owned()),
             ContentBlock::text(meta_json),
         ]))
+    }
+
+    #[tool(
+        name = "ui_wait",
+        description = "Wait for a bounded semantic Android UI condition (control extension).",
+        annotations(read_only_hint = true)
+    )]
+    pub async fn ui_wait(
+        &self,
+        Parameters(params): Parameters<WaitParams>,
+        request_cancel: CancellationToken,
+    ) -> Result<Json<Value>, ErrorData> {
+        let value = serde_json::to_value(&params)
+            .map_err(|e| ErrorData::invalid_params(e.to_string(), None))?;
+        validate_ui_wait(&value).map_err(|e| ErrorData::invalid_params(e.to_string(), None))?;
+        #[cfg(target_os = "macos")]
+        if self.ios.is_some() {
+            return Err(ErrorData::invalid_params(
+                "the iOS fixture bridge does not support ui_wait",
+                None,
+            ));
+        }
+        self.guest_json("ui_wait", value, request_cancel)
+            .await
+            .map(Json)
     }
 
     #[tool(
@@ -789,7 +1223,7 @@ impl AshnazgServer {
     )]
     pub async fn app_install(
         &self,
-        Parameters(params): Parameters<InstallParams>,
+        Parameters(mut params): Parameters<InstallParams>,
         request_cancel: CancellationToken,
     ) -> Result<Json<Value>, ErrorData> {
         if !params.launch.unwrap_or(false) && params.package.is_some() {
@@ -797,6 +1231,18 @@ impl AshnazgServer {
                 "package requires launch=true",
                 None,
             ));
+        }
+        let lease_install = self.prepare_lease_install(&params).await?;
+        if let Some(install) = &lease_install {
+            params.path = install
+                .apk
+                .to_str()
+                .ok_or_else(|| ErrorData::internal_error("session root is not UTF-8", None))?
+                .to_owned();
+        }
+        let lease_guard = self.begin_lease_operation(Operation::Install)?;
+        if let Some(guard) = &lease_guard {
+            Self::check_lease_operation(guard)?;
         }
         let native = match &self.provider {
             NativeProvider::Ready(native) => Some(Arc::clone(native)),
@@ -816,6 +1262,12 @@ impl AshnazgServer {
                     request_cancel,
                 )
                 .await?;
+            if let Some(guard) = &lease_guard {
+                Self::check_lease_operation(guard)?;
+            }
+            if let Some(package) = result.package.as_deref() {
+                self.finish_lease_install(lease_install.as_ref(), package)?;
+            }
             return Ok(Json(serde_json::json!({
                 "installed": true,
                 "package": result.package,
@@ -835,8 +1287,26 @@ impl AshnazgServer {
                 None,
             ));
         }
-        tokio::task::spawn_blocking(move || {
-            app_install(
+        if let Some(backend) = &self.backend_set {
+            let result = backend
+                .install(InstallRequest {
+                    path,
+                    launch,
+                    package,
+                    digest: String::new(),
+                })
+                .await
+                .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+            if let Some(guard) = &lease_guard {
+                Self::check_lease_operation(guard)?;
+            }
+            if let Some(package) = result.get("package").and_then(Value::as_str) {
+                self.finish_lease_install(lease_install.as_ref(), package)?;
+            }
+            return Ok(Json(result));
+        }
+        let result = tokio::task::spawn_blocking(move || {
+            crate::host::app_install(
                 &config.adb,
                 std::path::Path::new(&path),
                 launch,
@@ -845,8 +1315,14 @@ impl AshnazgServer {
         })
         .await
         .map_err(|e| ErrorData::internal_error(e.to_string(), None))?
-        .map(Json)
-        .map_err(|e| ErrorData::internal_error(e.to_string(), None))
+        .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        if let Some(guard) = &lease_guard {
+            Self::check_lease_operation(guard)?;
+        }
+        if let Some(package) = result.get("package").and_then(Value::as_str) {
+            self.finish_lease_install(lease_install.as_ref(), package)?;
+        }
+        Ok(Json(result))
     }
 }
 
@@ -860,8 +1336,37 @@ impl ServerHandler for AshnazgServer {
 }
 
 pub async fn serve_stdio(config: HostConfig) -> anyhow::Result<()> {
+    serve_stdio_with_extensions(config, false).await
+}
+
+pub async fn serve_stdio_with_extensions(
+    config: HostConfig,
+    ui_extensions: bool,
+) -> anyhow::Result<()> {
+    serve_stdio_with_optional_lease(config, ui_extensions, None).await
+}
+
+/// Serve the external Android MCP transport with an already authenticated
+/// lease. The lease is renewed and attached by the CLI boundary; this
+/// function only owns the request-time operation fences.
+pub async fn serve_stdio_with_lease(
+    config: HostConfig,
+    ui_extensions: bool,
+    lease: LeaseContext,
+) -> anyhow::Result<()> {
+    serve_stdio_with_optional_lease(config, ui_extensions, Some(lease)).await
+}
+
+async fn serve_stdio_with_optional_lease(
+    config: HostConfig,
+    ui_extensions: bool,
+    lease: Option<LeaseContext>,
+) -> anyhow::Result<()> {
     use rmcp::ServiceExt;
-    let server = AshnazgServer::new(config);
+    let server = match lease {
+        Some(lease) => AshnazgServer::new_with_lease(config, ui_extensions, lease),
+        None => AshnazgServer::new_with_extensions(config, ui_extensions),
+    };
     server
         .serve(rmcp::transport::io::stdio())
         .await?
@@ -1370,6 +1875,23 @@ pub async fn serve_native_http(
 }
 
 pub async fn serve_http(config: HostConfig, bind: &str) -> anyhow::Result<()> {
+    serve_http_with_optional_lease(config, bind, None).await
+}
+
+/// Starts authenticated loopback MCP with request-time lease fencing.
+pub async fn serve_http_with_lease(
+    config: HostConfig,
+    bind: &str,
+    lease: LeaseContext,
+) -> anyhow::Result<()> {
+    serve_http_with_optional_lease(config, bind, Some(lease)).await
+}
+
+async fn serve_http_with_optional_lease(
+    config: HostConfig,
+    bind: &str,
+    lease: Option<LeaseContext>,
+) -> anyhow::Result<()> {
     let addr = validate_loopback_addr(bind)?;
     let token = std::env::var("ASHNAZG_HTTP_TOKEN")
         .map_err(|_| anyhow::anyhow!("ASHNAZG_HTTP_TOKEN is required for HTTP MCP"))?;
@@ -1377,15 +1899,29 @@ pub async fn serve_http(config: HostConfig, bind: &str) -> anyhow::Result<()> {
         anyhow::bail!("ASHNAZG_HTTP_TOKEN must not be empty");
     }
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    let app = http_app(config, token);
+    let app = http_app_with_lease(config, token, lease);
     tracing::info!(address = %addr, endpoint = "/mcp", "MCP Streamable HTTP listening");
     axum::serve(listener, app).await?;
     Ok(())
 }
 
+#[cfg(test)]
 fn http_app(config: HostConfig, token: String) -> axum::Router {
+    http_app_with_lease(config, token, None)
+}
+
+fn http_app_with_lease(
+    config: HostConfig,
+    token: String,
+    lease: Option<LeaseContext>,
+) -> axum::Router {
     let service = rmcp::transport::streamable_http_server::StreamableHttpService::new(
-        move || Ok(AshnazgServer::new(config.clone())),
+        move || {
+            Ok(match &lease {
+                Some(lease) => AshnazgServer::new_with_lease(config.clone(), false, lease.clone()),
+                None => AshnazgServer::new(config.clone()),
+            })
+        },
         Arc::new(
             rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default(),
         ),
@@ -1493,6 +2029,38 @@ mod tests {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio_util::sync::CancellationToken;
     use tower::ServiceExt;
+
+    #[test]
+    fn screenshot_traces_require_both_phases_and_do_not_forward_extra_data() {
+        let mut result = serde_json::json!({"trace":{"phases":[
+            {"name":"screenshot.capture","durationMs":1, "debug":"private"},
+            {"name":"screenshot.encode","durationMs":0}
+        ]}});
+        let trace = super::screenshot_trace(&result).unwrap();
+        assert_eq!(trace["phases"][0]["durationMs"], 1.0);
+        assert!(trace["phases"][0].get("debug").is_none());
+        result["trace"]["phases"][1]["durationMs"] = serde_json::json!(-1);
+        assert!(super::screenshot_trace(&result).is_err());
+        assert!(super::screenshot_trace(&serde_json::json!({})).is_err());
+    }
+
+    #[test]
+    fn external_server_constructs_the_shared_android_backend_set() {
+        let config = crate::HostConfig {
+            guest: GuestClient::new("127.0.0.1:7777".parse().unwrap(), "token".into()),
+            adb: "adb".into(),
+        };
+        let server = AshnazgServer::new(config);
+        assert_eq!(
+            server
+                .backend_set
+                .as_ref()
+                .unwrap()
+                .descriptor()
+                .backend_id(),
+            "adb"
+        );
+    }
 
     struct FixtureOwner {
         events: Arc<StdMutex<Vec<&'static str>>>,
@@ -2100,6 +2668,67 @@ mod tests {
             }
             received
         })
+    }
+
+    #[tokio::test]
+    async fn leased_install_requires_the_pinned_package_and_digest() {
+        use sha2::Digest;
+        let home =
+            tempfile::tempdir_in(std::fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+        std::fs::create_dir(home.path().join("worktree")).unwrap();
+        let apk = home.path().join("app.apk");
+        let bytes = crate::apk_doctor::tests::valid_apk();
+        std::fs::write(&apk, &bytes).unwrap();
+        let digest = sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let authority = crate::session::LeaseAuthority::for_test(home.path().join("state"));
+        for (owner, package, digest, accepted) in [
+            ("same", "dev.ashnazg.fixture", digest.clone(), true),
+            ("digest", "dev.ashnazg.fixture", "0".repeat(64), false),
+            ("package", "com.example.other", digest, false),
+        ] {
+            let lease = authority
+                .acquire(crate::session::SessionRequest {
+                    worktree: home.path().join("worktree"),
+                    owner_id: owner.into(),
+                    backend: crate::session::Backend::Adb,
+                    mode: crate::session::SessionMode::Relaunch,
+                    client_kind: crate::session::ClientKind::Test,
+                    ttl_seconds: 300,
+                })
+                .unwrap();
+            authority
+                .bind_bundle_identity(&lease.fence, package, &digest)
+                .unwrap();
+            let server = AshnazgServer::new_with_lease(
+                crate::HostConfig {
+                    guest: GuestClient::new("127.0.0.1:7777".parse().unwrap(), "token".into()),
+                    adb: "adb".into(),
+                },
+                false,
+                super::LeaseContext::new(authority.clone(), lease.fence).unwrap(),
+            );
+            let prepared = server
+                .prepare_lease_install(&super::InstallParams {
+                    path: apk.to_str().unwrap().into(),
+                    launch: None,
+                    package: None,
+                })
+                .await;
+            assert_eq!(prepared.is_ok(), accepted, "{owner}");
+            if let Ok(prepared) = prepared {
+                // Rebuilding the APK after the check must not change the install.
+                std::fs::write(&apk, b"rebuilt").unwrap();
+                let copy = prepared.unwrap().apk;
+                assert_eq!(std::fs::read(&copy).unwrap(), bytes);
+                std::fs::write(&apk, &bytes).unwrap();
+                let staged = copy.to_path_buf();
+                drop(copy);
+                assert!(!staged.exists());
+            }
+        }
     }
 
     #[tokio::test]
@@ -2719,7 +3348,7 @@ mod tests {
 
     #[test]
     fn acceptance_schema_fixture_matches_all_production_tool_inputs() {
-        let actual: serde_json::Map<String, serde_json::Value> = AshnazgServer::tool_router()
+        let actual: serde_json::Map<String, serde_json::Value> = AshnazgServer::router(false)
             .list_all()
             .into_iter()
             .map(|tool| {
@@ -2736,7 +3365,7 @@ mod tests {
 
     #[test]
     fn exposes_only_the_five_implemented_tools_with_typed_action_schema() {
-        let tools = AshnazgServer::tool_router().list_all();
+        let tools = AshnazgServer::router(false).list_all();
         let mut names = tools
             .iter()
             .map(|tool| tool.name.as_ref())
@@ -2784,6 +3413,7 @@ mod tests {
             text: text.map(str::to_owned),
             id: None,
             snapshot_id: None,
+            scope: None,
         }
     }
 
@@ -2793,6 +3423,8 @@ mod tests {
             target,
             text,
             direction: None,
+            expect: None,
+            trace: false,
         }
     }
 
@@ -2821,6 +3453,7 @@ mod tests {
             text: None,
             id: Some(3),
             snapshot_id: Some(1),
+            scope: None,
         };
         assert_eq!(
             ios_bridge_command(&ios_act_params(Action::Tap, Some(by_id), None)).unwrap_err(),
@@ -2889,6 +3522,7 @@ mod tests {
             text: None,
             id: Some(2),
             snapshot_id: Some(1),
+            scope: None,
         };
         assert_eq!(
             ios_bridge_command(&ios_act_params(Action::Type, Some(by_id), Some("x".into())))
@@ -2958,6 +3592,7 @@ mod tests {
             text: None,
             id: Some(3),
             snapshot_id: Some(1),
+            scope: None,
         };
         assert_eq!(
             ios_app_bridge_command(&ios_act_params(Action::Tap, Some(by_id), None), &allowlist)
@@ -3033,6 +3668,8 @@ mod tests {
             target: Some(ios_target(Some("login-password-input"), None)),
             text: None,
             direction: Some(Direction::Down),
+            expect: None,
+            trace: false,
         };
         assert_eq!(
             ios_app_bridge_command(&reveal_password, &allowlist).unwrap(),
@@ -3046,6 +3683,8 @@ mod tests {
             target: Some(ios_target(None, Some("Entrar"))),
             text: None,
             direction: Some(Direction::Down),
+            expect: None,
+            trace: false,
         };
         assert_eq!(
             ios_app_bridge_command(&reveal_submit, &allowlist).unwrap(),
@@ -3068,6 +3707,8 @@ mod tests {
             target: None,
             text: None,
             direction: Some(Direction::Down),
+            expect: None,
+            trace: false,
         };
         assert_eq!(
             ios_app_bridge_command(&no_target, &allowlist).unwrap_err(),
@@ -3078,6 +3719,7 @@ mod tests {
             text: None,
             id: Some(7),
             snapshot_id: Some(2),
+            scope: None,
         };
         assert_eq!(
             ios_app_bridge_command(
@@ -3086,6 +3728,8 @@ mod tests {
                     target: Some(by_id),
                     text: None,
                     direction: Some(Direction::Down),
+                    expect: None,
+                    trace: false,
                 },
                 &allowlist
             )

@@ -1,0 +1,10 @@
+{
+  "first_count_during": 26,
+  "guarded_overlap_taps": 20,
+  "last_count_during": 45,
+  "schema": 1,
+  "scope": "Same Linux host, verified Native fixture worker and a separate read-only cold boot",
+  "startup_ms": 24946.052,
+  "status": "passed",
+  "verified_taps": 100
+}

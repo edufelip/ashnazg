@@ -1,0 +1,287 @@
+"""Command-line entry point for local, read-only experience workflows."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+from .checkpoints import branch_from_seed
+from .contracts import read_json
+from .divergence import build_report, diff_bundles, render_html
+from .grid import load_grid, watch_runner_grid
+from .handoff import acknowledge, request_handoff
+from .matrix import expand_profiles
+from .minimize import minimize_case, predicate_for_failure
+from .platform_compare import compare_retained, compare_runs, load_retained_observation
+from .replay import export_maestro, load_frozen_flow, replay, replay_frozen
+from .scenarios import Scenario, run_parallel
+from .screen_graph import Graph
+from .http_replay import ReplayTransport
+
+
+class _CliGuest:
+    offline_only = True
+    network_calls = 0
+
+    def __init__(self, platform: str, visible: list[str], text_values: dict[str, str] | None = None):
+        self.platform = platform
+        self.visible_ids = set(visible)
+        self.text_values = dict(text_values or {})
+
+    def tap(self, test_id: str):
+        if test_id not in self.visible_ids:
+            raise ValueError(f"target is not visible: {test_id}")
+        if test_id == "login-guest-cta":
+            self.visible_ids.update({"home-feed", "home-location-place"})
+
+    def text(self, test_id: str, value: str):
+        if test_id not in self.visible_ids:
+            raise ValueError(f"target is not visible: {test_id}")
+        self.text_values[test_id] = value
+
+    def text_value(self, test_id: str):
+        return self.text_values.get(test_id)
+
+    def swipe(self, test_id: str, direction: str):
+        if test_id not in self.visible_ids or direction not in {"up", "down", "left", "right"}:
+            raise ValueError("swipe target or direction is invalid")
+
+    def screenshot(self):
+        return None
+
+    def visible(self, test_id: str) -> bool:
+        return test_id in self.visible_ids
+
+
+def _json_output(value):
+    print(json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False))
+
+
+def _read_rows(path):
+    payload = read_json(path)
+    if isinstance(payload, dict) and isinstance(payload.get("rows"), list):
+        return payload["rows"]
+    if isinstance(payload, list):
+        return payload
+    raise ValueError("expected a JSON array or an object with rows")
+
+
+def _fixture_root() -> Path:
+    return Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "experience"
+
+
+def self_audit() -> dict:
+    """Run deterministic package checks without devices, processes, or network."""
+
+    root = _fixture_root()
+    checks = []
+    flow = read_json(root / "guest-home.json")
+    result = replay(flow, _CliGuest("ios", ["login-guest-cta", "home-location-place"]), seed=17)
+    checks.append({"name": "replay", "status": result["status"]})
+    profiles = expand_profiles({"locale": ["en-US", "pt-BR"], "font_scale": [1.0],
+                               "theme": ["light"], "viewport": [[402, 874]]})
+    checks.append({"name": "matrix", "status": "passed", "count": len(profiles)})
+    graph = Graph()
+    graph.observe({"screen": "login", "nodes": [{"testId": "login-guest-cta", "role": "button",
+                                                    "visible": True, "enabled": True, "clickable": True}]})
+    graph.observe({"screen": "home", "nodes": []})
+    graph.transition("login", "tap:login-guest-cta", "home")
+    checks.append({"name": "screen_graph", "status": "passed", "edges": len(graph.edges)})
+    transport = ReplayTransport([{"request": {"method": "GET", "path": "/mobile/config", "headers": {"X-App": "fixture"}},
+                                 "response": {"status": 200, "body": {"fixture": True}}}])
+    response = transport.request("GET", "/mobile/config", headers={"X-App": "fixture"})
+    transport.assert_exhausted()
+    checks.append({"name": "http_replay", "status": "passed" if response.status == 200 else "failed"})
+    status = "passed" if all(check["status"] == "passed" for check in checks) else "failed"
+    return {"schema": 1, "status": status, "checks": checks, "network_calls": transport.network_calls,
+            "live_backend": False, "execution_kind": "deterministic_self_audit",
+            "external_calls": 0}
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python3 -m scripts.experience",
+                                     description="Deterministic local worker and regression experience workflows")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("self-audit", aliases=["audit"], help="run deterministic offline package checks")
+
+    command = sub.add_parser("replay", help="replay a frozen flow or suite against a local semantic guest")
+    command.add_argument("flow", type=Path)
+    command.add_argument("--platform", default="android")
+    command.add_argument("--case")
+    command.add_argument("--seed", type=int, default=1)
+    command.add_argument("--visible", action="append", default=[])
+    command.add_argument("--text", action="append", default=[], metavar="TEST_ID=VALUE")
+    command.add_argument("--runner-artifact", action="store_true",
+                         help="verify and replay a completed suite_runner evidence directory")
+    command.add_argument("--replica", type=int, default=0,
+                         help="zero-based runner replica when --runner-artifact is set")
+
+    command = sub.add_parser("export-maestro", help="export a resolved flow to stable Maestro YAML")
+    command.add_argument("flow", type=Path)
+    command.add_argument("--platform", default="android")
+    command.add_argument("--case")
+    command.add_argument("--package-id", required=True)
+
+    command = sub.add_parser("grid", help="render a read-only worker grid")
+    command.add_argument("snapshot", type=Path)
+    command.add_argument("--watch", type=int, default=1, metavar="N")
+    command.add_argument("--interval", type=float, default=0.5)
+
+    command = sub.add_parser("handoff", help="request or acknowledge an explicit human handoff")
+    handoff = command.add_subparsers(dest="handoff_command", required=True)
+    request = handoff.add_parser("request")
+    request.add_argument("path", type=Path)
+    request.add_argument("--id", required=True)
+    request.add_argument("--reason", required=True)
+    request.add_argument("--expected-input", required=True)
+    request.add_argument("--expires-at", type=float, required=True)
+    ack = handoff.add_parser("ack")
+    ack.add_argument("path", type=Path)
+    ack.add_argument("--id", required=True)
+    ack.add_argument("--response", required=True)
+    ack.add_argument("--now", type=float, help="Override wall time for recorded fixture tests")
+    ack.add_argument("--expected-revision")
+    ack.add_argument("--expected-response")
+
+    command = sub.add_parser("readiness", help="verify a trusted app bundle and exact ready target")
+    command.add_argument("app", type=Path)
+    command.add_argument("tree", type=Path)
+    command.add_argument("--bundle", required=True)
+    command.add_argument("--target", required=True)
+
+    command = sub.add_parser("matrix", help="expand a deterministic UI profile matrix")
+    command.add_argument("matrix", type=Path)
+
+    command = sub.add_parser("compare", help="compare two evidence run JSON objects")
+    command.add_argument("base", type=Path)
+    command.add_argument("branch", type=Path)
+
+    command = sub.add_parser("compare-retained", help="compare a retained Android suite artifact with an iOS record")
+    command.add_argument("android", type=Path, help="verified Android suite directory or retained record JSON")
+    command.add_argument("ios", type=Path, help="iOS qualification-compatible record JSON or directory")
+    command.add_argument("--flow", type=Path,
+                         help="optional original schema-1 flow; assertion IDs and digest are checked against it")
+    command.add_argument("--case", help="Android suite case ID when the artifact contains more than one case")
+    command.add_argument("--replica", type=int, default=0, help="zero-based Android suite replica")
+
+    command = sub.add_parser("branch", help="branch synthetic state from a seed directory")
+    command.add_argument("seed", type=Path)
+    command.add_argument("destination", type=Path)
+    command.add_argument("--name", required=True)
+    command.add_argument("--seed-value", type=int, required=True)
+    command.add_argument("--parent-sha256", help="expected SHA-256 of the source checkpoint.json")
+    command.add_argument("--parent-generation", type=int, help="zero for an original seed")
+    command.add_argument("--expect-screen", help="required starting screen in screen.json")
+    command.add_argument("--expect-visible", help="unique visible control on that screen")
+
+    command = sub.add_parser("divergence", help="align base and branch receipt rows")
+    command.add_argument("base", type=Path)
+    command.add_argument("branch", type=Path)
+    command.add_argument("--html", type=Path)
+    command.add_argument("--frames", action="store_true", help="opt in to bounded PNG reads and pixel diffing")
+
+    command = sub.add_parser("scenario", help="run isolated seeded HTTP mock scenarios")
+    command.add_argument("recording", type=Path)
+    command.add_argument("--case-id", default="guest.home")
+    command.add_argument("--seed", type=int, default=1)
+    command.add_argument("--replicas", type=int, default=1)
+    command.add_argument("--workers", type=int, default=1)
+
+    command = sub.add_parser("graph", help="build an observed-only screen graph from JSONL snapshots")
+    command.add_argument("snapshots", type=Path)
+
+    command = sub.add_parser("minimize", help="minimize a disposable mock case")
+    command.add_argument("case", type=Path)
+    command.add_argument("--max-runs", type=int, default=40)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        if args.command in {"self-audit", "audit"}:
+            _json_output(self_audit())
+        elif args.command == "replay":
+            text_values = {}
+            for item in args.text:
+                if "=" not in item:
+                    raise ValueError("--text must use TEST_ID=VALUE")
+                key, value = item.split("=", 1)
+                text_values[key] = value
+            _json_output(replay_frozen(args.flow, _CliGuest(args.platform, args.visible, text_values),
+                                       seed=args.seed, case_id=args.case, platform=args.platform,
+                                       runner_artifact=args.runner_artifact, replica=args.replica))
+        elif args.command == "export-maestro":
+            flow, _ = load_frozen_flow(args.flow, case_id=args.case, platform=args.platform)
+            print(export_maestro(flow, platform=args.platform, package_id=args.package_id), end="")
+        elif args.command == "grid":
+            if args.snapshot.is_dir() and args.watch > 1:
+                _json_output({"schema": 1, "read_only": True, "snapshots": watch_runner_grid(
+                    args.snapshot, iterations=args.watch, interval=args.interval)})
+            else:
+                _json_output(load_grid(args.snapshot))
+        elif args.command == "handoff" and args.handoff_command == "request":
+            _json_output(request_handoff(args.path, handoff_id=args.id, reason=args.reason,
+                                         expected_input=args.expected_input, expires_at=args.expires_at))
+        elif args.command == "handoff" and args.handoff_command == "ack":
+            _json_output(acknowledge(args.path, args.id, args.response, time.time() if args.now is None else args.now,
+                                     expected_revision=args.expected_revision,
+                                     expected_response=args.expected_response))
+        elif args.command == "readiness":
+            from .readiness import verify_app_and_ready
+            _json_output(verify_app_and_ready(args.app, expected_bundle=args.bundle,
+                                              tree=read_json(args.tree), ready_target={"testId": args.target}))
+        elif args.command == "matrix":
+            _json_output({"schema": 1, "profiles": expand_profiles(read_json(args.matrix))})
+        elif args.command == "compare":
+            _json_output(compare_runs(read_json(args.base), read_json(args.branch)))
+        elif args.command == "compare-retained":
+            flow = read_json(args.flow) if args.flow is not None else None
+            android = load_retained_observation(args.android, platform="android", case_id=args.case,
+                                                replica=args.replica, flow=flow)
+            ios = load_retained_observation(args.ios, platform="ios", flow=flow)
+            android_root = android.get("_artifact_root")
+            ios_root = ios.get("_artifact_root")
+            _json_output(compare_retained(android, ios, flow=flow, base_root=android_root,
+                                          branch_root=ios_root))
+        elif args.command == "branch":
+            _json_output(branch_from_seed(args.seed, args.destination, branch=args.name, seed_value=args.seed_value,
+                                          expected_parent_sha256=args.parent_sha256,
+                                          expected_generation=args.parent_generation,
+                                          expected_screen=args.expect_screen, expected_visible=args.expect_visible))
+        elif args.command == "divergence":
+            if args.base.is_dir() and args.branch.is_dir():
+                report = diff_bundles(args.base, args.branch, include_frames=args.frames)
+            else:
+                report = build_report(_read_rows(args.base), _read_rows(args.branch))
+            if args.html:
+                args.html.write_text(render_html(report), encoding="utf-8")
+                report["html"] = str(args.html.name)
+            _json_output(report)
+        elif args.command == "scenario":
+            def factory():
+                return ReplayTransport.from_jsonl(args.recording)
+            cases = [Scenario(args.case_id, args.seed, replica) for replica in range(args.replicas)]
+            _json_output({"schema": 1, "results": run_parallel(cases, workers=args.workers, transport_factory=factory)})
+        elif args.command == "graph":
+            graph = Graph()
+            for row in args.snapshots.read_text(encoding="utf-8").splitlines():
+                if row.strip():
+                    graph.observe(json.loads(row))
+            _json_output(graph.to_dict())
+        elif args.command == "minimize":
+            case = read_json(args.case)
+            _json_output(minimize_case(case, predicate=predicate_for_failure(case), max_runs=args.max_runs))
+        else:
+            raise ValueError("unknown command")
+        return 0
+    except (OSError, ValueError, TimeoutError, AssertionError) as exc:
+        print(json.dumps({"schema": 1, "status": "failed", "error": str(exc)}, sort_keys=True), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

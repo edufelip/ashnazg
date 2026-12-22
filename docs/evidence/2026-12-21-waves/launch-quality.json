@@ -1,0 +1,120 @@
+{
+  "boot_configuration": {
+    "after": {
+      "app_relaunched": false,
+      "applies_below_uptime_seconds": 120,
+      "framework_passed": true,
+      "quiet_seconds_required": 20,
+      "seconds_from_previous_change": 13.008
+    },
+    "before": {
+      "app_relaunched": true,
+      "boot_completed_reported": true,
+      "failed_framework_runs": 3,
+      "relaunch_change": "0x80000000",
+      "seconds_from_previous_change": 13.12
+    }
+  },
+  "framework": {
+    "mcp_checks": 21,
+    "rpc_checks": 38,
+    "screenshots": {
+      "compose.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "9c63a135935f6ba67be1e61ef377950f92bb201345674885c44715a2030b0b55"
+      },
+      "expo.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "2e3f09231ca2c69b3ed43fe8ba6013d852509bca1726f7e0251e4ecac1dfa75a"
+      },
+      "fixture-overlay.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "a57753f9e2cea6cc039942bfd83694d0ccefeb0541b3b2ac3e0c74707a490c41"
+      },
+      "fixture.webp": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "6660ad7f0b5fc2888ef8c31ec179df80aae3d57995f91cfe01b85973035ef78e"
+      },
+      "hermes.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "c6a0e82b2d7a3e790f9d59e0d7f0e80312ea96df83a251215a4ca36346091923"
+      },
+      "mcp-crop.png": {
+        "dimensions": [
+          978,
+          140
+        ],
+        "sha256": "cdee4d8b6d6f6cacc19670b1671e6bbdf66d03d18f4271e79919d10dd5c276af"
+      },
+      "mcp-screenshot.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "848f5b96357c426f0703d93412c87edce347be88a4cd104d391f507acb13420b"
+      },
+      "react-native.png": {
+        "dimensions": [
+          1080,
+          2340
+        ],
+        "sha256": "365f844492379a852d33e680fa27f5dc8b30de48cca8408c6d9e3294c9878392"
+      }
+    }
+  },
+  "not_repeated_on_this_binary": [
+    "AVD startup matrix"
+  ],
+  "quality": {
+    "android": {
+      "failures": 0,
+      "note": "Unchanged agent and fixture APKs. Earlier build results reused.",
+      "tests": 98
+    },
+    "python": {
+      "discovered": 1034,
+      "passed": 1034,
+      "skipped": 0
+    },
+    "rust": {
+      "clippy_all_targets_deny_warnings": true,
+      "debug": {
+        "failed": 0,
+        "ignored": 5,
+        "passed": 426
+      },
+      "fmt_check": true,
+      "release": {
+        "failed": 0,
+        "ignored": 5,
+        "passed": 426
+      },
+      "release_systemd": {
+        "failed": 0,
+        "ignored": 0,
+        "passed": 5
+      }
+    }
+  },
+  "schema": 1,
+  "sha256": {
+    "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "binary": "59f1c046a34e415e2e2412f86b3c4ca098fd348ea6287869b13a270562dc8ac4",
+    "fixture": "18b23f46bff230ca911c3ee8abbe1cbe48ea361aeb090b276a079f1274d3ef01"
+  }
+}

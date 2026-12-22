@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -54,6 +55,149 @@ SERIAL_PREFIX = "127.0.0.1:"
 
 class RedroidError(RuntimeError):
     pass
+
+
+class CapabilityLostError(RedroidError):
+    """The guest booted but no longer exposes a required capability."""
+
+
+@dataclass(frozen=True)
+class BoundEndpoint:
+    host: str
+    port: int
+
+
+def bind_loopback_endpoint(host: str = "127.0.0.1", port: int = 0) -> BoundEndpoint:
+    """Validate an explicit endpoint descriptor without reserving it.
+
+    Ephemeral selection must be performed by the owner that publishes the
+    endpoint.  ReDroid therefore delegates ``port=0`` to Docker and resolves
+    its owned mapping after ``docker run``; selecting a kernel port here and
+    closing the socket would reintroduce a check-then-use race.
+    """
+    if not isinstance(host, str) or not host or "\x00" in host:
+        raise RedroidError("loopback host is invalid")
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise RedroidError("ephemeral loopback ports are selected by Docker, not this helper")
+    return BoundEndpoint(host, port)
+
+
+def reserve_loopback_endpoint(host: str = "127.0.0.1", port: int = 0):
+    """Return a context manager holding an actual loopback listener."""
+    if type(port) is not int or not 0 <= port <= 65535:
+        raise RedroidError("loopback port must be between 0 and 65535")
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+        endpoint = BoundEndpoint(host, sock.getsockname()[1])
+    except OSError as exc:
+        sock.close()
+        raise RedroidError(f"loopback endpoint {host}:{port} is unavailable: {exc}") from exc
+
+    class _Reservation:
+        def __enter__(self):
+            return endpoint, sock
+
+        def __exit__(self, *_):
+            sock.close()
+
+    return _Reservation()
+
+
+def validate_binder_bootstrap(path: Path, *, profile: str = "android15-64only") -> tuple[Path, str]:
+    """Validate and hash a trusted private Binderfs launcher without following links."""
+    path = Path(path)
+    if profile != "android15-64only":
+        raise RedroidError("private Binder bootstrap requires the pinned android15-64only profile")
+    if path.is_symlink():
+        raise RedroidError("private Binder bootstrap must not be a symlink")
+    try:
+        info = path.lstat()
+    except OSError as exc:
+        raise RedroidError("private Binder bootstrap is unavailable") from exc
+    if not stat.S_ISREG(info.st_mode) or not os.access(path, os.X_OK):
+        raise RedroidError("private Binder bootstrap must be a local executable")
+    if any(c in str(path) for c in ",\n\r"):
+        raise RedroidError("private Binder bootstrap path is unsafe")
+    try:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as exc:
+        raise RedroidError("private Binder bootstrap could not be hashed") from exc
+    return path.absolute(), digest
+
+
+REQUIRED_CAPABILITY_EXECUTABLES = (
+    "/system/bin/sh", "/system/bin/am", "/system/bin/input", "/system/bin/dumpsys", "/system/bin/logcat",
+)
+
+
+def audit_capabilities(shell: Callable, profile: str, shell_capability: Callable | None = None,
+                       *, mode_readback: Callable | None = None) -> dict:
+    """Audit only explicit guest capabilities and fail closed for opt-in profiles."""
+    missing = []
+    not_installed = []
+    # A stock image does not ship Ashnazg's own packages, so a pool slot without
+    # them is still usable. Derived images promise them and must have them.
+    derived = profile.startswith(("lean-", "display-governor-"))
+
+    def status(command: str) -> int:
+        try:
+            value = shell(command)
+        except Exception:
+            return 1
+        if isinstance(value, CommandResult):
+            return value.returncode
+        if isinstance(value, bool):
+            return 0 if value else 1
+        if isinstance(value, int):
+            return value
+        return 0 if value in (None, "", "ok", "ready") else 1
+
+    for path in REQUIRED_CAPABILITY_EXECUTABLES:
+        if status(f"test -x {path}") != 0:
+            missing.append(path.rsplit("/", 1)[-1])
+    capabilities = {
+        "agent": "pm path dev.ashnazg.agent",
+        "fixture": "pm path dev.ashnazg.fixture",
+        "binder": "test -c /dev/binder && test -c /dev/hwbinder && test -c /dev/vndbinder",
+        "input": "dumpsys input",
+        "window": "dumpsys window",
+    }
+    for name, command in capabilities.items():
+        value = shell_capability(name) if shell_capability is not None else status(command) == 0
+        if value is not True:
+            optional = name in ("agent", "fixture") and not derived
+            (not_installed if optional else missing).append(name)
+    if profile.startswith("display-governor-"):
+        governor_capabilities = {
+            "surfaceflinger": "dumpsys SurfaceFlinger",
+            "hwc-telemetry-v1": "dumpsys SurfaceFlinger | grep ASHNAZG_HWC_TELEMETRY_V1",
+        }
+        for name, command in governor_capabilities.items():
+            value = shell_capability(name) if shell_capability is not None else status(command) == 0
+            if value is not True:
+                missing.append(name)
+        # A telemetry marker only proves that the service emitted some output.
+        # The adapter must attest to both transitions for this guest, in order.
+        try:
+            receipt = mode_readback() if mode_readback is not None else None
+        except Exception:
+            receipt = None
+        sequence = 0
+        for phase, config in (("during", 1), ("after", 0)):
+            ack = receipt.get(phase) if isinstance(receipt, dict) else None
+            if (not isinstance(ack, dict) or ack.get("acknowledged") is not True
+                    or type(ack.get("selected_config")) is not int or ack["selected_config"] != config
+                    or type(ack.get("request_sequence")) is not int or ack["request_sequence"] <= sequence):
+                missing.append("hwc-mode-ack")
+                break
+            sequence = ack["request_sequence"]
+    report = {"profile": profile, "missing": missing, "not_installed": not_installed,
+              "qualified": not missing}
+    if missing and derived:
+        raise CapabilityLostError("capability_lost: " + ",".join(missing))
+    return report
 
 
 def validate_image_provenance(path: Path, *, architecture: str, checkout_sha: str,
@@ -153,6 +297,12 @@ def verify_image_index(raw: str, index_digest: str, architecture: str, *, profil
     selected = IMAGE_PROFILES.get(profile)
     if selected is None:
         raise RedroidError(f"unknown image profile: {profile}")
+    if (not isinstance(selected.get("index"), str)
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", selected["index"])
+            or not isinstance(selected.get("platform_digests"), dict)
+            or any(not isinstance(value, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", value)
+                   for value in selected["platform_digests"].values())):
+        raise RedroidError("image profile is missing immutable index or platform digests")
     if index_digest != selected["index"]:
         raise RedroidError("pinned image index digest does not match the contract")
     try:
@@ -170,6 +320,7 @@ def verify_image_index(raw: str, index_digest: str, architecture: str, *, profil
 
 
 def check_port_available(port: int) -> None:
+    """Probe an explicit port for diagnostics; Docker remains the allocator."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             # Docker's published listener uses address reuse too. A reclaimed
@@ -208,7 +359,10 @@ class RedroidSupervisor:
                  docker_path: str | None = None, adb_path: str | None = None,
                  binder_available: bool | None = None, image_provenance: Path | None = None,
                  image_profile: str = "default", state_dir: Path | None = None, fps: int | None = None, startup_attempts: int = 1,
-                 binder_bootstrap: Path | None = None):
+                 binder_bootstrap: Path | None = None, slot_id: str | None = None,
+                 pool_slot: bool = False, audit_runtime: bool = False,
+                 run_id: str | None = None, container_name: str | None = None,
+                 existing_container: bool = False):
         if image_profile not in IMAGE_PROFILES:
             raise RedroidError(f"unknown image profile: {image_profile}")
         if image_profile != "default" and image_provenance:
@@ -217,19 +371,28 @@ class RedroidSupervisor:
             raise RedroidError("fps must be 30 or 60")
         if type(startup_attempts) is not int or not 1 <= startup_attempts <= 3:
             raise RedroidError("startup attempts must be 1..3")
-        self.binder_bootstrap = binder_bootstrap.resolve() if binder_bootstrap else None
+        self.slot_id = slot_id
+        if slot_id is not None and (not isinstance(slot_id, str) or not re.fullmatch(r"slot-[0-9]{2}|template", slot_id)):
+            raise RedroidError("invalid pool slot identity")
+        self.pool_slot = pool_slot
+        self.audit_runtime = audit_runtime
+        self.binder_bootstrap = None
+        self.binder_bootstrap_sha256 = None
+        if binder_bootstrap:
+            self.binder_bootstrap, self.binder_bootstrap_sha256 = validate_binder_bootstrap(
+                Path(binder_bootstrap), profile=image_profile)
         if self.binder_bootstrap:
             if image_profile != "android15-64only" or image_provenance:
                 raise RedroidError("private Binder bootstrap requires the pinned android15-64only profile")
-            if (not self.binder_bootstrap.is_file() or not os.access(self.binder_bootstrap, os.X_OK)
-                    or any(c in str(self.binder_bootstrap) for c in ",\n\r")):
-                raise RedroidError("private Binder bootstrap must be a local executable")
+        if pool_slot and binder_bootstrap is None:
+            raise RedroidError("pool slots require a private Binder bootstrap")
         self.startup_attempts = startup_attempts
         self.state_dir = state_dir
         self.storage = None
         self.fps = fps
         self.output_dir = Path(output_dir)
         self.adb_port = adb_port
+        self.ephemeral_adb_port = adb_port == 0
         self.timeout = timeout
         self.command_timeout = command_timeout
         self.runner = runner
@@ -246,11 +409,20 @@ class RedroidSupervisor:
         self.image = f"redroid/redroid@{self.image_index}"
         self.display = {**DISPLAY, "fps": fps or DISPLAY["fps"]}
         self.architecture = ""
-        self.run_id = str(uuid.uuid4())
-        self.container_name = f"ashnazg-redroid-{self.run_id}"
+        if run_id is not None:
+            try:
+                self.run_id = str(uuid.UUID(run_id))
+            except (ValueError, AttributeError, TypeError) as exc:
+                raise RedroidError("run_id must be a UUID") from exc
+        else:
+            self.run_id = str(uuid.uuid4())
+        self.container_name = container_name or f"ashnazg-redroid-{self.run_id}"
         self.serial = f"{SERIAL_PREFIX}{self.adb_port}"
         self.deadline = 0.0
-        self.container_started = False
+        self.container_started = existing_container
+        # True while a `docker run` has been sent but not answered: the container
+        # may still appear, so its absence does not yet prove there is nothing to remove.
+        self.launch_unconfirmed = False
         self.adb_connected = False
         self.child: subprocess.Popen | None = None
         self.receipt: dict = {}
@@ -299,7 +471,10 @@ class RedroidSupervisor:
         if self.binder_bootstrap and self.architecture != "amd64":
             raise RedroidError("private Binder bootstrap is qualified only for Linux x86_64")
         if self.binder_bootstrap:
-            self.receipt["binder_mode"] = "private guest Binderfs"
+            self.receipt["binder_mode"] = "private-guest-binderfs"
+            self.receipt["binder_bootstrap_sha256"] = self.binder_bootstrap_sha256
+        if self.slot_id:
+            self.receipt["slot_id"] = self.slot_id
         self.docker_path = self.docker_path or shutil.which("docker")
         self.adb_path = self.adb_path or shutil.which("adb")
         if not self.docker_path:
@@ -353,10 +528,59 @@ class RedroidSupervisor:
             self.receipt["platform_digest"] = platform_digest
 
     def _check_endpoint(self) -> None:
-        check_port_available(self.adb_port)
+        if self.adb_port == 0:
+            # Docker owns the listener for an ephemeral request.  Do not bind
+            # and close a host socket here: that endpoint is not reserved and
+            # can be stolen before Docker publishes the container port.
+            self.serial = None
+            return
+        if not 1 <= self.adb_port <= 65535:
+            raise RedroidError("ADB loopback port must be between 1 and 65535")
+        self.serial = f"{SERIAL_PREFIX}{self.adb_port}"
+        self.receipt["adb_port"] = self.adb_port
+        self.receipt["serial"] = self.serial
         devices = self._command([self.adb_path, "devices", "-l"], check=True, timeout=10).stdout
         if re.search(rf"(?m)^{re.escape(self.serial)}\s+", devices):
             raise RedroidError(f"ADB serial {self.serial} is already in use")
+
+    def _resolve_published_endpoint(self) -> None:
+        """Resolve Docker's actual owned host mapping after an ephemeral run."""
+        if self.adb_port != 0:
+            return
+        try:
+            document = json.loads(self._command([
+                self.docker_path or "docker", "inspect", self.container_name,
+            ], timeout=10).stdout)
+        except (TypeError, ValueError) as exc:
+            raise RedroidError("Docker returned an invalid owned-container inspection") from exc
+        if not isinstance(document, list) or len(document) != 1 or not isinstance(document[0], dict):
+            raise RedroidError("Docker returned an invalid owned-container inspection")
+        entry = document[0]
+        config = entry.get("Config")
+        labels = config.get("Labels") if isinstance(config, dict) else {}
+        labels = labels or {}
+        if labels.get("org.ashnazg.redroid.run-id") != self.run_id:
+            raise RedroidError("Docker published endpoint ownership did not match this run")
+        if self.slot_id is not None and labels.get("org.ashnazg.redroid.slot-id") != self.slot_id:
+            raise RedroidError("Docker published endpoint slot ownership did not match this run")
+        network = entry.get("NetworkSettings")
+        ports = network.get("Ports") if isinstance(network, dict) else {}
+        bindings = (ports or {}).get("5555/tcp") if isinstance(ports, dict) else None
+        if not isinstance(bindings, list) or len(bindings) != 1 or not isinstance(bindings[0], dict):
+            raise RedroidError("Docker did not publish exactly one ADB endpoint")
+        binding = bindings[0]
+        host = binding.get("HostIp")
+        port = binding.get("HostPort")
+        if host != "127.0.0.1" or not isinstance(port, str) or not port.isdecimal():
+            raise RedroidError("Docker published a non-loopback or invalid ADB endpoint")
+        actual_port = int(port)
+        if not 1 <= actual_port <= 65535:
+            raise RedroidError("Docker published an invalid ADB port")
+        self.adb_port = actual_port
+        self.serial = f"{SERIAL_PREFIX}{actual_port}"
+        self.receipt["adb_port"] = actual_port
+        self.receipt["serial"] = self.serial
+        self.receipt["published_endpoint"] = {"host": host, "port": actual_port}
 
     def _write_metadata(self) -> None:
         source_dirty = None
@@ -381,12 +605,20 @@ class RedroidSupervisor:
                 "system": self.host_system, "kernel": platform.release(),
                 "architecture": self.host_arch, "runner_image": os.environ.get("ImageOS") or os.environ.get("RUNNER_OS_IMAGE"),
             }, "requested_display": self.display, "adb_port": self.adb_port, "serial": self.serial,
+            "container_name": self.container_name,
             "started_at_unix": time.time(), "status": "running", "setup_timings_seconds": {},
         })
+        if self.slot_id:
+            self.receipt["slot_id"] = self.slot_id
+        if self.binder_bootstrap:
+            self.receipt["binder_mode"] = "private-guest-binderfs"
+            self.receipt["binder_bootstrap_sha256"] = self.binder_bootstrap_sha256
 
     def _prepare_storage(self) -> None:
         if self.state_dir is None:
             return
+        if self.pool_slot:
+            self._seed_pool_manifest()
         self.storage = SessionData(self.state_dir, {
             "image": self.image, "architecture": self.architecture, "display": self.display,
         })
@@ -407,6 +639,8 @@ class RedroidSupervisor:
             if (entry.get("Id") != container_id or
                     labels.get("org.ashnazg.redroid.data-id") != self.storage.identity or
                     not labels.get("org.ashnazg.redroid.run-id") or
+                    (self.slot_id is not None
+                     and labels.get("org.ashnazg.redroid.slot-id") != self.slot_id) or
                     not any(m.get("Source") == str(self.storage.data) and m.get("Destination") == "/data"
                             and m.get("Type") == "bind" for m in mounts)):
                 raise RedroidError("storage container ownership could not be verified; refusing recovery")
@@ -423,11 +657,41 @@ class RedroidSupervisor:
                     self._command([self.adb_path or "adb", "disconnect", f"127.0.0.1:{port}"],
                                   timeout=5)
 
+    def _seed_pool_manifest(self) -> None:
+        """Create the SessionData identity before attaching a pre-cloned pool tree."""
+        root = Path(self.state_dir)
+        if root.is_symlink():
+            raise RedroidError("pool state root cannot be a symlink")
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = root.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise RedroidError("pool state root must be a private owned directory")
+        data = root / "data"
+        if data.is_symlink() or (data.exists() and not data.is_dir()):
+            raise RedroidError("pool data root is unsafe")
+        manifest = root / "manifest.json"
+        if manifest.exists() or manifest.is_symlink():
+            return
+        if not data.exists():
+            return
+        identity = str(uuid.uuid4())
+        temporary = root / ("manifest-" + identity)
+        contract = {"image": self.image, "architecture": self.architecture, "display": self.display}
+        with temporary.open("x", encoding="utf-8") as stream:
+            json.dump({"schema": 1, "identity": identity, "contract": contract}, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(manifest)
+
     def _launch_container(self) -> None:
+        if self.pool_slot and self.binder_bootstrap is None:
+            raise RedroidError("pool slots cannot expose shared host Binder")
         args = [self.docker_path, "run", "--detach", "--privileged", "--name", self.container_name,
                 "--label", f"org.ashnazg.redroid.run-id={self.run_id}",
                 "--platform", f"linux/{self.architecture}",
                 "--publish", f"127.0.0.1:{self.adb_port}:5555"]
+        if self.slot_id:
+            args.extend(["--label", f"org.ashnazg.redroid.slot-id={self.slot_id}"])
         if self.binder_bootstrap:
             args.extend(["--mount", f"type=bind,source={self.binder_bootstrap},target=/ashnazg-binder-bootstrap,readonly",
                          "--entrypoint", "/ashnazg-binder-bootstrap"])
@@ -448,8 +712,15 @@ class RedroidSupervisor:
         # A timed-out Docker client may already have created the container. Cleanup
         # inspects its unique label before acting, including this ambiguous path.
         self.container_started = True
-        result = self._command(args, timeout=self._remaining())
+        self.launch_unconfirmed = True
+        result = self._command(args, timeout=self._remaining(), check=False)
+        # A client killed by a signal has not relayed the daemon's answer either.
+        self.launch_unconfirmed = result.returncode < 0
+        if result.returncode:
+            details = result.stderr.strip() or result.stdout.strip()
+            raise RedroidError(f"{args[0]} command failed (exit {result.returncode}): {details[:1200]}")
         self.receipt["container_id"] = result.stdout.strip()[:128]
+        self._resolve_published_endpoint()
 
     def _wait_ready(self) -> None:
         self.adb_connected = True
@@ -524,28 +795,55 @@ class RedroidSupervisor:
         except Exception as exc:
             self.receipt.setdefault("resource_samples", {})[phase] = {"unavailable": _bounded(str(exc), 1000)}
 
-    def _owned_container(self, timeout: float = 5.0) -> bool:
+    def _container_ownership(self, timeout: float = 5.0) -> str:
+        """Return ``owned``, ``foreign`` or ``absent``; raise when Docker gives no answer."""
+        if self.slot_id is not None:
+            format_string = ('{{ index .Config.Labels "org.ashnazg.redroid.run-id" }}|'
+                             '{{ index .Config.Labels "org.ashnazg.redroid.slot-id" }}')
+            expected = f"{self.run_id}|{self.slot_id}"
+        else:
+            format_string = '{{ index .Config.Labels "org.ashnazg.redroid.run-id" }}'
+            expected = self.run_id
         inspect = self._command([self.docker_path or "docker", "inspect", "--format",
-                                 "{{ index .Config.Labels \"org.ashnazg.redroid.run-id\" }}", self.container_name],
+                                 format_string, self.container_name],
                                 timeout=timeout, check=False, use_deadline=False)
-        return inspect.returncode == 0 and inspect.stdout.strip() == self.run_id
+        if inspect.returncode == 0:
+            return "owned" if inspect.stdout.strip() == expected else "foreign"
+        if re.search(r"no such (?:object|container)\b", inspect.stderr, re.IGNORECASE):
+            return "absent"
+        raise RedroidError(f"Docker could not inspect the container (exit {inspect.returncode}): "
+                           + inspect.stderr.strip()[:1000])
+
+    def _owned_container(self, timeout: float = 5.0) -> bool:
+        return self._container_ownership(timeout) == "owned"
 
     def _cleanup(self) -> None:
         if not self.container_started:
             return
+        # A repeated cleanup reports its own result, not an earlier attempt's.
+        for key in ("cleanup_refused", "cleanup_error", "adb_cleanup_error"):
+            self.receipt.pop(key, None)
         try:
-            if not self._owned_container():
-                self.receipt["cleanup_refused"] = "container ownership label did not match this run"
-                return
+            ownership = self._container_ownership()
         except Exception as exc:
             self.receipt["cleanup_refused"] = "could not verify container ownership: " + _bounded(str(exc), 1200)
+            return
+        if ownership == "foreign":
+            self.receipt["cleanup_refused"] = "container ownership label did not match this run"
+            return
+        if ownership == "absent" and self.launch_unconfirmed:
+            self.receipt["cleanup_refused"] = "Docker never confirmed the container launch; it may still appear"
             return
         if self.adb_connected:
             try:
                 self._command([self.adb_path or "adb", "disconnect", self.serial],
                               timeout=5, check=False, use_deadline=False)
+                self.adb_connected = False
             except Exception as exc:
                 self.receipt["adb_cleanup_error"] = _bounded(str(exc), 1200)
+        if ownership == "absent":
+            self.receipt["container_absent"] = True
+            return
         try:
             if os.environ.get("ASHNAZG_CI_DIAGNOSTICS") != "1":
                 return
@@ -628,6 +926,34 @@ class RedroidSupervisor:
                 diagnostics[name] = {"unavailable": _bounded(str(exc), 1000)}
         self.receipt["diagnostics"] = diagnostics
 
+    def audit_capabilities(self) -> dict:
+        """Audit a booted guest only for an explicitly opted-in pool slot."""
+        if not self.audit_runtime and not self.image_profile.startswith("display-governor-"):
+            return {"profile": self.image_profile, "missing": [], "qualified": True,
+                    "skipped": "runtime audit not requested"}
+
+        def shell(command: str) -> int:
+            # adb joins its arguments with spaces and the guest shell parses the
+            # result, so `sh -c` would only see the first word of the command.
+            result = self._adb("shell", command, check=False, timeout=10)
+            return result.returncode
+
+        def capability(name: str) -> bool:
+            commands = {
+                "agent": "pm path dev.ashnazg.agent",
+                "fixture": "pm path dev.ashnazg.fixture",
+                "binder": "test -c /dev/binder && test -c /dev/hwbinder && test -c /dev/vndbinder",
+                "input": "dumpsys input",
+                "window": "dumpsys window",
+                "surfaceflinger": "dumpsys SurfaceFlinger",
+                "hwc-telemetry-v1": "dumpsys SurfaceFlinger | grep ASHNAZG_HWC_TELEMETRY_V1",
+            }
+            return shell(commands[name]) == 0
+
+        report = audit_capabilities(shell, self.image_profile, capability)
+        self.receipt["capability_audit"] = report
+        return report
+
     def _save_receipt(self, status: str, failure: str | None = None, exit_code: int | None = None) -> None:
         self.receipt.update({"status": status, "elapsed_seconds": round(time.monotonic() - self.started, 3),
                              "finished_at_unix": time.time()})
@@ -687,8 +1013,14 @@ class RedroidSupervisor:
                     self.run_id = str(uuid.uuid4())
                     self.container_name = f"ashnazg-redroid-{self.run_id}"
                     self.receipt["run_id"] = self.run_id
+                    self.receipt["container_name"] = self.container_name
                     self.receipt.pop("container_id", None)
                     self.receipt.pop("last_readiness", None)
+                    if self.ephemeral_adb_port:
+                        self.adb_port = 0
+                        self.serial = None
+                        self.receipt["adb_port"] = 0
+                        self.receipt["serial"] = None
                     self.deadline = overall_deadline
                     self._remaining()
                     time.sleep(min(0.25 * number, self._remaining()))
@@ -702,6 +1034,82 @@ class RedroidSupervisor:
                         self.receipt["attempt_record_error"] = _bounded(str(diagnostic_error), 1200)
         finally:
             self.deadline = overall_deadline
+
+    def start(self) -> dict:
+        """Start a persistent pool guest and return its ready receipt.
+
+        Unlike ``run``, this bounded operation does not execute a host child or
+        clean the container on success.  The pool owns the later ``stop`` call.
+        """
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        self.deadline = time.monotonic() + self.timeout
+        self._write_metadata()
+        try:
+            self.receipt["startup_phase"] = "preflight"
+            self._preflight()
+            self.receipt["startup_phase"] = "storage"
+            self._prepare_storage()
+            if self.storage:
+                self.receipt["startup_phase"] = "endpoint"
+                self._check_endpoint()
+            self._boot_with_recovery()
+            if self.audit_runtime:
+                self.audit_capabilities()
+            self.receipt["status"] = "ready"
+            self._save_receipt("ready", exit_code=0)
+            return dict(self.receipt)
+        except BaseException as exc:
+            self.receipt["failed_phase"] = self.receipt.get("startup_phase")
+            self._collect_diagnostics()
+            self.stop()
+            self._save_receipt("failure", failure=str(exc), exit_code=1)
+            raise
+
+    def reconnect(self) -> dict:
+        """Re-attach only to a label-owned, live guest and return a fresh receipt."""
+        self.deadline = time.monotonic() + self.timeout
+        self.docker_path = self.docker_path or shutil.which("docker")
+        self.adb_path = self.adb_path or shutil.which("adb")
+        if not self.docker_path or not self.adb_path:
+            raise RedroidError("reconnect requires Docker and ADB CLIs")
+        if not self._owned_container():
+            raise RedroidError("cannot reconnect to a container without matching ownership labels")
+        self.container_started = True
+        if self.adb_port == 0:
+            raise RedroidError("reconnect requires the supervisor's resolved ADB port")
+        self.serial = f"{SERIAL_PREFIX}{self.adb_port}"
+        self.receipt.update({"schema": 1, "run_id": self.run_id, "slot_id": self.slot_id,
+                             "container_name": self.container_name, "adb_port": self.adb_port,
+                             "serial": self.serial, "status": "restoring"})
+        self._wait_ready()
+        self.receipt.update({"ready": True, "status": "ready"})
+        return dict(self.receipt)
+
+    def stop(self) -> None:
+        """Stop only this supervisor's label-verified container and free its data lock."""
+        try:
+            self._cleanup()
+        finally:
+            if self.storage:
+                self.storage.close()
+
+    def reset(self, package: str | None = None) -> bool:
+        """Clear one declared app package; never reinterpret reset as a clean boot."""
+        if not self.container_started:
+            raise RedroidError("cannot reset a guest that is not attached")
+        if not isinstance(package, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]{0,254}", package):
+            raise RedroidError("reset requires an explicit Android package name")
+        self.deadline = time.monotonic() + self.timeout
+        self.docker_path = self.docker_path or shutil.which("docker")
+        self.adb_path = self.adb_path or shutil.which("adb")
+        if not self.docker_path or not self.adb_path:
+            raise RedroidError("reset requires Docker and ADB CLIs")
+        if not self._owned_container():
+            raise RedroidError("cannot reset a container without matching ownership labels")
+        result = self._adb("shell", "pm", "clear", package, check=False, timeout=30)
+        if result.returncode != 0 or result.stdout.strip().lower() not in {"success", "success\n"}:
+            raise RedroidError("Android package reset failed")
+        return True
 
     def run(self, command: Sequence[str]) -> int:
         if not command:
@@ -796,8 +1204,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     command = list(args.command)
     if command and command[0] == "--":
         command.pop(0)
-    if not 1 <= args.adb_port <= 65535:
-        parser.error("--adb-port must be between 1 and 65535")
+    if not 0 <= args.adb_port <= 65535:
+        parser.error("--adb-port must be between 0 and 65535 (0 asks the kernel for an endpoint)")
     if not 1 <= args.timeout <= 3600:
         parser.error("--timeout must be between 1 and 3600 seconds")
     if not 0 <= args.command_timeout <= 86400:

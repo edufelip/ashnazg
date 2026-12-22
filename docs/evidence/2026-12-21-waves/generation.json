@@ -1,0 +1,25 @@
+{
+  "abi": "x86_64",
+  "api": 35,
+  "cleanup": "clean",
+  "count_after": 1,
+  "count_before": 0,
+  "generations": [
+    1,
+    2
+  ],
+  "inner_lease": "released",
+  "new_client": "accepted",
+  "old_client": "stale_generation",
+  "pixel_checks": 2,
+  "proof_rotated": true,
+  "same_boot": true,
+  "same_current_selector": true,
+  "same_numeric_id": true,
+  "schema": 1,
+  "sha256": {
+    "agent": "db36525c7164c2534cf1126eb5c39ef2e8809cc7439250a763cb9479269bd977",
+    "binary": "0c75e112cb65bab6ff6d21e79bbe5320c47e134b055bac2156218912faaedbb8",
+    "fixture": "af9028547761cc70825173b6385f4332c98bcd209fc60c62e83d099bead45685"
+  }
+}

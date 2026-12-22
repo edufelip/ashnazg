@@ -8,6 +8,8 @@ use tokio_util::sync::CancellationToken;
 
 mod linux_sim;
 mod microvm;
+mod route;
+mod suite;
 mod x86sim;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -39,16 +41,43 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum CommandLine {
+    /// Start, inspect, renew or drain an isolated lease.
+    Session(ashnazg::session::SessionArgs),
+    /// Manage a local pool with a verified ReDroid session.
+    Pool(ashnazg::pool::PoolArgs),
+    /// Explain or execute a pinned Android fixture request.
+    Run(route::RunArgs),
+    /// Inspect a local APK without running Android or installing the app.
+    ApkDoctor {
+        apk: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Report available test slots or reserve a set of exclusive resources.
+    Capacity(ashnazg::admission::AdmissionArgs),
+    /// Plan or execute a directory of mobile test flows.
+    Test(suite::TestArgs),
+    /// Verify an existing suite against its original run ID and manifest digest.
+    Verify(suite::VerifyArgs),
     /// Run the MCP server. Defaults to stdio; --http starts authenticated Streamable HTTP.
     Mcp {
         #[arg(long, value_name = "LOOPBACK:PORT")]
         http: Option<String>,
+        /// Opt in to extended UI controls on a compatible external Android guest.
+        #[arg(long, conflicts_with_all=["http","ios_fixture","ios_app"])]
+        ui_extensions: bool,
         /// Serve stdio MCP for the live iOS fixture session (macOS only).
         #[arg(long)]
         ios_fixture: bool,
         /// Serve stdio MCP for an external iOS app session pinned by this manifest (macOS only).
         #[arg(long, value_name = "MANIFEST")]
         ios_app: Option<PathBuf>,
+        /// Attach generic Android MCP to an already-owned session lease.
+        #[command(flatten)]
+        mcp_lease: ashnazg::session::McpLeaseArgs,
+        #[cfg(target_os = "linux")]
+        #[command(flatten)]
+        linux_ios: ashnazg::linux_ios_mcp::LinuxIosMcpArgs,
     },
     /// Perform one guest JSON-RPC call.
     Rpc {
@@ -98,11 +127,56 @@ async fn run() -> anyhow::Result<()> {
         .init();
     match Cli::parse().command {
         None => serve_mcp(None, false, None).await,
+        Some(CommandLine::Pool(args)) => ashnazg::pool::run(args),
+        Some(CommandLine::Session(args)) => ashnazg::session::run(args),
+        Some(CommandLine::Run(args)) => route::run(args),
+        Some(CommandLine::Capacity(args)) => ashnazg::admission::run(args),
+        Some(CommandLine::Test(args)) => suite::run(args),
+        Some(CommandLine::Verify(args)) => suite::verify(args),
+        Some(CommandLine::ApkDoctor { apk, json }) => {
+            let Ok(report) = ashnazg::apk_doctor::diagnose(&apk) else {
+                eprintln!("APK cannot be inspected safely");
+                std::process::exit(2);
+            };
+            if json {
+                println!("{}", serde_json::to_string(&report)?);
+            } else {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            }
+            Ok(())
+        }
         Some(CommandLine::Mcp {
             http,
             ios_fixture,
             ios_app,
-        }) => serve_mcp(http, ios_fixture, ios_app).await,
+            ui_extensions,
+            mcp_lease,
+            #[cfg(target_os = "linux")]
+            linux_ios,
+        }) => {
+            #[cfg(target_os = "linux")]
+            if linux_ios.is_requested() {
+                if http.is_some() || ios_fixture || ios_app.is_some() || ui_extensions {
+                    bail!(
+                        "--linux-ios-root is stdio-only and cannot be combined with another MCP provider"
+                    );
+                }
+                return ashnazg::linux_ios_mcp::run(linux_ios).await;
+            }
+            if ui_extensions {
+                if mcp_lease.is_requested() {
+                    bail!("lease-attached MCP cannot use --ui-extensions");
+                }
+                let config = ashnazg::HostConfig::from_env()?;
+                ashnazg::mcp::serve_stdio_with_extensions(config, true).await
+            } else {
+                let attachment = mcp_lease.attach()?;
+                if attachment.is_some() && (ios_fixture || ios_app.is_some()) {
+                    bail!("lease-attached MCP is only available for the Android provider");
+                }
+                serve_mcp_with_attachment(http, ios_fixture, ios_app, attachment).await
+            }
+        }
         Some(CommandLine::Rpc { method, params }) => {
             let params: Value =
                 serde_json::from_str(&params).context("params must be valid JSON")?;
@@ -110,8 +184,9 @@ async fn run() -> anyhow::Result<()> {
                 bail!("RPC params must be a JSON object");
             }
             let config = ashnazg::HostConfig::from_env()?;
+            let backend = ashnazg::android::backend::AndroidBackendSet::external(config);
             let result =
-                tokio::time::timeout(Duration::from_secs(35), config.guest.call(&method, params))
+                tokio::time::timeout(Duration::from_secs(35), backend.dispatch(&method, params))
                     .await
                     .context("RPC timed out")??;
             println!("{}", serde_json::to_string(&result)?);
@@ -119,7 +194,13 @@ async fn run() -> anyhow::Result<()> {
         }
         Some(CommandLine::Install { apk, launch }) => {
             let adb = std::env::var("ASHNAZG_ADB").unwrap_or_else(|_| "adb".into());
-            let result = ashnazg::app_install(&adb, &apk, launch.is_some(), launch.as_deref())?;
+            let result = ashnazg::android::backend::AndroidBackendSet::install_with_adb(
+                adb,
+                &apk,
+                launch.is_some(),
+                launch.as_deref(),
+            )
+            .await?;
             println!("{}", serde_json::to_string(&result)?);
             Ok(())
         }
@@ -137,6 +218,15 @@ async fn serve_mcp(
     http: Option<String>,
     ios_fixture: bool,
     ios_app: Option<PathBuf>,
+) -> anyhow::Result<()> {
+    serve_mcp_with_attachment(http, ios_fixture, ios_app, None).await
+}
+
+async fn serve_mcp_with_attachment(
+    http: Option<String>,
+    ios_fixture: bool,
+    ios_app: Option<PathBuf>,
+    attachment: Option<ashnazg::session::SessionAttachment>,
 ) -> anyhow::Result<()> {
     if ios_fixture && ios_app.is_some() {
         bail!("--ios-fixture and --ios-app are mutually exclusive");
@@ -195,15 +285,34 @@ async fn serve_mcp(
         match backend {
             McpBackend::External => {
                 let config = ashnazg::HostConfig::from_env()?;
-                match http {
-                    Some(bind) => ashnazg::mcp::serve_http(config, &bind).await,
-                    None => ashnazg::mcp::serve_stdio(config).await,
+                let lease = attachment
+                    .map(|attachment| {
+                        ashnazg::mcp::LeaseContext::new(
+                            attachment.authority,
+                            attachment.handle.fence,
+                        )
+                    })
+                    .transpose()?;
+                match (http, lease) {
+                    (Some(bind), Some(lease)) => {
+                        ashnazg::mcp::serve_http_with_lease(config, &bind, lease).await
+                    }
+                    (None, Some(lease)) => {
+                        ashnazg::mcp::serve_stdio_with_lease(config, false, lease).await
+                    }
+                    (Some(bind), None) => ashnazg::mcp::serve_http(config, &bind).await,
+                    (None, None) => ashnazg::mcp::serve_stdio(config).await,
                 }
             }
-            McpBackend::Native => match http {
-                Some(bind) => serve_native_http(&bind).await,
-                None => serve_native_stdio().await,
-            },
+            McpBackend::Native => {
+                if attachment.is_some() {
+                    bail!("lease-attached MCP requires the external Android provider");
+                }
+                match http {
+                    Some(bind) => serve_native_http(&bind).await,
+                    None => serve_native_stdio().await,
+                }
+            }
         }
     }
 }
@@ -408,6 +517,77 @@ mod backend_tests {
                     ios_app.as_deref(),
                     Some(Path::new("/tmp/meer-app-manifest.json"))
                 );
+            }
+            _ => panic!("expected the mcp subcommand"),
+        }
+    }
+
+    #[test]
+    fn cli_parses_generic_lease_flags_without_changing_legacy_mcp_flags() {
+        let parsed = Cli::try_parse_from([
+            "ashnazg",
+            "mcp",
+            "--lease-session-id",
+            "0123456789abcdef0123456789abcdef",
+            "--lease-generation",
+            "2",
+            "--lease-owner-id",
+            "agent-a",
+            "--lease-proof-file",
+            "/tmp/lease/proof",
+            "--lease-bundle-id",
+            "com.example.app.dev",
+            "--lease-bundle-digest",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ])
+        .expect("generic lease flags must parse");
+        match parsed.command {
+            Some(CommandLine::Mcp { mcp_lease, .. }) => {
+                assert_eq!(
+                    mcp_lease.session_id.as_deref(),
+                    Some("0123456789abcdef0123456789abcdef")
+                );
+                assert_eq!(mcp_lease.generation, Some(2));
+                assert_eq!(mcp_lease.owner_id.as_deref(), Some("agent-a"));
+                assert_eq!(mcp_lease.bundle_id.as_deref(), Some("com.example.app.dev"));
+                assert!(mcp_lease.is_requested());
+            }
+            _ => panic!("expected the mcp subcommand"),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cli_parses_explicit_linux_ios_lease_identity() {
+        let parsed = Cli::try_parse_from([
+            "ashnazg",
+            "mcp",
+            "--linux-ios-root",
+            "/tmp/lease/root",
+            "--session-id",
+            "session",
+            "--generation",
+            "3",
+            "--owner-id",
+            "runner",
+            "--proof-file",
+            "/tmp/lease/proof",
+            "--ttl-seconds",
+            "600",
+        ])
+        .expect("Linux iOS lease flags must parse");
+        match parsed.command {
+            Some(CommandLine::Mcp { linux_ios, .. }) => {
+                assert_eq!(linux_ios.root, Some(PathBuf::from("/tmp/lease/root")));
+                assert_eq!(linux_ios.session_id.as_deref(), Some("session"));
+                assert_eq!(linux_ios.generation, Some(3));
+                assert_eq!(linux_ios.owner_id.as_deref(), Some("runner"));
+                assert_eq!(
+                    linux_ios.proof_file,
+                    Some(PathBuf::from("/tmp/lease/proof"))
+                );
+                assert_eq!(linux_ios.ttl_seconds, 600);
+                assert!(linux_ios.is_requested());
             }
             _ => panic!("expected the mcp subcommand"),
         }
