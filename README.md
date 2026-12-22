@@ -80,6 +80,8 @@ Benchmarks compare persistent RPC with stock adb XML dump and screenshot command
 
 ## Design and roadmap
 
+- [Normalize external Detox, Maestro and XCTest results](docs/experience.md#normalize-external-test-results)
+- [Explain a run and inspect an offline failure timeline](docs/experience.md#explain-a-run-and-build-an-offline-failure-timeline)
 - [Verify a save and catch unrelated changes](docs/experience.md#check-a-save-after-reopening)
 - [Test whether a navigation detour changes the result](docs/experience.md#check-a-navigation-detour)
 - [Explore an offline app fixture with an action budget](docs/experience.md#explore-an-offline-fixture)

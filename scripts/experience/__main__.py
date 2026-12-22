@@ -205,6 +205,18 @@ def _parser() -> argparse.ArgumentParser:
     command = sub.add_parser("detour", help="compare an offline task with and without a read-only panel")
     command.add_argument("request", type=Path)
 
+    command = sub.add_parser("import-results", help="normalize a Detox, Maestro or XCTest report into a sidecar")
+    command.add_argument("request", type=Path)
+    command.add_argument("--out", type=Path, help="write normalized sidecar outside any native bundle")
+
+    command = sub.add_parser("explain", help="explain a verified or imported run in plain text or JSON")
+    command.add_argument("request", type=Path)
+    command.add_argument("--text", action="store_true", help="render terminal-safe plain text instead of JSON")
+
+    command = sub.add_parser("timeline", help="correlate one attempt into an ordered timeline and optional offline HTML")
+    command.add_argument("request", type=Path)
+    command.add_argument("--html", type=Path, help="write an escaped, zero-network HTML timeline")
+
     command = sub.add_parser("minimize", help="minimize a disposable mock case")
     command.add_argument("case", type=Path)
     command.add_argument("--max-runs", type=int, default=40)
@@ -305,6 +317,39 @@ def main(argv: list[str] | None = None) -> int:
             except (ValueError, TypeError, RecursionError) as exc:
                 # Parser diagnostics can contain private field values or draft text.
                 raise ValueError(f"invalid {args.command} request") from exc
+            _json_output(report)
+            return 0 if report["outcome"] == "passed" else 1
+        elif args.command == "import-results":
+            from .external_results import evaluate, load_request, write_sidecar
+            try:
+                report = evaluate(load_request(args.request))
+            except (ValueError, TypeError, RecursionError) as exc:
+                raise ValueError("invalid import-results request") from exc
+            if args.out is not None:
+                write_sidecar(args.out, report)
+            _json_output(report)
+            return 0 if report["outcome"] == "passed" else 1
+        elif args.command == "explain":
+            from scripts.suite_io import decode, read
+            from .explain_run import evaluate, render_text
+            try:
+                report = evaluate(decode(read(args.request)))
+            except (ValueError, TypeError, RecursionError) as exc:
+                raise ValueError("invalid explain request") from exc
+            if args.text:
+                print(render_text(report), end="")
+            else:
+                _json_output(report)
+            return 0 if report["outcome"] == "passed" else 1
+        elif args.command == "timeline":
+            from scripts.suite_io import decode, read
+            from .failure_timeline import evaluate, render_html, write_html_atomic
+            try:
+                report = evaluate(decode(read(args.request)))
+            except (ValueError, TypeError, RecursionError) as exc:
+                raise ValueError("invalid timeline request") from exc
+            if args.html is not None:
+                write_html_atomic(args.html, render_html(report))
             _json_output(report)
             return 0 if report["outcome"] == "passed" else 1
         elif args.command == "minimize":
