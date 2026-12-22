@@ -102,7 +102,8 @@ final class RpcServer implements Closeable {
             if (!(request.opt("token") instanceof String) || !token.equals(request.optString("token"))) return hasId ? error(id, -32001, "unauthenticated") : null;
             if (!(request.opt("method") instanceof String) || request.optString("method").isEmpty()) return hasId ? error(id, -32600, "method is required") : null;
             String method = request.optString("method");
-            DispatchProgress progress = ("ui_act".equals(method) || "scoped_ui_act".equals(method))
+            DispatchProgress progress = ("ui_act".equals(method) || "scoped_ui_act".equals(method)
+                    || "scoped_explore_tap".equals(method))
                     ? new DispatchProgress() : null;
             Object rawParams = request.opt("params");
             if (request.has("params") && !(rawParams instanceof JSONObject)) return hasId ? error(id, -32602, "params must be an object", failureData(progress)) : null;
@@ -114,6 +115,8 @@ final class RpcServer implements Closeable {
                     synchronized (ui) {
                         if (shutdown.isStopping())
                             return hasId ? error(id, -32000, "RPC server is shutting down", failureData(progress)) : null;
+                        if (invalidatesExploration(method))
+                            ui.invalidateExploration();
                         result = invoke(method, params, progress);
                     }
                     return hasId ? success(id, result) : null;
@@ -138,6 +141,8 @@ final class RpcServer implements Closeable {
             case "scope_foreground": return ui.scopeForeground(params);
             case "scoped_ui_snapshot": return ui.scopedSnapshot(params);
             case "scoped_ui_act": return ui.scopedAct(params, progress);
+            case "scoped_explore_snapshot": return ui.scopedExploreSnapshot(params);
+            case "scoped_explore_tap": return ui.scopedExploreTap(params, progress);
             case "ui_snapshot": return ui.snapshot(params);
             case "ui_act": return ui.act(params, progress);
             case "ui_screenshot": return ui.screenshot(params);
@@ -145,6 +150,11 @@ final class RpcServer implements Closeable {
             case "app_logs": return ui.logs(params);
             default: throw new UnknownMethod("unknown method: " + method);
         }
+    }
+    static boolean invalidatesExploration(String method) {
+        return !"scoped_explore_snapshot".equals(method)
+                && !"scoped_explore_tap".equals(method)
+                && !"scope_foreground".equals(method);
     }
     private JSONObject success(Object id, JSONObject result) throws JSONException { return new JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result); }
     private JSONObject error(Object id, int code, String message) { return error(id, code, message, null); }

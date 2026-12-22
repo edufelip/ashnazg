@@ -5,10 +5,16 @@ import org.json.JSONObject;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Set;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
 
 /** Small, transport-independent checks for the guest's explicit action scope. */
 final class ActionScope {
     static final int VERSION = 1;
+    private static final int MAX_EXPLORE_SELECTOR_BYTES = 384;
+    private static final Pattern EXPLORE_NAME = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}");
+    private static final Pattern UUID_V4 = Pattern.compile(
+            "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
 
     static final class Foreground {
         final String packageName;
@@ -42,6 +48,38 @@ final class ActionScope {
 
     static void requireEmpty(JSONObject params) throws JSONException {
         requireKeys(params);
+    }
+
+    static void validateExploreSnapshotParams(JSONObject params) throws JSONException {
+        requireEmpty(params);
+    }
+
+    static void validateExploreTapParams(JSONObject params, String expectedPackage) throws JSONException {
+        requireKeys(params, "action", "target", "observation");
+        if (!(params.opt("action") instanceof String) || !"tap".equals(params.optString("action")))
+            throw new IllegalArgumentException("exploration action is not permitted");
+        Object observation = params.opt("observation");
+        if (!(observation instanceof String) || !UUID_V4.matcher((String) observation).matches())
+            throw new IllegalArgumentException("exploration observation is invalid");
+        Object rawTarget = params.opt("target");
+        if (!(rawTarget instanceof JSONObject)) throw new IllegalArgumentException("exploration target is invalid");
+        JSONObject target = (JSONObject) rawTarget;
+        requireKeys(target, "testId");
+        Object rawTestId = target.opt("testId");
+        if (!(rawTestId instanceof String) || !validExploreSelector((String) rawTestId, expectedPackage, false))
+            throw new IllegalArgumentException("exploration target is invalid");
+    }
+
+    static boolean validExploreSelector(String selector, String expectedPackage, boolean composeTestTag) {
+        if (selector == null || expectedPackage == null
+                || selector.getBytes(StandardCharsets.UTF_8).length > MAX_EXPLORE_SELECTOR_BYTES)
+            return false;
+        // Compose and React Native can expose a test tag as a view ID.
+        // Always compare the whole ID. Never derive an unqualified alias.
+        if (EXPLORE_NAME.matcher(selector).matches()) return true;
+        if (composeTestTag) return false;
+        String prefix = expectedPackage + ":id/";
+        return selector.startsWith(prefix) && EXPLORE_NAME.matcher(selector.substring(prefix.length())).matches();
     }
 
     static void validateSnapshotParams(JSONObject params) throws JSONException {

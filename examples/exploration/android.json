@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "package": "dev.ashnazg.fixture",
+  "screens": {
+    "Home": {
+      "marker": "dev.ashnazg.fixture:id/explore_home",
+      "taps": {
+        "details": "dev.ashnazg.fixture:id/explore_open_details",
+        "safe": "dev.ashnazg.fixture:id/explore_untried"
+      }
+    },
+    "Details": {
+      "marker": "dev.ashnazg.fixture:id/explore_details",
+      "taps": {
+        "empty": "dev.ashnazg.fixture:id/explore_open_empty"
+      }
+    },
+    "Empty": {
+      "marker": "dev.ashnazg.fixture:id/explore_empty",
+      "taps": {}
+    }
+  },
+  "changed_screens": ["Details"],
+  "hints": {
+    "Home": {
+      "details": "Details"
+    },
+    "Details": {
+      "empty": "Empty"
+    }
+  }
+}
