@@ -1,0 +1,83 @@
+# N01 · Normalize external test evidence
+
+[All plans](../README.md) · CI portability and economics · [Research](../RESEARCH.md) · [Sources](../SOURCES.md)
+
+Read Detox, Maestro and XCTest reports into one schema with original source, selected cases, skips, retries and cleanup status.
+
+| Tracking | Value |
+| --- | --- |
+| Status | Proposed |
+| Priority | Now |
+| Effort | M · 4–10 days |
+| Version added | — |
+| Date added | — |
+| Evidence | — |
+
+**Required when implementing N01.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
+
+## Start here
+
+Keep both consumers’ existing triggers. Start from read-only result imports and compare against full suites before changing gates.
+
+Read these existing files in order. Paths below are relative to the repository root.
+
+- [`scripts/suite_junit.py`](../../scripts/suite_junit.py) · `project`
+- [`scripts/suite_evidence.py`](../../scripts/suite_evidence.py) · `verify`, `classify`, `belongs`
+- [`scripts/experience/contracts.py`](../../scripts/experience/contracts.py) · `validate_record`, `write_json_atomic`
+
+## Input and expected result
+
+Explicit runner, expected case list, run provenance, original result export and cleanup observation → versioned imported attempts and coverage.
+
+Keep a sidecar such as `imported-results.json` outside the sealed bundle. Store `schema_version`, `origin`, `source_sha256`, `expected_cases`, `attempts`, `missing` and `cleanup`. Key an attempt by `(run_id, case, replica, attempt)`. Read native results through `verify` only. Never write imported data into its manifest.
+
+**Worked example** · Plan [login,search], report only a passing login and exit 0. Report missing search, unknown cleanup and incomplete coverage.
+
+Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+
+```json
+{
+  "given": {
+    "expected": ["login", "search"],
+    "passed": ["login"],
+    "exit_code": 0,
+    "cleanup": null
+  },
+  "expect": {"missing": ["search"], "cleanup": "unknown", "coverage": "incomplete"}
+}
+```
+
+## Implementation steps
+
+The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
+
+1. [ ] Create `scripts/experience/external_results.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
+2. [ ] In `tests/test_experience_external_results.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [ ] Begin with tiny redacted Detox and Maestro JUnit samples plus an XCTest JSON summary exported on a Mac. Select parsers explicitly. Preserve runner-specific test identifiers, skipped cases, retries, parser version and raw result digest.
+4. [ ] Join by stable case identity and planned replica. Flag collisions, empty selections, missing attempts and unsupported report formats. Retain runner exit and first outcome even when a later retry passes. Bound parser size and reject external XML entities.
+5. [ ] Write a new imported-result sidecar with origin, per-case rows, omissions and cleanup. Keep native verify inputs and return semantics unchanged. Compare one real sanitized report per supported runner with expected counts.
+6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+
+## Verification
+
+- [ ] **Acceptance** · A zero exit with no executed tests is incomplete. A retried pass keeps its first failure. Missing cleanup stays unknown.
+- [ ] **Failure case** · A successful empty suite is incomplete. One failure followed by success remains recovered. No teardown evidence must remain unknown and never becomes a verified native pass.
+- [ ] Exercise a green and a broken consumer fixture. Record any disagreement with the existing result before proposing changes to required checks.
+- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+
+Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_junit.py).
+
+```sh
+python3 -B -m unittest -v tests.test_experience_external_results
+python3 -B -m unittest -v tests.test_suite_junit
+```
+
+## Progress log
+
+Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+## References
+
+- [Maestro · output](https://docs.maestro.dev/maestro-flows/workspace-management/test-reports-and-artifacts) — Reports, screenshots and recordings.
+- [Detox · synchronization](https://wix.github.io/Detox/docs/troubleshooting/synchronization/) — Diagnosing busy state during waits.
+- [Apple · XCTest attachments](https://developer.apple.com/documentation/xctest/adding-attachments-to-tests-activities-and-issues) — Screenshots and data attached to test results.
