@@ -18,6 +18,57 @@ python3 -m scripts.experience self-audit
 graph, and HTTP recording checks. Its output includes `schema: 1`, an explicit
 status, `live_backend: false`, and the observed network-call count (zero).
 
+## Normalize external test results
+
+Import Detox JUnit XML, Maestro JUnit XML or an XCTest summary JSON into one
+versioned sidecar without altering any native suite bundle.
+
+```sh
+python3 -B -m scripts.experience import-results examples/external/import-detox.json
+```
+
+The [Detox example](../examples/external/import-detox.json) exits 1 because
+`save_note` failed on attempt 1 before passing on attempt 2 (`outcome: recovered`)
+and cleanup was not reported (`cleanup: unknown`). Pass `--out PATH` to write
+the sidecar outside a native bundle directory; `write_sidecar` refuses paths
+inside a sealed suite directory.
+
+- Select the parser explicitly with `runner` (`detox`, `maestro`, or `xctest`).
+  Reports are bounded to 1 MiB, XML DTD/entity declarations are rejected, and
+  `report_path` must be a safe relative path.
+- An empty selection, an empty report with exit code 0, a skipped case, a
+  missing attempt or a runner-ID collision marks `coverage: incomplete` and
+  `outcome: incomplete`.
+- Missing cleanup stays `unknown` (`outcome: inconclusive`) and never becomes
+  a verified native pass (`native_verified: false`).
+
+## Explain a run and build an offline failure timeline
+
+Both `explain` and `timeline` share the same pure first-discrepancy selector
+(`scripts/experience/discrepancy.py`), preferring failed business requirements
+ahead of assertion failures, cleanup failures, missing proof and cosmetic
+frame drift.
+
+```sh
+python3 -B -m scripts.experience explain examples/explain/dropped-write.json --text
+python3 -B -m scripts.experience timeline examples/explain/dropped-write.json --html /tmp/timeline.html
+```
+
+Both commands exit 1 on the [dropped-write example](../examples/explain/dropped-write.json)
+and lead with `save.count` (step 3, expected `1`, actual `0`) even though step 1
+recorded cosmetic frame drift, while keeping step 1 in the timeline and flagging
+the missing image.
+
+- `explain` supports native verified bundles, B01/B02 `outcome_report` outputs,
+  N01 `imported_results` sidecars and direct requirement checks. `--text`
+  strips ANSI escapes, control bytes and bidi overrides from rendered labels
+  and lists a read-only `next_check`.
+- `timeline` pins `(run_id, case_id, replica, attempt, generation)` across
+  every attached record and rejects mixed attempts. `--html` emits a single
+  self-contained HTML file with `Content-Security-Policy: default-src 'none'`,
+  escaped labels, explicit missing/withheld attachment markers and step-pane
+  selection without network requests.
+
 ## Check a save after reopening
 
 Run the [collateral deletion example](../examples/outcomes/collateral-delete.json).

@@ -6,12 +6,12 @@ Join actions, screenshots when permitted, assertions, app requests and cleanup u
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Now |
 | Effort | M · 4–10 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-22 |
+| Evidence | [Tests](../../tests/test_experience_failure_timeline.py) |
 
 **Required when implementing C01.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -55,19 +55,19 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/experience/failure_timeline.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
-2. [ ] In `tests/test_experience_failure_timeline.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Load native bundles through existing verification and imported ones through their own parser. Keep run, case, replica, attempt and generation together. Reject mixed attempts. Join on step ID and sequence within a clock domain.
-4. [ ] Extend the HTML report renderer with an escaped, offline timeline. Prefer failed required predicates over unrelated image changes. Show timestamps, source, missing markers and withheld attachments explicitly.
-5. [ ] Open a synthetic lost-write result without networking. Selecting a step must update all panes. Share the first-contradiction selection logic with terminal output and check both on the same data.
-6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+1. [x] Create `scripts/experience/failure_timeline.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
+2. [x] In `tests/test_experience_failure_timeline.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [x] Load native bundles through existing verification and imported ones through their own parser. Keep run, case, replica, attempt and generation together. Reject mixed attempts. Join on step ID and sequence within a clock domain.
+4. [x] Extend the HTML report renderer with an escaped, offline timeline. Prefer failed required predicates over unrelated image changes. Show timestamps, source, missing markers and withheld attachments explicitly.
+5. [x] Open a synthetic lost-write result without networking. Selecting a step must update all panes. Share the first-contradiction selection logic with terminal output and check both on the same data.
+6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [ ] **Acceptance** · On a lost write, the viewer points to the missing commit even if an earlier frame changed color.
-- [ ] **Failure case** · Put cosmetic frame drift before a missing save and omit the screenshot. The missing save remains first. HTML embedded in a label must display as text.
-- [ ] **[Project independence](../README.md#project-independence)** · Change case and step IDs and omit the images. Rank the same failed requirement first in both views using the supplied evidence.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · On a lost write, the viewer points to the missing commit even if an earlier frame changed color.
+- [x] **Failure case** · Put cosmetic frame drift before a missing save and omit the screenshot. The missing save remains first. HTML embedded in a label must display as text.
+- [x] **[Project independence](../README.md#project-independence)** · Change case and step IDs and omit the images. Rank the same failed requirement first in both views using the supplied evidence.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_divergence.py).
 
@@ -78,7 +78,19 @@ python3 -B -m unittest -v tests.test_experience_divergence
 
 ## Progress log
 
-Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+### 2026-12-22 · Offline fixtures · Unreleased
+
+```sh
+python3 -B -m unittest -v tests.test_experience_failure_timeline tests.test_experience_divergence
+python3 -B -m scripts.experience timeline examples/explain/dropped-write.json --html /tmp/timeline.html
+```
+
+Implemented `scripts/experience/failure_timeline.py` sharing `scripts/experience/discrepancy.py`
+with L01 while leaving `divergence.py` two-bundle comparison unchanged. Verified strict
+`(run_id, case_id, replica, attempt, generation)` attempt isolation, native verified bundle
+loading with tamper rejection, cross-clock flagging, failed-requirement priority over
+earlier cosmetic frame drift, withheld/missing attachment markers, and escaped zero-network
+HTML rendering with multi-pane step selection. No browser automation or live device was run.
 
 ## References
 

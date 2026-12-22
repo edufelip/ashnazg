@@ -1,0 +1,350 @@
+import io
+import json
+import tempfile
+import threading
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from scripts.experience.__main__ import main
+from scripts.experience.durable_result import evaluate as evaluate_outcome
+from scripts.experience.explain_run import evaluate, load_native_explanation_request, render_text
+from scripts.experience.external_results import evaluate as evaluate_external
+from scripts.experience.failure_timeline import evaluate as evaluate_timeline
+from scripts.suite_evidence import verify
+from scripts.suite_io import decode, encode, read
+from scripts.suite_runner import run_suite
+from tests.fixtures.experience.checks import repeat, save_case
+from tests.test_suite_runner import Worker, suite
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+class ExplainRunTests(unittest.TestCase):
+    def test_worked_example_leads_with_failed_requirement_and_missing_screenshot(self):
+        request = {
+            "schema": 1,
+            "case_id": "fixture.record.survives-reopen",
+            "runner": "passed",
+            "cleanup": "verified",
+            "screenshot": None,
+            "requirements": [
+                {
+                    "step": 3,
+                    "step_id": "save.count",
+                    "status": "failed",
+                    "expected": 1,
+                    "actual": 0,
+                    "reason_code": "dropped_write",
+                }
+            ],
+        }
+        report = evaluate(request)
+        self.assertEqual(report["runner"], "passed")
+        self.assertEqual(report["outcome"], "failed")
+        self.assertEqual(report["first_discrepancy"], "save.count")
+        self.assertEqual(report["missing"], ["screenshot"])
+        self.assertEqual(report["cleanup"], "verified")
+        self.assertTrue(report["next_check"]["read_only"])
+
+        text = render_text(report)
+        first_line = text.splitlines()[0]
+        self.assertIn("failed", first_line)
+        self.assertIn("save.count", first_line)
+        self.assertLess(text.index("save.count"), text.index("Runner: passed"))
+
+    def test_control_characters_in_raw_labels_cannot_alter_terminal_output(self):
+        request = {
+            "schema": 1,
+            "case_id": "fixture.record.survives-reopen",
+            "runner": "passed",
+            "cleanup": "unknown",
+            "label": "Saved\x1b[31mFAKE\x1b[0m\r\nInjected\x07\u202ereversed",
+            "requirements": [
+                {
+                    "step": 2,
+                    "step_id": "save.count",
+                    "status": "failed",
+                    "expected": 1,
+                    "actual": 0,
+                    "reason_code": "dropped_write",
+                }
+            ],
+        }
+        report = evaluate(request)
+        text = render_text(report)
+        self.assertNotIn("\x1b", text)
+        self.assertNotIn("\x07", text)
+        self.assertNotIn("\r", text)
+        self.assertNotIn("\u202e", text)
+        self.assertNotIn("Injected\n", text)
+        self.assertTrue(text.splitlines()[0].startswith("Outcome: failed"))
+
+    def test_missing_observation_or_unknown_cleanup_never_becomes_passed(self):
+        missing_obs = evaluate({
+            "schema": 1,
+            "case_id": "fixture.alpha",
+            "runner": "passed",
+            "cleanup": "verified",
+            "screenshot": None,
+            "requirements": [{"step_id": "check.a", "status": "inconclusive"}],
+        })
+        self.assertEqual(missing_obs["outcome"], "inconclusive")
+        self.assertIn("screenshot", missing_obs["missing"])
+
+        unknown_cleanup = evaluate({
+            "schema": 1,
+            "case_id": "fixture.alpha",
+            "runner": "passed",
+            "cleanup": None,
+            "requirements": [{"step_id": "check.a", "status": "passed"}],
+        })
+        self.assertEqual(unknown_cleanup["cleanup"], "unknown")
+        self.assertEqual(unknown_cleanup["outcome"], "inconclusive")
+
+    def test_explains_b01_b02_outcome_report_and_n01_imported_results(self):
+        case = save_case()
+        case["observation"]["count"] = 0
+        outcome_report = evaluate_outcome(case)
+        explained = evaluate({"schema": 1, "outcome_report": outcome_report, "cleanup": "verified"})
+        self.assertEqual(explained["runner"], "passed")
+        self.assertEqual(explained["outcome"], "failed")
+        self.assertEqual(explained["first_discrepancy"], "persistence.count")
+
+        imported = evaluate_external({
+            "schema": 1,
+            "runner": "detox",
+            "run_id": "ext-1",
+            "expected_cases": ["login", "search"],
+            "exit_code": 0,
+            "cleanup": None,
+            "report_records": [{"id": "login", "status": "passed"}],
+        })
+        explained_ext = evaluate({"schema": 1, "imported_results": imported})
+        self.assertEqual(explained_ext["provenance"], "imported")
+        self.assertEqual(explained_ext["outcome"], "incomplete")
+        self.assertEqual(explained_ext["cleanup"], "unknown")
+        self.assertEqual(explained_ext["missing"], ["search"])
+
+    def test_agrees_with_failure_timeline_on_same_dropped_write_fixture(self):
+        fixture = decode(read(EXAMPLES / "explain" / "dropped-write.json"))
+        explained = evaluate(fixture)
+        timeline = evaluate_timeline(fixture)
+        self.assertEqual(explained["first_discrepancy"], timeline["first_discrepancy"])
+        self.assertEqual(explained["first_discrepancy"], "save.count")
+        self.assertEqual(explained["outcome"], timeline["outcome"])
+        self.assertEqual(explained["missing"], timeline["missing"])
+        self.assertEqual(explained["next_check"], timeline["next_check"])
+
+    def test_project_independence_custom_case_and_step_ids(self):
+        request = {
+            "schema": 1,
+            "case_id": "ledger.transfer.settled",
+            "runner": "passed",
+            "cleanup": "verified",
+            "screenshot": None,
+            "requirements": [
+                {"step": 1, "step_id": "balance.read", "status": "passed"},
+                {"step": 4, "step_id": "ledger.commit", "status": "failed", "expected": 2, "actual": 0},
+            ],
+        }
+        report = evaluate(request)
+        text = render_text(report)
+        self.assertEqual(report["case_id"], "ledger.transfer.settled")
+        self.assertEqual(report["first_discrepancy"], "ledger.commit")
+        self.assertIn("ledger.transfer.settled", text)
+        self.assertIn("ledger.commit", text)
+        self.assertNotIn("save.count", text)
+
+    def test_cli_is_deterministic_offline_and_supports_text_mode(self):
+        fixture = decode(read(EXAMPLES / "explain" / "dropped-write.json"))
+        repeat(self, "explain", fixture, evaluate, 1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "req.json"
+            original = encode(fixture)
+            path.write_bytes(original)
+            out = io.StringIO()
+            with patch("socket.socket", side_effect=AssertionError), \
+                    patch("subprocess.Popen", side_effect=AssertionError), redirect_stdout(out):
+                code = main(["explain", str(path), "--text"])
+            self.assertEqual(code, 1)
+            self.assertIn("Outcome: failed (first discrepancy: save.count)", out.getvalue())
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_golden_dropped_write_text_and_json_pair(self):
+        fixture = decode(read(EXAMPLES / "explain" / "dropped-write.json"))
+        report = evaluate(fixture)
+        expected_text = (
+            "Outcome: failed (first discrepancy: save.count)\n"
+            "Case: fixture.record.survives-reopen\n"
+            "Discrepancy: save.count [requirement_failed] expected=1 actual=0\n"
+            "Runner: passed\n"
+            "Missing: image\n"
+            "Cleanup: verified\n"
+            "Next check (read-only): Inspect reopened fixture storage or service log read-only for save.count.\n"
+        )
+        self.assertEqual(render_text(report), expected_text)
+        self.assertEqual(report["runner"], "passed")
+        self.assertEqual(report["outcome"], "failed")
+        self.assertEqual(report["first_discrepancy"], "save.count")
+        self.assertEqual(report["missing"], ["image"])
+        self.assertEqual(report["cleanup"], "verified")
+
+    def test_loads_native_bundle_and_rejects_tampered_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "run"
+            shared = {"calls": [], "mutex": threading.Lock(), "busy": set()}
+            result = run_suite(suite(1), root, [Worker(shared)])
+            self.assertEqual(result["status"], "passed")
+            req = load_native_explanation_request(
+                root,
+                result["run_id"],
+                result["manifest_sha256"],
+                case_id="case0",
+                replica=0,
+            )
+            report = evaluate(req)
+            self.assertEqual(report["provenance"], "native_verified")
+            self.assertEqual(report["outcome"], "passed")
+            self.assertIsNone(report["first_discrepancy"])
+            self.assertEqual(verify(root, result["run_id"], result["manifest_sha256"])["status"], "passed")
+
+            (root / "recordings" / "0" / "receipt.json").write_bytes(b"{}\n")
+            with self.assertRaises(ValueError):
+                load_native_explanation_request(
+                    root,
+                    result["run_id"],
+                    result["manifest_sha256"],
+                    case_id="case0",
+                    replica=0,
+                )
+
+    def test_native_loader_rejects_bundle_level_tamper_and_handles_tombstone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "run"
+            shared = {"calls": [], "mutex": threading.Lock(), "busy": set()}
+            result = run_suite(suite(1), root, [Worker(shared)])
+            self.assertEqual(result["status"], "passed")
+            # Drop an extra forged result file; bundle-level verify() becomes incomplete.
+            (root / "99.result").write_bytes(b"{}\n")
+            self.assertEqual(verify(root, result["run_id"], result["manifest_sha256"])["status"], "incomplete")
+            with self.assertRaises(ValueError):
+                load_native_explanation_request(
+                    root,
+                    result["run_id"],
+                    result["manifest_sha256"],
+                    case_id="case0",
+                    replica=0,
+                )
+
+        # Verify a valid tombstoned (blocked) case loads cleanly without crashing.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "blocked-run"
+            plan = suite(2)
+            plan["cases"]["case1"]["needs"] = ["case0"]
+            from scripts.suite_io import sha
+            workload = {k: plan[k] for k in ("cases", "inputs", "platform")}
+            plan["workload_sha256"] = sha(encode(workload))
+            shared = {"calls": [], "mutex": threading.Lock(), "busy": set()}
+            result = run_suite(plan, root, [Worker(shared, error="failure")])
+            self.assertEqual(result["cases"]["case1#0"], "blocked")
+            req = load_native_explanation_request(
+                root,
+                result["run_id"],
+                result["manifest_sha256"],
+                case_id="case1",
+                replica=0,
+            )
+            explained = evaluate(req)
+            self.assertEqual(explained["runner"], "blocked")
+            self.assertEqual(explained["outcome"], "inconclusive")
+            self.assertEqual(explained["first_discrepancy"], "tombstone.blocked")
+
+    def test_inconclusive_imported_results_and_omissions_never_become_passed(self):
+        inconclusive_sidecar = evaluate_external({
+            "schema": 1,
+            "runner": "detox",
+            "run_id": "ext-inc",
+            "expected_cases": ["login"],
+            "exit_code": 0,
+            "cleanup": "verified",
+            "report_records": [
+                {"id": "login", "status": "skipped", "attempt": 1},
+                {"id": "login", "status": "passed", "attempt": 2},
+            ],
+        })
+        self.assertEqual(inconclusive_sidecar["outcome"], "inconclusive")
+        explained = evaluate({"schema": 1, "imported_results": inconclusive_sidecar})
+        self.assertEqual(explained["outcome"], "inconclusive")
+        self.assertEqual(explained["first_discrepancy"], "login")
+
+        empty_sel = evaluate_external({
+            "schema": 1,
+            "runner": "detox",
+            "run_id": "ext-empty-sel",
+            "expected_cases": [],
+            "exit_code": 0,
+            "cleanup": "verified",
+            "report_records": [],
+        })
+        explained_empty = evaluate({"schema": 1, "imported_results": empty_sel})
+        self.assertEqual(explained_empty["outcome"], "incomplete")
+        self.assertEqual(explained_empty["first_discrepancy"], "imported.empty_selection")
+
+    def test_rejects_mismatched_outcome_report_and_redacts_expected_actual(self):
+        case = save_case()
+        outcome_report = evaluate_outcome(case)
+        wrong_receipt = dict(case["receipt"], case_id="other.case")
+        with self.assertRaises(ValueError):
+            evaluate({"schema": 1, "receipt": wrong_receipt, "outcome_report": outcome_report})
+        with self.assertRaises(ValueError):
+            evaluate({"schema": 1, "case_id": "other.case", "outcome_report": outcome_report})
+
+        secret_req = {
+            "schema": 1,
+            "case_id": "fixture.redact",
+            "runner": "passed",
+            "cleanup": "verified",
+            "requirements": [
+                {
+                    "step": 1,
+                    "step_id": "save.count",
+                    "status": "failed",
+                    "expected": "Bearer topsecret123",
+                    "actual": "password=hunter2",
+                }
+            ],
+        }
+        explained = evaluate(secret_req)
+        text = render_text(explained)
+        self.assertNotIn("topsecret123", json.dumps(explained))
+        self.assertNotIn("hunter2", json.dumps(explained))
+        self.assertNotIn("topsecret123", text)
+        self.assertNotIn("hunter2", text)
+
+    def test_outcome_failure_outranks_earlier_network_or_action_failure(self):
+        report = evaluate({
+            "schema": 1,
+            "case_id": "fixture.rank",
+            "runner": "passed",
+            "cleanup": "verified",
+            "events": [
+                {"step": 1, "step_id": "net.retry", "kind": "network", "source": "network", "status": "failed"},
+                {"step": 3, "step_id": "save.count", "kind": "outcome", "source": "outcome", "status": "failed"},
+            ],
+        })
+        self.assertEqual(report["first_discrepancy"], "save.count")
+
+        frame_failed = evaluate({
+            "schema": 1,
+            "case_id": "fixture.frame_fail",
+            "runner": "passed",
+            "cleanup": "verified",
+            "events": [
+                {"step": 1, "step_id": "frame.capture", "kind": "frame", "source": "frame", "status": "failed"},
+            ],
+        })
+        self.assertEqual(frame_failed["outcome"], "failed")
+        self.assertEqual(frame_failed["first_discrepancy"], "frame.capture")
