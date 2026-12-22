@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "start": "Home",
+  "screens": {
+    "Home": [
+      {"testId": "z-search", "to": "Search"},
+      {"testId": "b-side", "to": "Side"},
+      {"testId": "c-danger", "to": "Unreachable", "enabled": false, "destructive": true}
+    ],
+    "Search": [
+      {"testId": "a-filter", "to": "Filters"}
+    ],
+    "Filters": [
+      {"testId": "a-empty", "to": "Empty"}
+    ],
+    "Empty": [],
+    "Side": [
+      {"testId": "a-home", "to": "Home"}
+    ],
+    "Unreachable": [
+      {"testId": "a-nowhere", "to": "Unreachable"}
+    ]
+  },
+  "allowed": {
+    "Home": ["z-search", "b-side", "c-danger"],
+    "Search": ["a-filter"],
+    "Filters": ["a-empty"],
+    "Empty": [],
+    "Side": ["a-home"],
+    "Unreachable": ["a-nowhere"]
+  },
+  "hints": {
+    "Home": {"z-search": "Search"}
+  },
+  "changed_screens": ["Search", "Filters", "Empty"],
+  "allow_back": true
+}
