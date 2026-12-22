@@ -10,8 +10,6 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from ..frontier import identifier
-
 
 REQUIRED_IDENTITY = (
     "run_id", "manifest_sha256", "case_id", "replica", "attempt", "worker_id",
@@ -25,6 +23,13 @@ RECORD_STATUSES = {
 ASSERTION_STATUSES = {"passed", "failed", "blocked", "inconclusive"}
 SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
 SAFE_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@+-]{0,255}\Z")
+_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+
+
+def identifier(value: str) -> str:
+    if not isinstance(value, str) or not _IDENTIFIER.fullmatch(value):
+        raise ValueError("expected a bounded semantic identifier")
+    return value
 
 
 def resource_key(value: Any) -> int | str:

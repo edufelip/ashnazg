@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from ..frontier import identifier
 from ..suite_io import encode, sha
-from .contracts import resource_key
+from .contracts import identifier, resource_key
 
 
 def _exact(value, keys):
