@@ -11,7 +11,7 @@ Spend a fixed action budget on transitions missing from the observed graph, weig
 | Effort | M · 4–10 days |
 | Version added | Unreleased |
 | Date added | 2026-12-22 |
-| Evidence | [Explorer](../../tests/test_frontier.py) · [Fixture comparison](../../tests/test_exploration_cli.py) · [Safety](../../tests/test_frontier_policy.py) |
+| Evidence | [Explorer](../../tests/test_frontier.py) · [Fixture comparison](../../tests/test_exploration_cli.py) · [Safety](../../tests/test_frontier_policy.py) · [Live adapter](../../tests/test_explore_android.py) · [Host contract](../../tests/test_explore_android_cli.py) |
 
 **Required when implementing E01.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -87,7 +87,18 @@ Both walks used three taps. The explorer reached Home → Search → Filters →
 
 The independent Shelf ↔ Volume cycle stopped after two safe taps. Changing the Desk hint to predict Drafts still recorded the actual Archive destination. Tests cover failure after dispatch, caller-owned cleanup, scope checks and separate fingerprints for Panel. [Usage and fixture format](../../docs/experience.md#explore-an-offline-fixture).
 
-Live integration remains open pending [F01](../f-agents/F01-action-scope.md). No app, account or device was exercised. Replace `Unreleased` when a release is assigned.
+The original offline check exercised no app, account or device.
+
+### 2026-12-22 · Live Android adapter · Unreleased
+
+[Run the live explorer](../../docs/experience.md#explore-a-live-android-fixture) with a supervisor-owned [F01](../f-agents/F01-action-scope.md) fixture lease. The separate command takes a package, marker and tap map from a data-only plan. It spends the explicit tap budget and records confirmed transitions. No Back or unattended account workflows are supported.
+
+```sh
+cargo build --locked
+ASHNAZG_BIN="$PWD/target/debug/ashnazg" python3 -B -m unittest tests.test_explore_android tests.test_explore_android_cli tests.test_integration
+```
+
+The loopback checks exercise real host authentication and a simulated guest. The [Android integration check](../../scripts/integration.py) requires Home → Details → Empty on the [native example](../../examples/exploration/android.json) with two taps. See the hosted integration artifacts for device evidence. Replace `Unreleased` when a release is assigned.
 
 ## References
 

@@ -162,6 +162,16 @@ impl ActionScope {
         self.packages.iter().any(|allowed| allowed == package)
     }
 
+    /// The live explorer is intentionally narrower than a general fixture
+    /// lease. It may inspect one fresh fixture and issue only explicit taps.
+    pub(crate) fn is_exact_fixture_tap(&self, package: &str) -> bool {
+        self.profile == Profile::Fixture
+            && self.packages.len() == 1
+            && self.packages[0] == package
+            && self.operations.len() == 1
+            && self.operations[0] == Action::Tap
+    }
+
     /// Reject ungranted operations before contacting even the read-only probe.
     pub(crate) fn preflight(&self, action: Action) -> Decision {
         match action {

@@ -5,6 +5,10 @@ final class NodeText {
     static String snapshotText(CharSequence value, boolean password, boolean showingHint) {
         return value == null || password || showingHint ? "" : value.toString();
     }
+    static String displayText(CharSequence value, boolean password, boolean showingHint, String description) {
+        String text = snapshotText(value, password, showingHint);
+        return text.isEmpty() && !password && !showingHint ? description : text;
+    }
     static String appendBase(CharSequence value, boolean password, boolean showingHint) {
         if (password && !showingHint && value != null && value.length() > 0)
             throw new IllegalArgumentException("clear the password field before typing; existing secure text cannot be read safely");
