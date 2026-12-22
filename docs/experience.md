@@ -18,6 +18,60 @@ python3 -m scripts.experience self-audit
 graph, and HTTP recording checks. Its output includes `schema: 1`, an explicit
 status, `live_backend: false`, and the observed network-call count (zero).
 
+## Explore an offline fixture
+
+From a source checkout, preview the next move or compare two walks on fresh
+copies of the [six-state fixture](../examples/exploration/six-states.json).
+
+```sh
+python3 -B -m scripts.experience explore examples/exploration/six-states.json --budget 0
+python3 -B -m scripts.experience explore examples/exploration/six-states.json --budget 3 \
+  --compare examples/exploration/fixed-walk.json
+```
+
+The explorer follows Home → Search → Filters → Empty. The supplied
+[fixed walk](../examples/exploration/fixed-walk.json) goes Home → Side → Home → Side.
+Both spend three moves. They cover three and two distinct tap transitions,
+respectively. This example tests the counting rules on one synthetic graph.
+A comparison flow must have exactly one platform-neutral `testId` tap per
+budgeted move. Both walks enforce the same controls.
+
+To model a different app, copy the fixture. Set `schema` to 1, name the
+`start` screen and give each entry in `screens` a list of controls with a
+unique `testId` and a `to` screen. The `allowed` map needs an explicit list
+of permitted IDs for every screen, including `[]` for terminals. Only visible,
+enabled, clickable controls qualify. These three flags default to true and
+`destructive` defaults to false. A destructive control is always excluded.
+Set `changed_screens` to a list, `allow_back` to a boolean and optionally
+supply `hints` mapping screen and test ID to a predicted destination. Use
+synthetic identifiers since the report includes them. Files are limited to
+1 MiB, with up to 256 screens and 256 controls per screen.
+
+The explorer ranks local untried taps by changed source or predicted target,
+then by fewest visits to that target (unknown counts as zero), then by test
+ID. Hints never add edges. Each tap or Back costs one of 0–256 moves.
+If a previous screen has higher priority by change or visit count, the
+explorer returns immediately when it can afford every Back plus the tap.
+Local work wins ties across screens. The explorer never repeats a confirmed
+tap from the same state, so leaving a branch can strand lower-priority work.
+
+- `steps` records attempts including Back. The graph contains only confirmed
+  tap edges. `frontier` lists observed actions without a confirmed transition,
+  keyed by screen and fingerprint. It may include actions no longer reachable
+  via Back (`no_route`). `next_move` previews the next action when the budget runs short.
+- `fixture_analysis` uses the declared routes separately to distinguish
+  policy-unreachable screens from reachable screens the walk missed.
+- `observed` describes the walk only. A stale view, lost reply or unexpected
+  Back stops the walk as `inconclusive` without a retry. The CLI returns 0
+  for observed, 1 for inconclusive and 2 for invalid inputs.
+
+`scripts.frontier.run(request, adapter)` accepts a trusted, caller-owned
+offline adapter with `observe()`, `tap(test_id)` and optional permitted
+`back()`. See [ExplorationFixture](../scripts/experience/exploration_fixture.py)
+for the policy and snapshot shapes. The caller owns cleanup. The CLI only
+loads JSON data and never imports adapter code from a fixture. Live app
+exploration remains outside this command.
+
 ## Common workflows
 
 Replay a schema-1 flow against a local semantic guest. The flow parser and
