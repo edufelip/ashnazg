@@ -5,9 +5,8 @@ from __future__ import annotations
 from copy import deepcopy
 
 from ..flow_spec import parse_flow
-from ..frontier import identifier
 from ..suite_io import encode, sha
-from .contracts import SHA256_RE
+from .contracts import SHA256_RE, identifier
 from .detour_fixture import Fixture
 from .replay import contains_credential_literal
 

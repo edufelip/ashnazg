@@ -1,8 +1,10 @@
 import json
+import runpy
 import tempfile
 import unittest
 from pathlib import Path
 
+from scripts.experience import contracts
 from scripts.experience.contracts import read_json, validate_record, write_json_atomic
 
 
@@ -18,6 +20,15 @@ def identity(**overrides):
 
 
 class ExperienceContractsTests(unittest.TestCase):
+    def test_fixture_keys_work_without_the_exploration_package(self):
+        # The isolated suite runner embeds contracts without the explorer.
+        key = runpy.run_path(contracts.__file__)["resource_key"]
+        self.assertEqual(key(17), 17)
+        self.assertEqual(key("17"), "17")
+        for invalid in (True, "*", "a" * 129):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                key(invalid)
+
     def test_validates_production_identity_and_relative_diagnostics(self):
         expected = identity(diagnostics=["logs/failure.log"])
         self.assertEqual(validate_record(expected), expected)

@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from ..frontier import identifier
 from ..suite_evidence import FIELDS, belongs
 from ..suite_io import encode, sha
 from . import forbidden_changes
-from .contracts import resource_key, validate_record
+from .contracts import identifier, resource_key, validate_record
 from .replay import contains_credential_literal
 
 _PLAN = {"assignment", "ui_assertion", "ui_source", "observer", "actor",

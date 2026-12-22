@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from ..frontier import identifier
 from ..suite_io import encode
-from .contracts import resource_key
+from .contracts import identifier, resource_key
 from .replay import contains_credential_literal
 
 
