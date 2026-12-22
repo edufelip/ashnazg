@@ -907,13 +907,40 @@ def _run_live_session_command(command: list[str], env: dict[str, str], *, label:
     return result.stdout
 
 
+def _superseded_home_observation(client: RpcClient, package: str) -> str:
+    """Return the older token from two consecutive scoped Home observations."""
+    query = {"package": package, "params": {}}
+    deadline = time.monotonic() + 15
+    previous = None
+    while time.monotonic() < deadline:
+        try:
+            snapshot = client.call("scoped_explore_snapshot", query)
+        except RpcFailure as exc:
+            # ReDroid can expose Home before getWindows() lists its window.
+            # Only poll this read during fixture startup. Never replay a tap.
+            if exc.error.get("code") != -32000 or exc.error.get("message") != "scoped operation failed":
+                raise
+        else:
+            token = snapshot.get("observation")
+            nodes = snapshot.get("nodes")
+            if (not isinstance(token, str) or not token or snapshot.get("truncated") is not False
+                    or not isinstance(nodes, list)):
+                raise IntegrationFailure("invalid live Android startup observation")
+            if any(node.get("testId") == f"{package}:id/explore_home" for node in nodes):
+                if previous == token:
+                    raise IntegrationFailure("guest did not issue distinct exploration observations")
+                if previous is not None:
+                    return previous
+                previous = token
+                continue
+        previous = None
+        time.sleep(0.25)
+    raise IntegrationFailure("live Android fixture did not reach scoped Home within 15s")
+
+
 def _verify_stale_exploration_refusal(client: RpcClient, package: str) -> None:
     """A superseded snapshot must fail before the accessibility click."""
-    query = {"package": package, "params": {}}
-    first = client.call("scoped_explore_snapshot", query).get("observation")
-    latest = client.call("scoped_explore_snapshot", query).get("observation")
-    if not first or not latest or first == latest:
-        raise IntegrationFailure("guest did not issue distinct exploration observations")
+    first = _superseded_home_observation(client, package)
     refused = expect_rpc_error(client, "scoped_explore_tap", {
         "package": package, "params": {"action": "tap", "observation": first,
                                       "target": {"testId": f"{package}:id/explore_open_details"}},
@@ -930,14 +957,6 @@ def verify_live_android_exploration(binary: str, harness: DeviceHarness, root: P
     harness.adb_cmd("shell", "am", "force-stop", package)
     harness.adb_cmd("shell", "am", "start", "-W", "-n", f"{package}/.MainActivity",
                     "--ez", "ashnazgExplore", "true", timeout=60)
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        nodes = client.call("ui_snapshot").get("nodes", [])
-        if any(node.get("testId") == f"{package}:id/explore_home" for node in nodes):
-            break
-        time.sleep(0.25)
-    else:
-        raise IntegrationFailure("live Android fixture did not reach Home")
     _verify_stale_exploration_refusal(client, package)
 
     binary = str(Path(binary).absolute())
