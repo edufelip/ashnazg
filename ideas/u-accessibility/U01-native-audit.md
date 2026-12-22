@@ -1,0 +1,77 @@
+# U01 · Collect native accessibility findings
+
+[All plans](../README.md) · Accessibility and visual quality · [Research](../RESEARCH.md) · [Sources](../SOURCES.md)
+
+Normalize Android and Apple audit issues by affected control, rule and app state without merging distinct platform rules.
+
+| Tracking | Value |
+| --- | --- |
+| Status | Proposed |
+| Priority | Later |
+| Effort | M · 4–10 days |
+| Version added | — |
+| Date added | — |
+| Evidence | — |
+
+**Required when implementing U01.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
+
+## Start here
+
+Pair semantic assertions with native audit tools and named reference images. Human assistive-technology review remains necessary.
+
+This extends [I56](../../docs/superpowers/plans/2026-12-21-ashnazg/experience.md#i56). Read the [earlier audit](../../docs/evidence/2026-12-21-waves/audit.md) before changing existing behavior.
+
+Read these existing files in order. Paths below are relative to the repository root.
+
+- [`scripts/android_profiles.py`](../../scripts/android_profiles.py) · `observe`, `verify_retained`
+- [`scripts/experience/ios_observation.py`](../../scripts/experience/ios_observation.py) · `produce_ios_observation`
+- [`scripts/experience/matrix.py`](../../scripts/experience/matrix.py) · `expand_profiles`
+
+## Input and expected result
+
+Android accessibility findings and Apple test audit issues tagged with screen, platform rule and target → per-platform findings.
+
+**Worked example** · One unlabeled fixture button on two platforms gives two platform-tagged issues. Missing Apple output means one uncovered platform.
+
+Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in configuration or adapters. Set up `given` and assert each field in `expect` independently of the code under test.
+
+```json
+{
+  "given": {"unlabeled_android_buttons": 1, "apple_result": null},
+  "expect": {"issues": 1, "uncovered": ["ios"]}
+}
+```
+
+## Implementation steps
+
+The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
+
+1. [ ] Create `scripts/native_audit.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
+2. [ ] In `tests/test_native_audit.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [ ] Add small native audit adapters to controlled fixtures using Android accessibility checks and supported XCTest audits. Export only rule identifier, target alias, severity, source and screen key.
+4. [ ] Normalize records into a common envelope. Preserve platform rule IDs, scan scope and unavailable checks. Deduplicate only identical issue, target, platform and state combinations.
+5. [ ] Run a missing-label fixture and corrected build on each supported host. Keep automated results separate from a human assistive-technology review. Verify that one skipped platform is visible.
+6. [ ] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
+
+## Verification
+
+- [ ] **Acceptance** · Seed a missing label on each platform. Report one source-specific finding per build and mark an unavailable audit untested.
+- [ ] **Failure case** · The same missing label on both platforms remains two findings. A failed audit process cannot become an empty clean result.
+- [ ] **[Project independence](../README.md#project-independence)** · Audit a second fixture with different control labels and IDs. Retain the same native rule identifiers.
+- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+
+Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_profiles.py).
+
+```sh
+python3 -B -m unittest -v tests.test_native_audit
+python3 -B -m unittest -v tests.test_android_profiles
+```
+
+## Progress log
+
+Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+## References
+
+- [Android · accessibility checking](https://developer.android.com/training/testing/espresso/accessibility-checking) — Automated accessibility checks for Android views.
+- [Apple · accessibility audits](https://developer.apple.com/documentation/accessibility/performing-accessibility-audits-for-your-app) — Auditing screens in UI tests.

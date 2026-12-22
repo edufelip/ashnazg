@@ -78,6 +78,7 @@ Benchmarks compare persistent RPC with stock adb XML dump and screenshot command
 
 ## Design and roadmap
 
+- [Ideas, implementation plans and progress](ideas/README.md)
 - [MCP API and usage](docs/api.md)
 - [Paired Android session benchmark](docs/agent-session-benchmark.md)
 - [macOS iOS Simulator fixture experiment](platform/ios/README.md)
