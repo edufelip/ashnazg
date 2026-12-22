@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "seed": 31,
+  "flow": {
+    "schema": 1,
+    "case_id": "fixture.search",
+    "requires": ["ui.tap"],
+    "steps": [
+      {"id": "type", "op": "tap", "target": {"testId": "Coat"}},
+      {"id": "filter", "op": "tap", "target": {"testId": "Blue"}},
+      {"id": "submit", "op": "tap", "target": {"testId": "Search"}}
+    ]
+  },
+  "insert_after": "filter",
+  "detour": [
+    {"id": "help", "op": "tap", "target": {"testId": "Help"}},
+    {"id": "return", "op": "tap", "target": {"testId": "Back"}}
+  ],
+  "invariant": "same_entities",
+  "approved_invariants": {"same_entities": ["draft", "filter", "entities"]},
+  "fixture": {
+    "start": "Form",
+    "fields": {"draft": "", "filter": null},
+    "actions": {
+      "Coat": {"from": "Form", "to": "Form", "set": {"draft": "coat"}},
+      "Blue": {"from": "Form", "to": "Form", "set": {"filter": "blue"}},
+      "Search": {"from": "Form", "to": "Results", "set": {}}
+    },
+    "panels": [
+      {"from": "Form", "panel": "Guide", "open": "Help", "close": "Back",
+       "reset_on_close": {"filter": null}}
+    ],
+    "dataset": [
+      {"id": 2, "match": {"draft": "coat", "filter": "blue"}},
+      {"id": 7, "match": {"draft": "coat", "filter": "blue"}},
+      {"id": 1, "match": {"draft": "coat", "filter": null}},
+      {"id": 8, "match": {"draft": "coat", "filter": null}}
+    ],
+    "result_field": "entities"
+  }
+}

@@ -6,17 +6,16 @@ Destination hints influence ordering but are never recorded as observations.
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import NamedTuple, Protocol
 
+from .experience.contracts import identifier
 from .experience.screen_graph import Graph
 
 MAX_BUDGET = 256
 MAX_SCREENS = 256
 MAX_ACTIONS = 256
-_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 
 
 class Adapter(Protocol):
@@ -34,12 +33,6 @@ class Policy:
     changed_screens: frozenset[str]
     allow_back: bool
     hints: dict[str, dict[str, str]]
-
-
-def identifier(value: str) -> str:
-    if not isinstance(value, str) or not _IDENTIFIER.fullmatch(value):
-        raise ValueError("expected a bounded semantic identifier")
-    return value
 
 
 def _ids(values, limit):

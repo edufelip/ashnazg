@@ -6,12 +6,12 @@ Repeat a task after opening and closing an independent panel. Its business resul
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-22 |
+| Evidence | [Tests](../../tests/test_experience_detour_invariant.py) |
 
 **Required when implementing E02.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -49,19 +49,20 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/experience/detour_invariant.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
-2. [ ] In `tests/test_experience_detour_invariant.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Fork two equivalent fixture seeds. Read the insertion point, detour steps and comparison fields from a scenario. In the sample, insert the detour after filter selection. Check that Help is safe and read-only in this fixture, and preserve the original action IDs.
-4. [ ] Run the original sequence once and a second with open Help and Back inserted. Compare draft text, applied filters and result IDs only after both return to the same logical state.
-5. [ ] Save seed, inserted actions and first differing field. Repeat against a debug test app before classifying the candidate as an app defect.
-6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+1. [x] Create `scripts/experience/detour_invariant.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
+2. [x] In `tests/test_experience_detour_invariant.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [x] Fork two equivalent fixture seeds. Read the insertion point, detour steps and comparison fields from a scenario. In the sample, insert the detour after filter selection. Check that Help is safe and read-only in this fixture, and preserve the original action IDs.
+4. [x] Run the original sequence once and a second with open Help and Back inserted. Compare draft text, applied filters and result IDs only after both return to the same logical state.
+5. [x] Save seed, inserted actions and first differing field.
+6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+7. [ ] Repeat against a debug test app before classifying the candidate as an app defect.
 
 ## Verification
 
-- [ ] **Acceptance** · In the synthetic search fixture a help detour must preserve the draft search and filters. A deliberate reset is detected.
-- [ ] **Failure case** · Deliberately clear one filter on Back. Require a mismatch even when the result count is unchanged. A changed dataset makes the pair incomparable.
-- [ ] **[Project independence](../README.md#project-independence)** · Replace the search and Help example with an editor and a read-only preview. Detect a changed draft using only the supplied invariant and steps.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · In the synthetic search fixture a help detour must preserve the draft search and filters. A deliberate reset is detected.
+- [x] **Failure case** · Deliberately clear one filter on Back. Require a mismatch even when the result count is unchanged. A changed dataset makes the pair incomparable.
+- [x] **[Project independence](../README.md#project-independence)** · Replace the search and Help example with an editor and a read-only preview. Detect a changed draft using only the supplied invariant and steps.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_scenarios.py).
 
@@ -72,7 +73,19 @@ python3 -B -m unittest -v tests.test_experience_scenarios
 
 ## Progress log
 
-Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+### 2026-12-22 · Offline fixtures · Unreleased
+
+```sh
+python3 -B -m unittest -v tests.test_experience_detour_invariant tests.test_experience_scenarios
+python3 -B -m scripts.experience detour examples/exploration/search-detour.json
+```
+
+The [search example](../../examples/exploration/search-detour.json) exited 1 at
+seed 31. After Help and Back the first difference was the filter. The
+result IDs changed from [2, 7] to [1, 8]. Preserving the filter passed.
+The same evaluator detected a changed draft on return from an editor
+preview. Dataset drift remained inconclusive. These results cover
+disposable in-memory fixtures. No live debug build was tested.
 
 ## References
 
