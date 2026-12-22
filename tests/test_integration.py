@@ -5,7 +5,32 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from scripts.integration import (IntegrationFailure, PRE_INPUT_INVALIDATION, RpcFailure, assert_sentinel,
-                                 bundled_preflight, tap_marked, verify_mcp)
+                                 bundled_preflight, tap_marked, verify_mcp, verify_scoped_counter)
+
+
+class ScopedCounterTests(unittest.TestCase):
+    def test_requires_pre_dispatch_refusal_and_one_confirmed_increment(self):
+        package = "dev.ashnazg.fixture"
+        def screen(count):
+            return {"nodes": [{"testId": f"{package}:id/increment", "text": f"Count: {count}"}]}
+
+        for refusal, final, attempts in (("not_attempted", 3, 1), ("unknown", 3, 0),
+                                         ("not_attempted", 4, 1)):
+            with self.subTest(refusal=refusal, final=final):
+                client = Mock()
+                client.response.side_effect = [{"error": {}}, {"error": {
+                    "data": {"dispatch": {"outcome": refusal}}}}]
+                client.call.side_effect = [
+                    {"package": package, "scopeVersion": 1}, screen(2),
+                    {"dispatch": {"outcome": "accepted"}}, screen(2), screen(final)]
+                with patch("scripts.integration.time.sleep"):
+                    if refusal == "not_attempted" and final == 3:
+                        verify_scoped_counter(client)
+                    else:
+                        with self.assertRaises(IntegrationFailure):
+                            verify_scoped_counter(client)
+                self.assertEqual(sum(call.args[0] == "scoped_ui_act"
+                                     for call in client.call.call_args_list), attempts)
 
 
 class MarkedTapTests(unittest.TestCase):

@@ -28,8 +28,8 @@ ashnazg session start \
   --proof-out /private/run/agent-a.proof
 ~~~
 
-The JSON result contains only the safe identity, lifecycle fields and published
-endpoints. It never contains the proof. Read-only status does not require a
+The JSON result contains the safe identity, lifecycle fields, published
+endpoints and the optional action scope (including package IDs and grants). It never contains the proof. Read-only status does not require a
 proof:
 
 ~~~sh
@@ -200,7 +200,14 @@ guest call is in flight, the response is rejected as `stale_generation` even
 if the guest reported success. The MCP process never releases the lease; its
 supervisor remains responsible for drain, backend disposal, and release.
 
-For an install-capable lease, pin the identity before serving (or use the
+An external Android owner can also [set an action scope at session start](api.md#session-action-scopes).
+Scoped leases use record schema 2. The authority checks the policy on load
+and preserves it through renewal and recovery. Older hosts reject schema 2.
+Use the same host version for all sessions sharing a state root. Ordinary
+leases keep schema 1. A generic `session assert` cannot authorize input, tree
+reads, screenshots, installation or launch in a scoped lease.
+
+For an install-capable lease without an action scope, pin the identity before serving (or use the
 optional startup flags below):
 
 ~~~sh

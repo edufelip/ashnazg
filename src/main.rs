@@ -156,7 +156,12 @@ async fn run() -> anyhow::Result<()> {
         }) => {
             #[cfg(target_os = "linux")]
             if linux_ios.is_requested() {
-                if http.is_some() || ios_fixture || ios_app.is_some() || ui_extensions {
+                if http.is_some()
+                    || ios_fixture
+                    || ios_app.is_some()
+                    || ui_extensions
+                    || mcp_lease.is_requested()
+                {
                     bail!(
                         "--linux-ios-root is stdio-only and cannot be combined with another MCP provider"
                     );

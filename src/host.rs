@@ -677,7 +677,7 @@ fn run_capture(command: &mut Command, deadline: Duration, label: &str) -> anyhow
     Ok(stdout)
 }
 
-fn valid_package_name(name: &str) -> bool {
+pub(crate) fn valid_package_name(name: &str) -> bool {
     !name.is_empty()
         && name.split('.').all(|part| {
             !part.is_empty()

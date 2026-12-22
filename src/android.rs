@@ -18,6 +18,7 @@ use thiserror::Error;
 
 pub mod backend;
 pub mod google;
+pub(crate) mod scoped;
 
 pub const EXTERNAL_OPS: &[&str] = &["ui.tree", "ui.tap", "ui.text", "ui.screenshot"];
 
@@ -671,7 +672,11 @@ impl AttachedGuest {
     ) -> AndroidFuture<'_, Value> {
         Box::pin(async move {
             let guard = self.authority.begin_operation(&self.fence, operation)?;
-            guard.check()?;
+            if let Some(scope) = guard.check()?.action_scope {
+                return Ok(
+                    scoped::dispatch(&self.config.guest, &guard, &scope, method, params).await?,
+                );
+            }
             let reply = dispatch(&self.config.guest, method, params).await?;
             guard.check()?;
             Ok(reply)
