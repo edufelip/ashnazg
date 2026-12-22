@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "runner": "detox",
+  "run_id": "fixture-detox-01",
+  "expected_cases": [
+    "login",
+    "save_note"
+  ],
+  "exit_code": 0,
+  "cleanup": null,
+  "report_path": "detox-junit.xml"
+}
