@@ -63,7 +63,9 @@ decisions. An early denial reports `action_scope_denied` with a bounded reason.
 The scope applies to this lease. Keep raw RPC credentials, ADB, shell access
 and the supervisor's private state outside the tool client's reach. Unleased
 commands and sessions created without an explicit scope retain their existing
-behavior. The offline explorer remains separate.
+behavior. The [live Android explorer](experience.md#explore-a-live-android-fixture)
+uses this same policy through a supervisor-only CLI with a single tap grant.
+It adds no MCP tool. The offline explorer remains separate.
 
 ## Snapshots and targets
 

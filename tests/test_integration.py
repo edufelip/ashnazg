@@ -2,10 +2,11 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
-from scripts.integration import (IntegrationFailure, PRE_INPUT_INVALIDATION, RpcFailure, assert_sentinel,
-                                 bundled_preflight, tap_marked, verify_mcp, verify_scoped_counter)
+from scripts.integration import (IntegrationFailure, PRE_INPUT_INVALIDATION, RpcFailure,
+                                 _verify_stale_exploration_refusal, assert_sentinel, bundled_preflight,
+                                 tap_marked, verify_live_android_exploration, verify_mcp, verify_scoped_counter)
 
 
 class ScopedCounterTests(unittest.TestCase):
@@ -170,6 +171,116 @@ class McpIntegrationTests(unittest.TestCase):
         ])
         process.terminate.assert_called_once_with()
         process.wait.assert_called_once_with(timeout=5)
+
+
+class LiveAndroidIntegrationTests(unittest.TestCase):
+    package = "dev.ashnazg.fixture"
+
+    def home(self, token):
+        return {"observation": token, "truncated": False,
+                "nodes": [{"testId": f"{self.package}:id/explore_home"},
+                          {"testId": f"{self.package}:id/explore_open_details", "clickable": True,
+                           "enabled": True, "password": False}]}
+
+    @patch("scripts.integration.time.sleep")
+    def test_startup_waits_for_scoped_home_and_sends_stale_probe_only_once(self, sleep):
+        client = Mock()
+        window_missing = RpcFailure({"code": -32000, "message": "scoped operation failed"},
+                                    "scoped_explore_snapshot")
+        client.call.side_effect = [
+            window_missing, {"observation": "loading", "truncated": False, "nodes": []},
+            self.home("interrupted"), window_missing, self.home("old"), self.home("fresh"),
+        ]
+        client.response.return_value = {"error": {"data": {"dispatch": {"outcome": "not_attempted"}}}}
+        _verify_stale_exploration_refusal(client, self.package)
+        self.assertEqual(client.call.call_args_list, [
+            call("scoped_explore_snapshot", {"package": self.package, "params": {}})] * 6)
+        self.assertEqual(sleep.call_count, 3)
+        client.send.assert_called_once()
+        self.assertEqual(client.send.call_args.args[1]["params"]["observation"], "old")
+
+    @patch("scripts.integration.time.sleep")
+    def test_scoped_readiness_timeout_never_attempts_a_tap(self, sleep):
+        client = Mock()
+        client.call.side_effect = RpcFailure({"code": -32000, "message": "scoped operation failed"},
+                                             "scoped_explore_snapshot")
+        with patch("scripts.integration.time.monotonic", side_effect=[0, 0, 16]):
+            with self.assertRaisesRegex(IntegrationFailure, "scoped Home"):
+                _verify_stale_exploration_refusal(client, self.package)
+        client.send.assert_not_called()
+
+    def test_stale_probe_requires_distinct_complete_observations(self):
+        for second in [self.home("old"), dict(self.home("fresh"), truncated=True)]:
+            with self.subTest(second=second):
+                client = Mock()
+                client.call.side_effect = [self.home("old"), second]
+                with self.assertRaises(IntegrationFailure):
+                    _verify_stale_exploration_refusal(client, self.package)
+                client.send.assert_not_called()
+
+    def test_scoped_setup_does_not_retry_authentication_or_uncertain_taps(self):
+        client = Mock()
+        client.call.side_effect = RpcFailure({"code": -32001, "message": "unauthenticated"},
+                                             "scoped_explore_snapshot")
+        with self.assertRaises(RpcFailure):
+            _verify_stale_exploration_refusal(client, self.package)
+        client.call.assert_called_once()
+        client.send.assert_not_called()
+        client.call.side_effect = [self.home("old"), self.home("fresh")]
+        client.response.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            _verify_stale_exploration_refusal(client, self.package)
+        client.send.assert_called_once()
+
+    @patch("scripts.integration._run_live_session_command")
+    def test_owned_fixture_journey_drains_and_releases_its_private_lease(self, run_command):
+        harness = Mock(token="ci-test-token", serial="emulator-owned", agent_addr="127.0.0.1:7777")
+        harness.adb_cmd.return_value = Mock(returncode=0)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            artifact_dir = root / "artifacts"
+            calls = []
+            client = Mock()
+            client.call.side_effect = [
+                self.home("old"), self.home("fresh"),
+                {"nodes": [{"testId": "dev.ashnazg.fixture:id/explore_empty"}]},
+            ]
+            client.response.return_value = {"error": {"data": {"dispatch": {"outcome": "not_attempted"}}}}
+
+            def command(command, env, *, label, timeout=45.0):
+                calls.append((command, env, label, timeout))
+                if label == "lease start":
+                    proof = Path(command[command.index("--proof-out") + 1])
+                    proof.write_bytes(b"private-proof")
+                    return json.dumps({"session_id": "session-1", "generation": 1,
+                                       "owner_id": command[command.index("--owner-id") + 1]})
+                proof = Path(command[command.index("--proof-file") + 1])
+                self.assertEqual(proof.read_bytes(), b"private-proof")
+                if label == "exploration":
+                    return json.dumps({"schema": 1, "execution_kind": "live_android_exploration",
+                                       "status": "observed", "live_backend": True, "moves": 2,
+                                       "path": ["Home", "Details", "Empty"], "steps": [],
+                                       "graph": {}, "frontier": [{"screen": "Home", "action": "tap:safe"}]})
+                return "{}"
+
+            run_command.side_effect = command
+            report = verify_live_android_exploration("ashnazg", harness, root, artifact_dir, client=client)
+            self.assertEqual(client.send.call_args.args[1]["params"]["observation"], "old")
+            self.assertFalse(Path(calls[0][1]["ASHNAZG_STATE_ROOT"]).exists())
+            self.assertTrue((artifact_dir / "live-exploration.json").is_file())
+
+        self.assertEqual(report["path"], ["Home", "Details", "Empty"])
+        labels = [item[2] for item in calls]
+        self.assertEqual(labels, ["lease start", "exploration", "lease drain", "lease release"])
+        start = calls[0][0]
+        self.assertIn("--action-scope", start)
+        self.assertEqual(start[start.index("--action-scope") + 1], "fixture")
+        self.assertEqual(start[start.index("--allow-package") + 1], "dev.ashnazg.fixture")
+        self.assertEqual(start[start.index("--allow-operation") + 1], "tap")
+        self.assertIn("--owner-pid", start)
+        launch_args = harness.adb_cmd.call_args_list[1].args
+        self.assertIn("--ez", launch_args)
+        self.assertIn("ashnazgExplore", launch_args)
 
 
 if __name__ == "__main__":

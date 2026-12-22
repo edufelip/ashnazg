@@ -63,4 +63,35 @@ public class ActionScopeTest {
             assertEquals(0, mutations.get());
         }
     }
+
+    @Test public void explorationSnapshotIsReadOnlyAndTapShapeIsExact() throws Exception {
+        ActionScope.validateExploreSnapshotParams(new JSONObject());
+        assertThrows(IllegalArgumentException.class, () -> ActionScope.validateExploreSnapshotParams(
+                new JSONObject().put("includeInvisible", false)));
+        JSONObject valid = new JSONObject().put("action", "tap")
+                .put("target", new JSONObject().put("testId", "dev.example.app:id/save"))
+                .put("observation", "123e4567-e89b-42d3-a456-426614174000");
+        ActionScope.validateExploreTapParams(valid, "dev.example.app");
+        assertThrows(IllegalArgumentException.class, () -> ActionScope.validateExploreTapParams(
+                new JSONObject(valid.toString()).put("retry", true), "dev.example.app"));
+        assertThrows(IllegalArgumentException.class, () -> ActionScope.validateExploreTapParams(
+                new JSONObject(valid.toString()).put("observation", "not-a-token"), "dev.example.app"));
+    }
+
+    @Test public void explorationAcceptsExactFrameworkTagsExposedAsViewIds() {
+        assertTrue(ActionScope.validExploreSelector("compose-button", "dev.example.app", false));
+        assertTrue(ActionScope.validExploreSelector("rn-button", "dev.example.app", false));
+        assertFalse(ActionScope.validExploreSelector("dev.example.app:id/save", "dev.example.app", true));
+    }
+
+    @Test public void explorationSelectorsDoNotAliasNativeIdsAndBoundNames() {
+        assertTrue(ActionScope.validExploreSelector("dev.example.app:id/save", "dev.example.app", false));
+        assertTrue(ActionScope.validExploreSelector("save-row.1", "dev.example.app", true));
+        assertFalse(ActionScope.validExploreSelector(":id/save", "dev.example.app", false));
+        assertFalse(ActionScope.validExploreSelector("android:id/content", "dev.example.app", false));
+        assertFalse(ActionScope.validExploreSelector("dev.other.app:id/save", "dev.example.app", false));
+        assertFalse(ActionScope.validExploreSelector("-save", "dev.example.app", true));
+        assertFalse(ActionScope.validExploreSelector("save/row", "dev.example.app", true));
+        assertFalse(ActionScope.validExploreSelector("a".repeat(129), "dev.example.app", true));
+    }
 }

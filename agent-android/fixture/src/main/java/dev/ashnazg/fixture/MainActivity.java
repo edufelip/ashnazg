@@ -20,12 +20,15 @@ public final class MainActivity extends Activity {
     private int count;
     private LinearLayout content;
     private boolean deepLink;
+    private boolean exploration;
+    private int explorationStage;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         lifecycle("onCreate");
         getWindow().getDecorView().setSystemUiVisibility(0);
         deepLink = isFixtureDeepLink(getIntent());
+        exploration = getIntent().getBooleanExtra("ashnazgExplore", false);
         if (deepLink) Log.i(LOG_TAG, "intent=fixture-deep-link");
         render();
     }
@@ -65,14 +68,20 @@ public final class MainActivity extends Activity {
         lifecycle("onNewIntent");
         setIntent(intent);
         deepLink = isFixtureDeepLink(intent);
+        exploration = intent.getBooleanExtra("ashnazgExplore", false);
         if (deepLink) Log.i(LOG_TAG, "intent=fixture-deep-link");
         count = 0;
+        explorationStage = 0;
         render();
     }
 
     private void render() {
         if (getIntent().hasExtra("profileLocale")) {
             ProfileFixture.render(this, getIntent());
+            return;
+        }
+        if (exploration) {
+            renderExploration();
             return;
         }
         Log.i(LOG_TAG, "fixture-opened");
@@ -167,6 +176,56 @@ public final class MainActivity extends Activity {
         scroll.addView(content);
         outer.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(outer);
+    }
+
+    /** A tiny opt-in state graph used only by the live exploration CI check. */
+    private void renderExploration() {
+        Log.i(LOG_TAG, "exploration-screen=" + explorationStage);
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        int margin = dp(20);
+        outer.setPadding(margin, margin, margin, margin);
+        if (explorationStage == 0) {
+            TextView marker = explorationMarker(R.id.explore_home, "Explore Home");
+            outer.addView(marker, matchWrap());
+            Button open = explorationButton(R.id.explore_open_details, "Open details", () -> {
+                explorationStage = 1;
+                render();
+            });
+            outer.addView(open, matchWrap());
+            // This control remains visible and safe, but the two-tap plan intentionally leaves it untried.
+            Button untried = explorationButton(R.id.explore_untried, "Stay here", () -> render());
+            outer.addView(untried, matchWrap());
+        } else if (explorationStage == 1) {
+            TextView marker = explorationMarker(R.id.explore_details, "Explore Details");
+            outer.addView(marker, matchWrap());
+            Button finish = explorationButton(R.id.explore_open_empty, "Open empty state", () -> {
+                explorationStage = 2;
+                render();
+            });
+            outer.addView(finish, matchWrap());
+        } else {
+            outer.addView(explorationMarker(R.id.explore_empty, "Explore Empty"), matchWrap());
+        }
+        setContentView(outer);
+    }
+
+    private TextView explorationMarker(int id, String label) {
+        TextView marker = new TextView(this);
+        marker.setId(id);
+        marker.setText(label);
+        marker.setTextSize(22);
+        marker.setAccessibilityHeading(true);
+        return marker;
+    }
+
+    private Button explorationButton(int id, String label, Runnable action) {
+        Button button = new Button(this);
+        button.setId(id);
+        button.setAllCaps(false);
+        button.setText(label);
+        button.setOnClickListener(view -> action.run());
+        return button;
     }
 
     private void addSavePanel(LinearLayout parent, int id, String name) {

@@ -1,5 +1,5 @@
 //! The same fail-closed boundary serves leased MCP (HTTP and stdio) and
-//! AttachedGuest. Never retry a scoped request through a legacy RPC method.
+//! AttachedGuest and the live explorer. Never retry a scoped request through a legacy RPC method.
 
 use crate::{
     GuestClient, GuestError,
@@ -122,14 +122,63 @@ pub(crate) async fn dispatch(
         ),
         _ => return Err(reject(Decision::Unsupported)),
     };
-    let request = match &package {
+    send(
+        guest,
+        guard,
+        scope,
+        action,
+        wire,
+        package.as_deref(),
+        params,
+    )
+    .await
+}
+
+/// The supervisor uses separate guest methods for single-use observations.
+/// Never forward these methods through the general MCP request classifier.
+pub(crate) async fn explore(
+    guest: &GuestClient,
+    guard: &OperationGuard,
+    scope: &ActionScope,
+    package: &str,
+    tap: Option<(&str, &str)>,
+) -> Result<Value, GuestError> {
+    let (action, wire, params) = match tap {
+        None => (Action::Snapshot, "scoped_explore_snapshot", json!({})),
+        Some((id, token)) => (
+            Action::Tap,
+            "scoped_explore_tap",
+            json!({"action":"tap", "target":{"testId":id}, "observation":token}),
+        ),
+    };
+    if !scope.is_exact_fixture_tap(package) {
+        return Err(denied(action, Decision::Unsupported));
+    }
+    if foreground(guest, guard, scope, action, &params).await? != package {
+        return Err(denied(action, Decision::PackageDenied));
+    }
+    send(guest, guard, scope, action, wire, Some(package), params).await
+}
+
+// Apply the same fences before queueing, before writing and after the reply.
+async fn send(
+    guest: &GuestClient,
+    guard: &OperationGuard,
+    scope: &ActionScope,
+    action: Action,
+    wire: &str,
+    package: Option<&str>,
+    params: Value,
+) -> Result<Value, GuestError> {
+    let reject = |reason| denied(action, reason);
+    let request = match package {
         Some(package) => json!({"package":package,"params":params}),
         None => json!({}),
     };
-    current(guard, scope, action, package.as_deref()).map_err(reject)?;
+    current(guard, scope, action, package).map_err(reject)?;
     let result = guest
         .call_checked(wire, request, || {
-            current(guard, scope, action, package.as_deref()).map_err(reject)?;
+            current(guard, scope, action, package).map_err(reject)?;
             Decision::Allow.audit(action);
             Ok(())
         })
@@ -137,7 +186,7 @@ pub(crate) async fn dispatch(
     if let Err(error @ GuestError::ScopeDenied(_)) = result {
         return Err(error);
     }
-    if let Err(reason) = current(guard, scope, action, package.as_deref()) {
+    if let Err(reason) = current(guard, scope, action, package) {
         reason.audit(action);
         return Err(after_send(action, reason.reason(), "unknown"));
     }

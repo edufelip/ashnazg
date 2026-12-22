@@ -10,6 +10,13 @@ public class NodeTextTest {
         assertEquals("visible", NodeText.snapshotText("visible", false, false));
     }
 
+    @Test public void displayTextUsesTheSameSafeDescriptionForCaptureAndRefresh() {
+        assertEquals("Open", NodeText.displayText(null, false, false, "Open"));
+        assertEquals("Visible", NodeText.displayText("Visible", false, false, "Open"));
+        assertEquals("", NodeText.displayText("", true, false, "Secret"));
+        assertEquals("", NodeText.displayText("", false, true, "Hint"));
+    }
+
     @Test public void appendTreatsHintAsEmptyAndRejectsUnclearSecureValue() {
         assertEquals("", NodeText.appendBase("Input", false, true));
         assertEquals("current", NodeText.appendBase("current", false, false));

@@ -894,6 +894,124 @@ def prepare_native_fixture(client: RpcClient, harness: DeviceHarness) -> None:
     raise IntegrationFailure(f"native fixture did not reach its clean initial state: {safe_snapshot(client.last_snapshot or {})}")
 
 
+def _run_live_session_command(command: list[str], env: dict[str, str], *, label: str,
+                              timeout: float = 45.0) -> str:
+    """Run a lease/explorer command without leaking credentials or child output."""
+    try:
+        result = subprocess.run(command, env=env, check=False, capture_output=True,
+                                text=True, timeout=timeout, cwd=Path(__file__).resolve().parents[1])
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise IntegrationFailure(f"live Android {label} could not run: {type(exc).__name__}") from exc
+    if result.returncode != 0:
+        raise IntegrationFailure(f"live Android {label} failed")
+    return result.stdout
+
+
+def _superseded_home_observation(client: RpcClient, package: str) -> str:
+    """Return the older token from two consecutive scoped Home observations."""
+    query = {"package": package, "params": {}}
+    deadline = time.monotonic() + 15
+    previous = None
+    while time.monotonic() < deadline:
+        try:
+            snapshot = client.call("scoped_explore_snapshot", query)
+        except RpcFailure as exc:
+            # ReDroid can expose Home before getWindows() lists its window.
+            # Only poll this read during fixture startup. Never replay a tap.
+            if exc.error.get("code") != -32000 or exc.error.get("message") != "scoped operation failed":
+                raise
+        else:
+            token = snapshot.get("observation")
+            nodes = snapshot.get("nodes")
+            if (not isinstance(token, str) or not token or snapshot.get("truncated") is not False
+                    or not isinstance(nodes, list)):
+                raise IntegrationFailure("invalid live Android startup observation")
+            if any(node.get("testId") == f"{package}:id/explore_home" for node in nodes):
+                if previous == token:
+                    raise IntegrationFailure("guest did not issue distinct exploration observations")
+                if previous is not None:
+                    return previous
+                previous = token
+                continue
+        previous = None
+        time.sleep(0.25)
+    raise IntegrationFailure("live Android fixture did not reach scoped Home within 15s")
+
+
+def _verify_stale_exploration_refusal(client: RpcClient, package: str) -> None:
+    """A superseded snapshot must fail before the accessibility click."""
+    first = _superseded_home_observation(client, package)
+    refused = expect_rpc_error(client, "scoped_explore_tap", {
+        "package": package, "params": {"action": "tap", "observation": first,
+                                      "target": {"testId": f"{package}:id/explore_open_details"}},
+    })
+    if refused.get("data", {}).get("dispatch", {}).get("outcome") != "not_attempted":
+        raise IntegrationFailure("stale exploration tap was not refused before dispatch")
+
+
+def verify_live_android_exploration(binary: str, harness: DeviceHarness, root: Path,
+                                    artifact_dir: Path, *, client: RpcClient) -> dict:
+    """Exercise the job's own Android fixture through a private tap-only lease."""
+    package = PREINSTALLED_PACKAGES["fixture"]
+    harness.launched_fixtures.add(package)
+    harness.adb_cmd("shell", "am", "force-stop", package)
+    harness.adb_cmd("shell", "am", "start", "-W", "-n", f"{package}/.MainActivity",
+                    "--ez", "ashnazgExplore", "true", timeout=60)
+    _verify_stale_exploration_refusal(client, package)
+
+    binary = str(Path(binary).absolute())
+    root = root.resolve()
+    owner_id = f"live-exploration-{os.getpid()}"
+    with tempfile.TemporaryDirectory(prefix="ashnazg-live-exploration-") as temporary:
+        state_root = Path(temporary).resolve() / "state"
+        proof_file = state_root.parent / "proof"
+        state_root.mkdir(mode=0o700)
+        env = {**os.environ, "ASHNAZG_STATE_ROOT": str(state_root),
+               "ASHNAZG_TOKEN": harness.token, "ASHNAZG_AGENT_ADDR": harness.agent_addr}
+        start = _run_live_session_command(
+            [binary, "session", "start", "--worktree", str(root.resolve()),
+             "--owner-id", owner_id, "--backend", "adb", "--mode", "fresh",
+             "--client-kind", "cli", "--owner-pid", str(os.getpid()),
+             "--action-scope", "fixture", "--allow-package", package,
+             "--allow-operation", "tap", "--proof-out", str(proof_file)],
+            env, label="lease start")
+        try:
+            lease = json.loads(start)
+        except json.JSONDecodeError as exc:
+            raise IntegrationFailure("live Android lease start returned malformed JSON") from exc
+        if (not isinstance(lease, dict) or not isinstance(lease.get("session_id"), str)
+                or not lease["session_id"] or type(lease.get("generation")) is not int
+                or lease["generation"] <= 0 or lease.get("owner_id") != owner_id
+                or not proof_file.is_file()):
+            raise IntegrationFailure("live Android lease start returned an invalid lease")
+        fence = ["--session-id", lease["session_id"], "--generation", str(lease["generation"]),
+                 "--owner-id", owner_id, "--proof-file", str(proof_file)]
+        try:
+            output = _run_live_session_command(
+                [sys.executable, "-B", "-m", "scripts.explore_android",
+                 str(root / "examples/exploration/android.json"), "--live", "--budget", "2",
+                 "--ashnazg", binary, *fence], env, label="exploration", timeout=120)
+        finally:
+            for action in ("drain", "release"):
+                _run_live_session_command([binary, "session", action, *fence], env, label=f"lease {action}")
+
+    try:
+        report = json.loads(output)
+    except json.JSONDecodeError as exc:
+        raise IntegrationFailure("live Android exploration returned malformed JSON") from exc
+    if (not isinstance(report, dict) or report.get("execution_kind") != "live_android_exploration"
+            or report.get("status") != "observed" or report.get("live_backend") is not True
+            or report.get("moves") != 2 or report.get("path") != ["Home", "Details", "Empty"]):
+        raise IntegrationFailure("live Android exploration did not observe the expected two-tap journey")
+    if not any(item.get("screen") == "Home" and item.get("action") == "tap:safe"
+               for item in report.get("frontier", []) if isinstance(item, dict)):
+        raise IntegrationFailure("live Android exploration lost the untried Home/tap:safe action")
+    find_node(client.call("ui_snapshot"), test_id=f"{package}:id/explore_empty")
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    (artifact_dir / "live-exploration.json").write_text(json.dumps(report, indent=2) + "\n")
+    return report
+
+
 def source_metadata(root: Path) -> dict:
     try:
         head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], check=True,
@@ -926,7 +1044,7 @@ def main() -> int:
     parser.add_argument("--readiness-timeout", type=float, default=45.0)
     parser.add_argument("--no-mcp", action="store_true", help="skip host MCP smoke (RPC checks still run)")
     parser.add_argument("--framework-fixtures", action="store_true",
-                        help="also run the real Compose and React Native fixture APKs")
+                        help="also run Compose and React Native fixtures, plus live exploration with MCP enabled")
     parser.add_argument("--bundle-fixture", nargs=2, action="append", default=[], metavar=("NAME", "SHA256"),
                         help="also run a pinned standalone hermes or expo fixture after the framework checks")
     parser.add_argument("--preinstalled-agent", action="store_true",
@@ -946,6 +1064,7 @@ def main() -> int:
     client = None
     failure_snapshot = None
     failure_logs: list[dict] = []
+    live_exploration = None
     try:
         binary = os.environ.get("ASHNAZG_BIN") or str(args.root / "target/debug/ashnazg")
         if not args.no_mcp and not Path(binary).is_file():
@@ -961,6 +1080,10 @@ def main() -> int:
         try:
             prepare_native_fixture(client, harness)
             rpc_passed = verify_rpc(client, artifact_dir)
+            if args.framework_fixtures and not args.no_mcp:
+                live_exploration = verify_live_android_exploration(
+                    binary, harness, args.root, artifact_dir, client=client)
+                rpc_passed.append("live_android_exploration")
             if args.framework_fixtures:
                 compose_apk = args.root / "fixtures/compose/build/outputs/apk/debug/compose-debug.apk"
                 rn_apk = args.root / "fixtures/reactnative/build/outputs/apk/debug/reactnative-debug.apk"
@@ -1013,6 +1136,8 @@ def main() -> int:
                    "framework_fixtures": args.framework_fixtures,
                    "run_id": run_id, "source": source_metadata(args.root),
                    "screenshot_evidence": screenshots, "diagnostic_evidence": diagnostics}
+        if live_exploration is not None:
+            summary["live_exploration"] = live_exploration
         if bundles:
             summary["bundle_fixtures"] = {name: proof for name, (_, proof) in bundles.items()}
         rendered = json.dumps(summary, indent=2)
