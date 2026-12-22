@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "case_id": "fixture.fixed-walk",
+  "requires": ["ui.tap"],
+  "steps": [
+    {"id": "open", "op": "tap", "target": {"testId": "b-side"}},
+    {"id": "return", "op": "tap", "target": {"testId": "a-home"}},
+    {"id": "reopen", "op": "tap", "target": {"testId": "b-side"}}
+  ]
+}

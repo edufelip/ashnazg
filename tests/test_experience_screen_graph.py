@@ -37,3 +37,61 @@ class GraphTests(unittest.TestCase):
                                                         "enabled": True, "clickable": True}]})
         with self.assertRaisesRegex(ValueError, "status"):
             graph.transition("home", "tap:button", "home", status="invented")
+
+    def test_same_screen_states_have_independent_frontiers(self):
+        graph = Graph()
+        first = graph.observe({"screen": "home", "nodes": [
+            {"testId": "open", "role": "button", "visible": True, "enabled": True, "clickable": True},
+        ]})
+        second = graph.observe({"screen": "home", "nodes": [
+            {"testId": "save", "role": "button", "visible": True, "enabled": True, "clickable": True},
+        ]})
+        graph.observe({"screen": "next", "nodes": []})
+
+        self.assertEqual(graph.unexplored("home", fingerprint=first), ["tap:open"])
+        self.assertEqual(graph.unexplored("home", fingerprint=second), ["tap:save"])
+        graph.transition("home", "tap:open", "next", source_fingerprint=first)
+        self.assertEqual(graph.unexplored("home", fingerprint=first), [])
+        self.assertEqual(graph.unexplored("home", fingerprint=second), ["tap:save"])
+
+    def test_fingerprint_transition_must_match_observed_state(self):
+        graph = Graph()
+        first = graph.observe({"screen": "home", "nodes": [
+            {"testId": "open", "role": "button", "visible": True, "enabled": True, "clickable": True},
+        ]})
+        second = graph.observe({"screen": "home", "nodes": [
+            {"testId": "save", "role": "button", "visible": True, "enabled": True, "clickable": True},
+        ]})
+        graph.observe({"screen": "next", "nodes": []})
+
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            graph.transition("home", "tap:save", "next", source_fingerprint=first)
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            graph.transition("home", "tap:open", "next", source_fingerprint=second)
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            graph.transition("home", "tap:open", "next", source_fingerprint=first,
+                             target_fingerprint="missing")
+
+    def test_legacy_graph_output_and_calls_remain_unchanged(self):
+        graph = Graph()
+        graph.observe({"screen": "login", "nodes": [
+            {"testId": "continue", "role": "button", "visible": True, "enabled": True, "clickable": True},
+        ]})
+        graph.observe({"screen": "home", "nodes": []})
+        graph.transition("login", "tap:continue", "home")
+
+        self.assertEqual(graph.unexplored("login"), [])
+        login = next(node for node in graph.to_dict()["nodes"] if node["screen"] == "login")
+        self.assertEqual(login["actions"], ["tap:continue"])
+        self.assertEqual(graph.to_dict()["edges"][0]["source"], "login")
+        self.assertEqual(graph.to_dict()["edges"][0]["destination"], "home")
+
+    def test_implicit_source_must_have_displayed_the_action(self):
+        graph = Graph()
+        graph.observe({"screen": "panel", "nodes": []})
+        second = graph.observe({"screen": "panel", "nodes": [
+            {"testId": "save", "visible": True, "enabled": True, "clickable": True},
+        ]})
+        graph.transition("panel", "tap:save", "panel")
+        self.assertEqual(graph.unexplored("panel", fingerprint=second), [])
+        self.assertEqual(graph.to_dict()["edges"][0]["source_fingerprint"], second)

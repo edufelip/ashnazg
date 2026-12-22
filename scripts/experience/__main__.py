@@ -193,6 +193,12 @@ def _parser() -> argparse.ArgumentParser:
     command = sub.add_parser("graph", help="build an observed-only screen graph from JSONL snapshots")
     command.add_argument("snapshots", type=Path)
 
+    command = sub.add_parser("explore", help="explore an offline semantic fixture within an action budget")
+    command.add_argument("fixture", type=Path)
+    command.add_argument("--budget", type=int, required=True, help="0–256 moves including Back, 0 for preview")
+    command.add_argument("--compare", type=Path, metavar="FLOW",
+                         help="compare a fixed test-ID tap flow on a fresh fixture with the same budget")
+
     command = sub.add_parser("minimize", help="minimize a disposable mock case")
     command.add_argument("case", type=Path)
     command.add_argument("--max-runs", type=int, default=40)
@@ -272,6 +278,16 @@ def main(argv: list[str] | None = None) -> int:
                 if row.strip():
                     graph.observe(json.loads(row))
             _json_output(graph.to_dict())
+        elif args.command == "explore":
+            from scripts.flow_spec import parse_flow
+            from scripts.suite_io import decode, read
+            from .exploration_fixture import explore_fixture
+            fixture = decode(read(args.fixture))
+            fixed = parse_flow(decode(read(args.compare))) if args.compare else None
+            result = explore_fixture(fixture, args.budget, fixed)
+            _json_output(result)
+            if result["status"] == "inconclusive":
+                return 1
         elif args.command == "minimize":
             case = read_json(args.case)
             _json_output(minimize_case(case, predicate=predicate_for_failure(case), max_runs=args.max_runs))
