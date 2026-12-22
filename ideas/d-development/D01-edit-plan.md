@@ -1,0 +1,74 @@
+# D01 · Classify an edit before retesting
+
+[All plans](../README.md) · React Native and daily development · [Research](../RESEARCH.md) · [Sources](../SOURCES.md)
+
+Recommend refresh, restart, reinstall or native rebuild from the changed files and runtime fingerprint.
+
+| Tracking | Value |
+| --- | --- |
+| Status | Proposed |
+| Priority | Next |
+| Effort | M · 4–10 days |
+| Version added | — |
+| Date added | — |
+| Evidence | — |
+
+**Required when implementing D01.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
+
+## Start here
+
+Use opt-in debug builds with source maps and disposable services. Keep instrumentation out of production builds.
+
+Read these existing files in order. Paths below are relative to the repository root.
+
+- [`scripts/android_bundle_check.py`](../../scripts/android_bundle_check.py) · `select_expected_members`, `check_bundle`
+- [`scripts/metro_pair.py`](../../scripts/metro_pair.py) · `BranchService`, `paired_workers`
+- [`scripts/dev_app.py`](../../scripts/dev_app.py) · `acceptance_checklist`
+
+## Input and expected result
+
+Base and candidate file lists, native fingerprint and current app state → minimum safe action with reason per changed path.
+
+**Worked example** · A copy edit alone permits refresh. Adding android/app/build.gradle to the same change escalates it to native rebuild.
+
+Use this synthetic test case in step 2. Set up `given` on a clean fixture and assert each field in `expect`. Adapt these example keys to the implementation’s types. Keep the expected values independent of the code under test.
+
+```json
+{
+  "given": {"changed": ["copy.ts", "android/app/build.gradle"], "native_change": true},
+  "expect": {"mode": "native_rebuild", "refresh_only": false}
+}
+```
+
+## Implementation steps
+
+The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
+
+1. [ ] Create `scripts/experience/edit_plan.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
+2. [ ] In `tests/test_experience_edit_plan.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [ ] Start with deterministic categories for component-only edits, module initialization, entry points, native dependencies, manifest or Gradle files, and fixture data. Include deletions and both sides of renames.
+4. [ ] Resolve by highest required action across the edit set. Unknown native impact selects a rebuild. Show data-preserving install and reset as separate decisions. Never issue a reset from the planner.
+5. [ ] Compare preview output on fixture commits for a text change, Metro config, added native module and changed ABI. Show what would be reused and the invalidation reason.
+6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+
+## Verification
+
+- [ ] **Acceptance** · A change to a native module never gets a refresh-only result. A copy edit avoids Gradle.
+- [ ] **Failure case** · A combined label and native change must choose rebuild even when the JS edit is listed first. No host command should run during classification.
+- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+
+Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_bundle_check.py).
+
+```sh
+python3 -B -m unittest -v tests.test_experience_edit_plan
+python3 -B -m unittest -v tests.test_android_bundle_check
+```
+
+## Progress log
+
+Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+## References
+
+- [React Native · Fast Refresh](https://reactnative.dev/docs/fast-refresh) — When an edit retains component state.
+- [Expo · update compatibility](https://docs.expo.dev/eas-update/runtime-versions/) — Native runtime and update matching.
