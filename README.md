@@ -80,6 +80,7 @@ Benchmarks compare persistent RPC with stock adb XML dump and screenshot command
 
 ## Design and roadmap
 
+- [Inspect compiled and host-qualified CLI capabilities](docs/api.md#binary-capabilities)
 - [Normalize external Detox, Maestro and XCTest results](docs/experience.md#normalize-external-test-results)
 - [Explain a run and inspect an offline failure timeline](docs/experience.md#explain-a-run-and-build-an-offline-failure-timeline)
 - [Verify a save and catch unrelated changes](docs/experience.md#check-a-save-after-reopening)

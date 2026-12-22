@@ -127,3 +127,23 @@ The opt-in `ui_wait` extension evaluates `visible`, `disappeared`, `focused`, or
 `ANDROID_SERIAL` must select the installation device. Launch requires exactly one validated launcher activity; ambiguous or missing launchers fail explicitly. Install/launch is setup work via adb, separate from the persistent UI RPC path. An install result confirms that operation, not that a temporary system update overlay has disappeared; observe the UI before interacting.
 
 `device_boot`, VM/container lifecycle, iOS and standalone legacy SSE are not advertised by this release. See [the wire contract](protocol-v0.1.md) and [the stack decision](adr-001-performance-stack.md).
+
+## Binary capabilities
+
+Run `ashnazg capabilities --json` to inspect every compiled command, its
+maturity (`released`, `source_only`, or `experimental`), host compatibility,
+and qualification status before selecting any backend, socket, or download.
+`ashnazg --help` reuses the same formatter.
+
+- Availability is derived from the actual compiled command inventory and host
+  platform (`os`/`arch`), never from the Cargo package version alone.
+- Pass `--query <command>` to check one command path; unavailable commands
+  return `available: false` and `suggested_commands: []` with zero backend
+  calls.
+- Pass `--manifest <path>` with `--receipts <path>` to bind a package
+  `manifest.json` (checked against this binary's stamped `runtime_source_sha`)
+  and join a local schema-1 qualifying receipt file against that manifest
+  digest and the exact host platform. Receipts files cannot set the binary's
+  release tag or manifest digest; receipts from another OS, architecture,
+  source SHA, or manifest never qualify the binary; absent manifests and
+  unstamped source builds stay `unknown`.

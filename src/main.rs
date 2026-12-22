@@ -1,7 +1,7 @@
 use std::{path::PathBuf, time::Duration};
 
 use anyhow::{Context, bail};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use futures_util::FutureExt;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
@@ -41,6 +41,21 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum CommandLine {
+    /// Show which commands this binary compiles, supports on this host, and has qualified.
+    Capabilities {
+        /// Emit machine-readable schema-1 JSON inventory.
+        #[arg(long)]
+        json: bool,
+        /// Query availability of one command path (for example: "mcp" or "session start").
+        #[arg(long)]
+        query: Option<String>,
+        /// Optional package manifest.json bound to this binary's runtime_source_sha.
+        #[arg(long, value_name = "PATH")]
+        manifest: Option<PathBuf>,
+        /// Optional local JSON file containing qualifying receipt records (read-only).
+        #[arg(long, value_name = "PATH")]
+        receipts: Option<PathBuf>,
+    },
     /// Start, inspect, renew or drain an isolated lease.
     Session(ashnazg::session::SessionArgs),
     /// Manage a local pool with a verified ReDroid session.
@@ -101,6 +116,69 @@ enum CommandLine {
     X86sim(x86sim::X86simArgs),
 }
 
+fn collect_command_paths(cmd: &clap::Command, prefix: &str, out: &mut Vec<String>) {
+    for sub in cmd.get_subcommands() {
+        let name = sub.get_name();
+        if name == "help" || sub.is_hide_set() {
+            continue;
+        }
+        let path = if prefix.is_empty() {
+            name.to_string()
+        } else {
+            format!("{prefix} {name}")
+        };
+        out.push(path.clone());
+        collect_command_paths(sub, &path, out);
+    }
+}
+
+fn parse_cli() -> anyhow::Result<(Cli, Vec<String>)> {
+    let base = Cli::command();
+    let mut paths = Vec::new();
+    collect_command_paths(&base, "", &mut paths);
+    let summary = ashnazg::capability_help::evaluate_local_defaults(&paths)?;
+    let long_help = ashnazg::capability_help::format_long_help(&summary);
+    let matches = base.after_long_help(long_help).get_matches();
+    let cli = Cli::from_arg_matches(&matches)?;
+    Ok((cli, paths))
+}
+
+fn run_capabilities(
+    json: bool,
+    query: Option<String>,
+    manifest_path: Option<PathBuf>,
+    receipts_path: Option<PathBuf>,
+    command_paths: &[String],
+) -> anyhow::Result<()> {
+    let mut binary = ashnazg::capability_help::BinaryIdentity::current();
+    if let Some(path) = manifest_path {
+        let loaded = ashnazg::capability_help::load_manifest_file(
+            &path,
+            binary.runtime_source_sha.as_deref(),
+        )?;
+        binary.release = loaded.release;
+        binary.manifest_sha256 = Some(loaded.manifest_sha256);
+    }
+    let receipts = match receipts_path {
+        Some(path) => ashnazg::capability_help::load_receipts_file(&path)?,
+        None => Vec::new(),
+    };
+    let request = ashnazg::capability_help::CapabilityRequest {
+        binary,
+        host: ashnazg::capability_help::HostPlatform::current(),
+        commands: command_paths.to_vec(),
+        receipts,
+        query,
+    };
+    let report = ashnazg::capability_help::evaluate(&request)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!("{}", ashnazg::capability_help::format_long_help(&report));
+    }
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     #[cfg(unix)]
     match ashnazg::stdio_bridge::hidden_child_fd(std::env::args_os()) {
@@ -113,13 +191,23 @@ fn main() -> anyhow::Result<()> {
         Err(_) => std::process::exit(1),
         Ok(None) => {}
     }
+    let (cli, command_paths) = parse_cli()?;
+    if let Some(CommandLine::Capabilities {
+        json,
+        query,
+        manifest,
+        receipts,
+    }) = cli.command
+    {
+        return run_capabilities(json, query, manifest, receipts, &command_paths);
+    }
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
-        .block_on(run())
+        .block_on(run(cli))
 }
 
-async fn run() -> anyhow::Result<()> {
+async fn run(cli: Cli) -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -127,8 +215,9 @@ async fn run() -> anyhow::Result<()> {
         )
         .with_writer(std::io::stderr)
         .init();
-    match Cli::parse().command {
+    match cli.command {
         None => serve_mcp(None, false, None).await,
+        Some(CommandLine::Capabilities { .. }) => unreachable!("handled before runtime startup"),
         Some(CommandLine::Pool(args)) => ashnazg::pool::run(args),
         Some(CommandLine::Session(args)) => ashnazg::session::run(args),
         Some(CommandLine::Run(args)) => route::run(args),
