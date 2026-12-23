@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from ..compare_journeys import decide
-from .contracts import SAFE_ID_RE, SHA256_RE, is_relative_path, read_json, write_json_atomic
+from ..suite_io import decode, read
+from .contracts import SAFE_ID_RE, SHA256_RE, is_relative_path, write_json_atomic
 from .replay import contains_credential_literal
 
 SCHEMA_VERSION = 1
@@ -206,7 +207,7 @@ def _parse_registry(raw: Any) -> tuple[_Entry, ...]:
             raise ValueError(f"invalid reference_status in entry {entry_id}: {reference_status}")
 
         deps: dict[str, str] = {}
-        if "dependencies" in item:
+        if "dependencies" in item and item["dependencies"] is not None:
             deps = _safe_string_map(item["dependencies"], f"entry[{entry_id}].dependencies")
 
         comparison_id: str | None = None
@@ -375,11 +376,15 @@ def _eval_device_class_group(
             or entry.runtime_version != expected_runtime
         ):
             continue
-        decision = decide(entry.candidate_status, entry.reference_status, entry.matched)
-        if decision == "suspend":
-            suspension_reasons.add("contradictory_reference_false_pass")
         if entry.reset_complete is False:
             suspension_reasons.add("incomplete_reset")
+        if (
+            entry.observation_method == req.required_observation_method
+            and all(req.current_dependencies.get(k) == v for k, v in entry.dependencies)
+        ):
+            decision = decide(entry.candidate_status, entry.reference_status, entry.matched)
+            if decision == "suspend":
+                suspension_reasons.add("contradictory_reference_false_pass")
     if suspension_reasons:
         return "suspended", set(), suspension_reasons, set()
 
@@ -698,7 +703,7 @@ def load_registry(path: str | Path) -> dict[str, Any]:
     source = Path(path)
     if source.is_symlink() or not source.is_file():
         raise ValueError("registry file must be a regular non-symlink file")
-    data = read_json(source)
+    data = decode(read(source))
     if not isinstance(data, dict):
         raise ValueError("registry file must contain a JSON object")
     return data

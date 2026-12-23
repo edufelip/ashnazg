@@ -605,8 +605,8 @@ def _evaluate_engine(
     try:
         probe = _validate_probe(raw_probe)
     except ValueError:
-        row["status"] = "blocked"
-        row["reason"] = "probe_engine_mismatch"
+        row["status"] = "inconclusive"
+        row["reason"] = "invalid_probe"
         return row
 
     if probe["engine_id"] != engine_id:
@@ -696,7 +696,7 @@ def _build_decision_summary(
         elif row["status"] == "diverged":
             for div in row.get("divergences", []):
                 measured_limits.add(f"{engine_id}:divergence:{div}")
-                if div in {"false_pass", "semantic_divergence"}:
+                if div in {"false_pass", "semantic_divergence", "effect_divergence"}:
                     stop_signal = True
             for op in row.get("unsupported_operations", []):
                 measured_limits.add(f"{engine_id}:unsupported_op:{op}")

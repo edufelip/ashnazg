@@ -514,6 +514,29 @@ class LightweightShadowTest(unittest.TestCase):
         self.assertIs(row["effects"]["matched"], False)
         self.assertEqual(row["effects"]["shadow_only"], ["http:POST:/pay"])
         self.assertIn("effect_divergence", row["divergences"])
+        self.assertEqual(report["decision_summary"]["recommendation"], "stop")
+
+    def test_invalid_probe_payload_returns_inconclusive_invalid_probe(self) -> None:
+        req = _base_request()
+        req["engines"] = [req["engines"][0]]
+        adapter = RecordingShadowAdapter(
+            probes={
+                "aglose-apksim": {
+                    "engine_id": "aglose-apksim",
+                    "available": "yes",  # invalid bool type
+                    "version": req["engines"][0]["pinned_version"],
+                    "host_supported": True,
+                    "license_approved": True,
+                    "reason": None,
+                }
+            }
+        )
+        report = lightweight_shadow.run(req, adapter)
+        row = report["engines"][0]
+        self.assertEqual(report["outcome"], "inconclusive")
+        self.assertEqual(row["status"], "inconclusive")
+        self.assertEqual(row["reason"], "invalid_probe")
+        self.assertIs(row["executed"], False)
 
     def test_missing_shadow_digests_fail_closed(self) -> None:
         req = _base_request()

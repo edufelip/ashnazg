@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from scripts.experience.__main__ import main as experience_main
 from scripts.experience.claim_registry import evaluate, load_registry, write_registry
-from scripts.suite_io import encode
+from scripts.suite_io import MIB, encode
 
 EXAMPLE_PATH = Path(__file__).resolve().parents[1] / "examples/runtimes/claim-registry.json"
 HEX_A = "a" * 64
@@ -745,6 +745,163 @@ class ClaimRegistryTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "regular non-symlink"):
                 load_registry(tmp_dir)
+
+    def test_load_registry_enforces_size_bound_and_strict_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+
+            oversized = tmp_dir / "oversized.json"
+            oversized.write_bytes(b" " * (MIB + 1))
+            with self.assertRaisesRegex(ValueError, "bounded regular file"):
+                load_registry(oversized)
+
+            dup_keys = tmp_dir / "dup.json"
+            dup_keys.write_text('{"schema": 1, "schema": 1}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid JSON input"):
+                load_registry(dup_keys)
+
+    def test_false_pass_scoped_to_observation_method_and_dependencies(self):
+        # Simulated camera false pass must NOT suspend optical_sensor on the same build/runtime,
+        # while an optical_sensor false pass on the same build/runtime DOES suspend it.
+        cam_entries = [
+            _entry(
+                "sim-false-pass",
+                "optical_camera",
+                observation_method="simulated_camera",
+                candidate_status="passed",
+                reference_status="failed",
+                matched=True,
+            ),
+            _entry(
+                "opt-pass",
+                "optical_camera",
+                observation_method="optical_sensor",
+                candidate_status="passed",
+                reference_status="passed",
+                matched=True,
+            ),
+        ]
+        cam_req = [
+            {
+                "claim_id": "optical_camera",
+                "app_id": "com.example.app",
+                "build_fingerprint": "build-1",
+                "target_backend_id": "runtime1",
+                "target_runtime_version": "1.0.0",
+                "required_observation_method": "optical_sensor",
+            }
+        ]
+        ok_cam = evaluate(_request(cam_entries, cam_req))
+        self.assertEqual(ok_cam["outcome"], "passed")
+        self.assertTrue(ok_cam["qualified"])
+        self.assertEqual(ok_cam["suspended_claims"], [])
+        self.assertEqual(ok_cam["decisions"][0]["status"], "qualified")
+
+        bad_cam = evaluate(
+            _request(
+                cam_entries
+                + [
+                    _entry(
+                        "opt-false-pass",
+                        "optical_camera",
+                        observation_method="optical_sensor",
+                        candidate_status="passed",
+                        reference_status="failed",
+                        matched=True,
+                    )
+                ],
+                cam_req,
+            )
+        )
+        self.assertEqual(bad_cam["outcome"], "failed")
+        self.assertEqual(bad_cam["suspended_claims"], ["optical_camera"])
+        self.assertEqual(
+            bad_cam["decisions"][0]["suspension_reasons"],
+            ["contradictory_reference_false_pass"],
+        )
+
+        # Older map_sdk 2.1.0 false pass must NOT suspend fixed map_sdk 2.2.0 on the same build/runtime,
+        # while a map_sdk 2.2.0 false pass DOES suspend it.
+        dep_entries = [
+            _entry(
+                "dep-old-false-pass",
+                "native_map_updates",
+                dependencies={"sdk": "35", "map_sdk": "2.1.0"},
+                candidate_status="passed",
+                reference_status="failed",
+                matched=True,
+            ),
+            _entry(
+                "dep-new-pass",
+                "native_map_updates",
+                dependencies={"sdk": "35", "map_sdk": "2.2.0"},
+                candidate_status="passed",
+                reference_status="passed",
+                matched=True,
+            ),
+        ]
+        dep_req = [
+            {
+                "claim_id": "native_map_updates",
+                "app_id": "com.example.app",
+                "build_fingerprint": "build-1",
+                "target_backend_id": "runtime1",
+                "target_runtime_version": "1.0.0",
+                "required_observation_method": "real_ui_and_storage",
+                "current_dependencies": {"sdk": "35", "map_sdk": "2.2.0"},
+            }
+        ]
+        ok_dep = evaluate(_request(dep_entries, dep_req))
+        self.assertEqual(ok_dep["outcome"], "passed")
+        self.assertTrue(ok_dep["qualified"])
+        self.assertEqual(ok_dep["suspended_claims"], [])
+        self.assertEqual(ok_dep["decisions"][0]["status"], "qualified")
+
+        bad_dep = evaluate(
+            _request(
+                dep_entries
+                + [
+                    _entry(
+                        "dep-new-false-pass",
+                        "native_map_updates",
+                        dependencies={"sdk": "35", "map_sdk": "2.2.0"},
+                        candidate_status="passed",
+                        reference_status="failed",
+                        matched=True,
+                    )
+                ],
+                dep_req,
+            )
+        )
+        self.assertEqual(bad_dep["outcome"], "failed")
+        self.assertEqual(bad_dep["suspended_claims"], ["native_map_updates"])
+        self.assertEqual(
+            bad_dep["decisions"][0]["suspension_reasons"],
+            ["contradictory_reference_false_pass"],
+        )
+
+    def test_dependencies_null_accepted_symmetrically(self):
+        entry = _entry("e-null-deps", "login")
+        entry["dependencies"] = None
+        res = evaluate(
+            _request(
+                [entry],
+                [
+                    {
+                        "claim_id": "login",
+                        "app_id": "com.example.app",
+                        "build_fingerprint": "build-1",
+                        "target_backend_id": "runtime1",
+                        "target_runtime_version": "1.0.0",
+                        "required_observation_method": "real_ui_and_storage",
+                        "current_dependencies": None,
+                    }
+                ],
+            )
+        )
+        self.assertEqual(res["outcome"], "passed")
+        self.assertTrue(res["qualified"])
+        self.assertEqual(res["decisions"][0]["status"], "qualified")
 
     def test_cli_exit_codes(self):
         # Exit 0 on valid passing fixture
