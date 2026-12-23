@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "version": "v0.0.0-static-example",
+  "base_digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "candidate_digest": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+  "verdict": "failed",
+  "cases": [
+    {
+      "case_id": "checkout_submit",
+      "base_status": "passed",
+      "candidate_status": "failed",
+      "events": [
+        {
+          "step_id": "step_header_tint",
+          "kind": "color_change",
+          "status": "observed",
+          "message": "header tint shifted; raw log <script>alert(1)</script><img src=x onerror=1>",
+          "base_frame": {
+            "state": "present",
+            "asset": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "candidate_frame": {
+            "state": "present",
+            "asset": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        {
+          "step_id": "step_assert_total",
+          "kind": "assertion_failed",
+          "status": "failed",
+          "assertion_id": "assert_total_visible",
+          "message": "expected total label visible",
+          "base_frame": {
+            "state": "present",
+            "asset": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          "candidate_frame": {
+            "state": "withheld",
+            "reason": "privacy_policy"
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "profile_open",
+      "base_status": "passed",
+      "candidate_status": "passed",
+      "events": [
+        {
+          "step_id": "step_profile_loaded",
+          "kind": "step_passed",
+          "status": "passed",
+          "assertion_id": "assert_profile_heading",
+          "message": "profile heading rendered"
+        }
+      ]
+    }
+  ]
+}
