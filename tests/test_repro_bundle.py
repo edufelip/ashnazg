@@ -461,6 +461,51 @@ class TestReproBundle(unittest.TestCase):
         self.assertEqual(manifest["events"][0]["authorization"], "<redacted>")
         self.assertEqual(manifest["expected_state"]["password"], "<redacted>")
 
+    def test_redacts_nested_api_key_and_passwd_keys(self) -> None:
+        adapter = RecordingAdapter(files={
+            "inputs/seed.json": self.seed_bytes,
+            "flows/smoke.yaml": self.flow_bytes,
+        })
+        events = [
+            {
+                "kind": "config",
+                "nested": {
+                    "service_api_key": "EVENT_API_KEY_SECRET_401",
+                    "items": [{"user_passwd": "EVENT_PASSWD_SECRET_402"}],
+                },
+            }
+        ]
+        expected_state = {
+            "screen": "settings",
+            "auth": {
+                "API_KEY": "EXPECTED_API_KEY_SECRET_403",
+                "db_passwd_hash": "EXPECTED_PASSWD_SECRET_404",
+            },
+        }
+        res = run(
+            _export_request(
+                apk_sha256=self.apk_digest,
+                events=events,
+                expected_state=expected_state,
+            ),
+            adapter,
+        )
+        self.assertEqual(res["outcome"], "passed")
+        manifest_entry = next(e for e in adapter.archives["bundle.tar"] if e["name"] == MANIFEST_NAME)
+        manifest_text = manifest_entry["data"].decode("utf-8")
+        for secret in (
+            "EVENT_API_KEY_SECRET_401",
+            "EVENT_PASSWD_SECRET_402",
+            "EXPECTED_API_KEY_SECRET_403",
+            "EXPECTED_PASSWD_SECRET_404",
+        ):
+            self.assertNotIn(secret, manifest_text)
+        manifest = json.loads(manifest_text)
+        self.assertEqual(manifest["events"][0]["nested"]["service_api_key"], "<redacted>")
+        self.assertEqual(manifest["events"][0]["nested"]["items"][0]["user_passwd"], "<redacted>")
+        self.assertEqual(manifest["expected_state"]["auth"]["API_KEY"], "<redacted>")
+        self.assertEqual(manifest["expected_state"]["auth"]["db_passwd_hash"], "<redacted>")
+
     def test_local_adapter_rejects_tar_symlink_member(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             adapter = LocalArchiveAdapter(root)
