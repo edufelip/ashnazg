@@ -657,3 +657,35 @@ anything; missing private inputs are reported in `required_inputs` without
 fetching or substituting builds, and `finally:` closes only the acquired
 workspace while preserving unrelated sentinels. Both workflows run offline
 (`live_execution: "not_performed"`).
+
+## Qualify backends per claim and shadow lightweight engines
+
+From a source checkout, evaluate a read-only per-claim backend routing plan
+using the [claim registry fixture](../examples/runtimes/claim-registry.json):
+
+```sh
+python3 -B -m scripts.experience claim-registry examples/runtimes/claim-registry.json
+```
+
+`claim-registry` evaluates a versioned companion registry keyed by `claim_id`,
+`app_id`, `build_fingerprint`, `backend_id`, `runtime_version`, `device_class`,
+`observation_method`, and tracked `dependencies`. Qualification requires
+matching candidate/reference receipts (`scripts.compare_journeys.decide`), a
+`comparison_id`, immutable relative SHA-256 receipts, and `reset_complete: true`.
+A single contradictory false pass or incomplete reset suspends that route
+immediately, dependency/build/runtime changes expire only affected claims, and
+partial rows never combine into global support. Exit codes are 0 for `passed`,
+1 for `failed`, and 2 for invalid input.
+
+For opt-in shadow evaluation of pinned lightweight engines (`google-apksim`,
+`aglose-apksim`), `scripts.lightweight_shadow.run(request, adapter, *, live=False)`
+keeps engine configs, licenses, and version probes distinct, refuses untrusted
+APKs before calling the adapter, preclassifies ABI, service, split, and
+multiprocess gaps (such as `secondary_process` on single-process engines) as
+`unsupported` without execution or fallback, compares launch, assertions
+(including `false_pass` detection), semantics, pixels, and recorded effects
+against an authoritative reference, cleans up only acquired roots in `finally:`,
+and excludes all shadow rows from release gates (`release_gate_authority: false`,
+`excluded_from_release_gates: true`). See the
+[lightweight shadow fixture](../examples/runtimes/lightweight-shadow.json). Both
+workflows run offline (`live_execution: "not_performed"`).
