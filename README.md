@@ -87,6 +87,7 @@ Benchmarks compare persistent RPC with stock adb XML dump and screenshot command
 - [Verify a save and catch unrelated changes](docs/experience.md#check-a-save-after-reopening)
 - [Count lost-reply effects, verify witness lineage and check role visibility](docs/experience.md#count-effects-check-witness-lineage-and-verify-role-visibility)
 - [Enforce permission intent and untrusted screen content boundaries](docs/experience.md#enforce-permission-intent-and-untrusted-screen-content-boundaries)
+- [Measure check sensitivity and repeated reliability](docs/experience.md#measure-check-sensitivity-and-repeated-reliability)
 - [Test whether a navigation detour changes the result](docs/experience.md#check-a-navigation-detour)
 - [Explore an offline app fixture with an action budget](docs/experience.md#explore-an-offline-fixture)
 - [Explore a disposable Android fixture with a scoped lease](docs/experience.md#explore-a-live-android-fixture)
