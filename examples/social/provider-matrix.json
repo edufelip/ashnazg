@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "as_of_date": "2026-12-23",
+  "queries": [
+    {
+      "id": "tiktok_internal_direct_post",
+      "provider": "tiktok",
+      "operation": "tiktok_direct_post",
+      "profile": "internal_only",
+      "account_class": "creator",
+      "credentials_present": false,
+      "policy_fixture": "internal_uploader_ineligible",
+      "policy_current": true
+    },
+    {
+      "id": "local_preview_without_account",
+      "provider": "local",
+      "operation": "local_crop_preview",
+      "profile": "internal_only",
+      "credentials_present": false
+    }
+  ]
+}
