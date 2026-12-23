@@ -18,6 +18,34 @@ python3 -m scripts.experience self-audit
 graph, and HTTP recording checks. Its output includes `schema: 1`, an explicit
 status, `live_backend: false`, and the observed network-call count (zero).
 
+## Run the three-mode offline save demo
+
+Try the self-contained demo that pairs a fake `"Saved"` UI toast and simulated
+HTTP 200 response with independent post-reopen persistence (B01), forbidden-change
+(B02), and terminal explanation (L01) checks:
+
+```sh
+python3 -B -m scripts.experience save-demo --mode persist --sqlite --text
+python3 -B -m scripts.experience save-demo --mode discard --sqlite --text
+python3 -B -m scripts.experience save-demo --mode unavailable --sqlite --text
+```
+
+- `persist` exits `0` (`Outcome: passed`): actor `A`'s record `17` commits while
+  unrelated actor `B`'s record stays intact.
+- `discard` exits `1` (`Outcome: failed (first discrepancy: persistence.count)`):
+  the UI still shows `"Saved"` and simulated HTTP returns `200`, but reopening
+  the SQLite fixture read-only finds `0` matching rows.
+- `unavailable` exits `1` (`Outcome: inconclusive`): with the independent reader
+  disabled, neither the `"Saved"` toast nor repeated HTTP `200` responses turn
+  the outcome green.
+
+Pass `--all` to run all three modes in one JSON report, omit `--text` for
+machine-readable output, or pass a custom JSON request such as
+[examples/demos/save-demo-discard.json](../examples/demos/save-demo-discard.json)
+to substitute any actor, collection, string or integer key, and route. Every
+result is explicitly marked `simulated: true`, `live_backend: false`, and
+`live_execution: "not_performed"`.
+
 ## Normalize external test results
 
 Import Detox JUnit XML, Maestro JUnit XML or an XCTest summary JSON into one
