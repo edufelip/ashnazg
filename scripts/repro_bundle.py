@@ -343,6 +343,25 @@ def _validate_live_guards(request: dict[str, Any], *, live: bool) -> tuple[str |
     return run_id, source_run_id, scope
 
 
+_EXTRA_SECRET_KEY_SUBSTRINGS = ("api_key", "passwd")
+
+
+def _redact_bundle_data(value: Any) -> Any:
+    def _walk(node: Any) -> Any:
+        if isinstance(node, dict):
+            return {
+                key: "<redacted>"
+                if any(part in str(key).casefold() for part in _EXTRA_SECRET_KEY_SUBSTRINGS)
+                else _walk(item)
+                for key, item in node.items()
+            }
+        if isinstance(node, list):
+            return [_walk(item) for item in node]
+        return node
+
+    return _walk(redact(value))
+
+
 def _parse_export_request(request: dict[str, Any], *, live: bool) -> dict[str, Any]:
     if request.keys() - _EXPORT_KEYS:
         raise ValueError("invalid repro bundle export request keys")
@@ -402,12 +421,12 @@ def _parse_export_request(request: dict[str, Any], *, live: bool) -> dict[str, A
     raw_events = request.get("events", [])
     if not isinstance(raw_events, list) or any(not isinstance(item, dict) for item in raw_events):
         raise ValueError("events must be a list of objects")
-    redacted_events = redact(raw_events)
+    redacted_events = _redact_bundle_data(raw_events)
 
     raw_expected = request.get("expected_state", {})
     if not isinstance(raw_expected, dict):
         raise ValueError("expected_state must be an object")
-    redacted_expected = redact(raw_expected)
+    redacted_expected = _redact_bundle_data(raw_expected)
 
     run_id, source_run_id, scope = _validate_live_guards(request, live=live)
 

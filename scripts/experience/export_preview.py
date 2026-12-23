@@ -299,6 +299,27 @@ def _is_safe_filename(name: str, *, private_fields_lower: set[str]) -> bool:
     return True
 
 
+def _fallback_filename(
+    artifact_id: str,
+    ext: str,
+    *,
+    private_fields_lower: set[str],
+    suffix: str = "",
+) -> str:
+    max_stem = 64 - len(ext) - len(suffix)
+    sanitized = re.sub(r"[^A-Za-z0-9_-]", "-", artifact_id).strip("-")
+    stem = sanitized[: max(0, max_stem)].strip("-")
+    candidate = f"{stem}{suffix}{ext}"
+    if stem and _is_safe_filename(candidate, private_fields_lower=private_fields_lower):
+        return candidate
+    digest = hashlib.sha256(artifact_id.encode("utf-8")).hexdigest()[:12]
+    opaque = f"artifact-{digest}"
+    opaque_candidate = f"{opaque}{suffix}{ext}"
+    if _is_safe_filename(opaque_candidate, private_fields_lower=private_fields_lower):
+        return opaque_candidate
+    return f"item-{digest}{suffix}{ext}"
+
+
 def _sanitize_filename(
     artifact_id: str,
     original: str,
@@ -309,7 +330,14 @@ def _sanitize_filename(
     if _is_safe_filename(original, private_fields_lower=private_fields_lower):
         return original, False
     ext = ".txt" if isinstance(sanitized_content, str) else ".json"
-    return f"{artifact_id}{ext}", True
+    return (
+        _fallback_filename(
+            artifact_id,
+            ext,
+            private_fields_lower=private_fields_lower,
+        ),
+        True,
+    )
 
 
 def _safe_text(value: Any) -> str:
@@ -427,12 +455,23 @@ def evaluate(
 
         if safe_filename in used_filenames:
             ext = ".txt" if isinstance(sanitized_content, str) else ".json"
-            candidate = f"{artifact['id']}{ext}"
+            candidate = _fallback_filename(
+                artifact["id"],
+                ext,
+                private_fields_lower=private_fields_lower,
+            )
             if candidate in used_filenames:
                 n = 2
-                while f"{artifact['id']}-{n}{ext}" in used_filenames:
+                while True:
+                    candidate = _fallback_filename(
+                        artifact["id"],
+                        ext,
+                        private_fields_lower=private_fields_lower,
+                        suffix=f"-{n}",
+                    )
+                    if candidate not in used_filenames:
+                        break
                     n += 1
-                candidate = f"{artifact['id']}-{n}{ext}"
             safe_filename = candidate
             filename_sanitized = True
         used_filenames.add(safe_filename)

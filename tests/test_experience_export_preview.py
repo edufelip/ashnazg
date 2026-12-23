@@ -380,6 +380,59 @@ class ExportPreviewTests(unittest.TestCase):
         self.assertEqual(by_id["b"]["filename"], "b.txt")
         self.assertTrue(by_id["b"]["filename_sanitized"])
 
+    def test_fallback_filenames_are_safe_and_disambiguate_collisions(self) -> None:
+        long_id = "a" * 62
+        request = {
+            "schema": 1,
+            "audience": "public_issue",
+            "expiry_hours": 24,
+            "policy": {"public_fields": ["summary"]},
+            "artifacts": [
+                {
+                    "id": "trace:login",
+                    "type": "url",
+                    "filename": "bad?secret.txt",
+                    "content": "https://example.invalid/login",
+                },
+                {
+                    "id": long_id,
+                    "type": "url",
+                    "filename": "bad?secret.txt",
+                    "content": "https://example.invalid/long-1",
+                },
+                {
+                    "id": f"{long_id[:60]}",
+                    "type": "url",
+                    "filename": "bad?secret.txt",
+                    "content": "https://example.invalid/long-2",
+                },
+                {
+                    "id": "report-token-1",
+                    "type": "url",
+                    "filename": "bad?secret.txt",
+                    "content": "https://example.invalid/token",
+                },
+            ],
+        }
+
+        result = export_preview.evaluate(request)
+        self.assertEqual(result["outcome"], "passed")
+        self.assertEqual(result["unsafe_names"], [])
+        self.assertEqual(result["exported_count"], 4)
+        filenames = [item["filename"] for item in result["exported"]]
+        self.assertEqual(len(set(filenames)), 4)
+        for item in result["exported"]:
+            fname = item["filename"]
+            self.assertTrue(
+                export_preview._is_safe_filename(fname, private_fields_lower=set()),
+                f"unsafe filename exported: {fname}",
+            )
+            self.assertLessEqual(len(fname), 64)
+            self.assertNotIn("secret", fname.casefold())
+            self.assertNotIn("token", fname.casefold())
+            self.assertNotIn(":", fname)
+            self.assertTrue(item["filename_sanitized"])
+
     def test_unrecognized_type_with_secret_is_sanitized(self) -> None:
         request = {
             "schema": 1,
