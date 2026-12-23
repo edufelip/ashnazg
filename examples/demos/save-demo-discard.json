@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "mode": "discard",
+  "case_id": "demo.record.survives-reopen",
+  "actor": "A",
+  "unrelated_actor": "B",
+  "collection": "records",
+  "resource_key": 17,
+  "field": "status",
+  "saved_value": "saved",
+  "unrelated_value": "kept",
+  "route": "/records/save",
+  "service_id": "demo-store"
+}
