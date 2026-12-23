@@ -217,6 +217,17 @@ def _parser() -> argparse.ArgumentParser:
     command.add_argument("request", type=Path)
     command.add_argument("--html", type=Path, help="write an escaped, zero-network HTML timeline")
 
+    command = sub.add_parser("save-demo", help="run the three-mode offline save bug demo (persist, discard, unavailable)")
+    command.add_argument("request", nargs="?", type=Path, help="optional JSON request file")
+    command.add_argument("--mode", choices=("persist", "discard", "unavailable"),
+                         help="run one default synthetic mode without a request file")
+    command.add_argument("--all", action="store_true",
+                         help="run persist, discard and unavailable modes together")
+    command.add_argument("--sqlite", action="store_true",
+                         help="back the fixture with a temporary SQLite database reopened read-only")
+    command.add_argument("--text", action="store_true",
+                         help="render terminal-safe plain text explanations instead of JSON")
+
     command = sub.add_parser("minimize", help="minimize a disposable mock case")
     command.add_argument("case", type=Path)
     command.add_argument("--max-runs", type=int, default=40)
@@ -351,6 +362,33 @@ def main(argv: list[str] | None = None) -> int:
             if args.html is not None:
                 write_html_atomic(args.html, render_html(report))
             _json_output(report)
+            return 0 if report["outcome"] == "passed" else 1
+        elif args.command == "save-demo":
+            from scripts.suite_io import decode, read
+            from .save_demo import default_request, evaluate, run_temp_sqlite_demo
+            selected = sum(bool(flag) for flag in (args.request is not None, args.mode is not None, args.all))
+            if selected != 1:
+                raise ValueError("provide exactly one of a request file, --mode, or --all")
+            try:
+                if args.request is not None:
+                    req = decode(read(args.request))
+                elif args.all:
+                    req = {"schema": 1, "modes": ["persist", "discard", "unavailable"]}
+                else:
+                    req = default_request(args.mode)
+                report = run_temp_sqlite_demo(req) if args.sqlite else evaluate(req)
+            except (ValueError, TypeError, RecursionError) as exc:
+                raise ValueError("invalid save-demo request") from exc
+            if args.text:
+                if "results" in report:
+                    chunks = [f"=== mode: {item['mode']} ===\n{item['explanation_text']}" for item in report["results"]]
+                    print("\n".join(chunks), end="")
+                else:
+                    print(report["explanation_text"], end="")
+            else:
+                _json_output(report)
+            if "outcomes" in report:
+                return 0 if all(item == "passed" for item in report["outcomes"]) else 1
             return 0 if report["outcome"] == "passed" else 1
         elif args.command == "minimize":
             case = read_json(args.case)
