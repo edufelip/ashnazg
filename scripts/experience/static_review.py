@@ -57,7 +57,12 @@ _EMBEDDED_URL_RE = re.compile(r"(?i)(?:https?|file)://[^\s\"'<>]+")
 _PROTO_REL_URL_RE = re.compile(
     r"(?<![A-Za-z0-9:/])//[A-Za-z0-9.-]+(?::\d+)?(?:/[^\s\"'<>]*)?"
 )
-_BEARER_RE = re.compile(r"(?i)\bbearer\s+[^\s,;\"'<>]+")
+_AUTH_HEADER_RE = re.compile(
+    r"(?i)\bauthorization\s*(?:=|:)\s*(?:digest\s+[^\r\n;]+|(?:bearer|basic|token)\s+(?:\"[^\"]*\"|'[^']*'|[^\s,;\"'<>]+))"
+)
+_BEARER_RE = re.compile(
+    r"(?i)\bbearer\s+(?:\"[^\"]*\"|'[^']*'|[^\s,;\"'<>]+)"
+)
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _POSIX_PATH_RE = re.compile(
     r"(?:(?<=^)|(?<=[\s(\"'=:,]))/(?:Users|home|tmp|var|private|opt|etc)/[^\s\"'<>),;]+"
@@ -65,7 +70,7 @@ _POSIX_PATH_RE = re.compile(
 _WINDOWS_PATH_RE = re.compile(r"\b[A-Za-z]:\\[^\s\"'<>),;]+")
 _EXTRA_SECRET_RE = re.compile(
     r"(?i)\b(api[-_]?key|apikey|passwd|password|secret|token|authorization|set-cookie|cookie)\b"
-    r"(?:\s*(?:=|:)\s*|\s+)([^&\s,;\"'<>]+)"
+    r"(?:[\"']?\s*(?:=|:)\s*|\s+)(?:\"[^\"]*\"|'[^']*'|[^&\s,;\"'<>]+)"
 )
 _MAX_MESSAGE_CHARS = 2048
 
@@ -94,6 +99,7 @@ def _scrub_message(value: Any) -> str | None:
         raise ValueError("event message exceeds size limit")
     cleaned = _EMBEDDED_URL_RE.sub("<redacted-url>", value)
     cleaned = _PROTO_REL_URL_RE.sub("<redacted-url>", cleaned)
+    cleaned = _AUTH_HEADER_RE.sub("Authorization=<redacted>", cleaned)
     cleaned = _BEARER_RE.sub("Bearer <redacted>", cleaned)
     cleaned = _EXTRA_SECRET_RE.sub(lambda m: f"{m.group(1)}=<redacted>", cleaned)
     cleaned = _EMAIL_RE.sub("<redacted-email>", cleaned)

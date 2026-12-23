@@ -177,57 +177,78 @@ def _parse_runtime(raw: Any) -> dict[str, Any]:
 def _parse_changed(raw: Any) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         raise ValueError("changed must be a list")
+    seen: set[tuple[str, str, str | None]] = set()
     entries: list[dict[str, Any]] = []
     for index, item in enumerate(raw):
         if isinstance(item, str):
-            entries.append({
-                "path": _validate_path(item, f"changed[{index}]"),
-                "change_type": "modified",
-                "old_path": None,
-            })
-            continue
-        if not isinstance(item, dict):
-            raise ValueError(f"changed[{index}] must be a path string or object")
-        _check_keys(item, _CHANGE_ENTRY_KEYS, f"changed[{index}]")
-        if "path" not in item:
-            raise ValueError(f"changed[{index}].path is required")
-        path = _validate_path(item["path"], f"changed[{index}].path")
-        change_type = item.get("change_type", "modified")
-        if not isinstance(change_type, str) or change_type not in _CHANGE_TYPES:
-            raise ValueError(f"changed[{index}].change_type is invalid")
-        if change_type == "renamed":
-            if "old_path" not in item:
-                raise ValueError(f"changed[{index}].old_path is required for rename")
-            old_path: str | None = _validate_path(item["old_path"], f"changed[{index}].old_path")
+            path = _validate_path(item, f"changed[{index}]")
+            change_type = "modified"
+            old_path: str | None = None
         else:
-            if "old_path" in item:
-                raise ValueError(f"changed[{index}].old_path is only valid for rename")
-            old_path = None
+            if not isinstance(item, dict):
+                raise ValueError(f"changed[{index}] must be a path string or object")
+            _check_keys(item, _CHANGE_ENTRY_KEYS, f"changed[{index}]")
+            if "path" not in item:
+                raise ValueError(f"changed[{index}].path is required")
+            path = _validate_path(item["path"], f"changed[{index}].path")
+            change_type = item.get("change_type", "modified")
+            if not isinstance(change_type, str) or change_type not in _CHANGE_TYPES:
+                raise ValueError(f"changed[{index}].change_type is invalid")
+            if change_type == "renamed":
+                if "old_path" not in item:
+                    raise ValueError(f"changed[{index}].old_path is required for rename")
+                old_path = _validate_path(item["old_path"], f"changed[{index}].old_path")
+            else:
+                if "old_path" in item:
+                    raise ValueError(f"changed[{index}].old_path is only valid for rename")
+                old_path = None
+        key = (path, change_type, old_path)
+        if key in seen:
+            continue
+        seen.add(key)
         entries.append({"path": path, "change_type": change_type, "old_path": old_path})
     return entries
 
 
 def _matches_root(path: str, roots: tuple[str, ...]) -> bool:
+    lower_path = path.lower()
     for root in roots:
-        if path.startswith(root):
-            return True
-        trimmed = root.rstrip("/")
-        if trimmed and path == trimmed:
+        trimmed = root.rstrip("/").lower()
+        if trimmed and (lower_path == trimmed or lower_path.startswith(trimmed + "/")):
             return True
     return False
 
 
-def _classify_single_path(path: str, layout: dict[str, tuple[str, ...]]) -> tuple[str, str, str]:
+def _matches_init_path(path: str, basename: str, init_paths: tuple[str, ...]) -> bool:
+    lower_path = path.lower()
+    lower_basename = basename.lower()
+    for prefix in init_paths:
+        lower_prefix = prefix.lower()
+        if lower_prefix.endswith("/"):
+            trimmed = lower_prefix.rstrip("/")
+            if trimmed and (lower_path == trimmed or lower_path.startswith(trimmed + "/")):
+                return True
+        elif lower_path.startswith(lower_prefix) or lower_basename.startswith(lower_prefix):
+            return True
+    return False
+
+
+def _classify_single_path(
+    path: str,
+    layout: dict[str, tuple[str, ...]],
+    *,
+    allow_root_level_components: bool = True,
+) -> tuple[str, str, str]:
     basename = PurePosixPath(path).name
     lower_path = path.lower()
 
     if _matches_root(path, layout["native_roots"]):
         return ("native_code_or_build", "native_rebuild", "native_root")
-    if basename in layout["native_files"]:
+    if basename.lower() in {name.lower() for name in layout["native_files"]}:
         return ("native_manifest_or_dependency", "native_rebuild", "native_file")
     if any(lower_path.endswith(ext.lower()) for ext in layout["reinstall_extensions"]):
         return ("prebuilt_artifact", "reinstall", "prebuilt_artifact")
-    if any(path.startswith(prefix) or basename.startswith(prefix) for prefix in layout["init_paths"]):
+    if _matches_init_path(path, basename, layout["init_paths"]):
         return ("module_init", "restart", "module_init")
     if _matches_root(path, layout["fixture_roots"]):
         return ("fixture_data", "restart", "fixture_data")
@@ -236,7 +257,7 @@ def _classify_single_path(path: str, layout: dict[str, tuple[str, ...]]) -> tupl
     )
     if has_component_ext and (
         not layout["component_roots"]
-        or "/" not in path
+        or (allow_root_level_components and "/" not in path)
         or _matches_root(path, layout["component_roots"])
     ):
         return ("component_only", "refresh", "component_only")
@@ -265,7 +286,9 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
 
     changed = _parse_changed(request["changed"])
     runtime = _parse_runtime(request.get("runtime"))
-    layout = _parse_layout(request.get("layout"))
+    raw_layout = request.get("layout")
+    layout = _parse_layout(raw_layout)
+    allow_root_level_components = not (isinstance(raw_layout, dict) and "component_roots" in raw_layout)
     top_native_change = _require_bool(request.get("native_change", False), "native_change")
 
     mode = "no_op"
@@ -283,9 +306,13 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         change_type = entry["change_type"]
         old_path = entry["old_path"]
 
-        new_cat, new_mode, new_reason = _classify_single_path(path, layout)
+        new_cat, new_mode, new_reason = _classify_single_path(
+            path, layout, allow_root_level_components=allow_root_level_components
+        )
         if change_type == "renamed" and old_path is not None:
-            old_cat, old_mode, old_reason = _classify_single_path(old_path, layout)
+            old_cat, old_mode, old_reason = _classify_single_path(
+                old_path, layout, allow_root_level_components=allow_root_level_components
+            )
             if _MODE_RANK[old_mode] > _MODE_RANK[new_mode]:
                 category, required_mode, reason = old_cat, old_mode, old_reason
             else:

@@ -281,6 +281,43 @@ class EditPlanTests(unittest.TestCase):
         fixture = json.loads(EXAMPLE_PATH.read_text(encoding="utf-8"))
         repeat(self, "edit-plan", fixture, evaluate, 0)
 
+    def test_case_insensitive_native_and_init_paths(self) -> None:
+        native = evaluate({"schema": 1, "changed": ["app.config.TS"]})
+        self.assertEqual(native["mode"], "native_rebuild")
+        self.assertIn("native_file", native["invalidation_reasons"])
+
+        metro = evaluate({"schema": 1, "changed": ["METRO.CONFIG.JS"]})
+        self.assertEqual(metro["mode"], "restart")
+        self.assertIn("module_init", metro["invalidation_reasons"])
+
+    def test_custom_component_roots_strict_containment_and_boundary(self) -> None:
+        root_file = evaluate({
+            "schema": 1,
+            "changed": ["bootstrap.tsx"],
+            "layout": {
+                "component_roots": ["packages/ui/"],
+                "component_extensions": [".tsx"],
+            },
+        })
+        self.assertEqual(root_file["mode"], "native_rebuild")
+        self.assertEqual(root_file["path_decisions"][0]["category"], "unknown_native_impact")
+
+        sibling = evaluate({
+            "schema": 1,
+            "changed": ["src/ui-native/bridge.ts"],
+            "layout": {
+                "component_roots": ["src/ui"],
+                "component_extensions": [".ts"],
+            },
+        })
+        self.assertEqual(sibling["mode"], "native_rebuild")
+        self.assertEqual(sibling["path_decisions"][0]["category"], "unknown_native_impact")
+
+    def test_deduplicates_identical_changed_entries(self) -> None:
+        result = evaluate({"schema": 1, "changed": ["copy.ts", "copy.ts"]})
+        self.assertEqual(result["mode"], "refresh")
+        self.assertEqual(len(result["path_decisions"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
