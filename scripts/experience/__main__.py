@@ -217,6 +217,9 @@ def _parser() -> argparse.ArgumentParser:
     command = sub.add_parser("reliability", help="grade repeated-trial reliability from a frozen task manifest")
     command.add_argument("request", type=Path)
 
+    command = sub.add_parser("export-preview", help="preview redacted issue export artifacts and withheld inventory")
+    command.add_argument("request", type=Path)
+
     command = sub.add_parser("detour", help="compare an offline task with and without a read-only panel")
     command.add_argument("request", type=Path)
 
@@ -340,6 +343,7 @@ def main(argv: list[str] | None = None) -> int:
             "screen-content",
             "check-sensitivity",
             "reliability",
+            "export-preview",
         }:
             from scripts.suite_io import decode, read
             if args.command == "outcome":
@@ -354,8 +358,10 @@ def main(argv: list[str] | None = None) -> int:
                 from .screen_content import evaluate
             elif args.command == "check-sensitivity":
                 from .check_sensitivity import evaluate
-            else:
+            elif args.command == "reliability":
                 from .reliability import evaluate
+            else:
+                from .export_preview import evaluate
             try:
                 report = evaluate(decode(read(args.request)))
             except (ValueError, TypeError, RecursionError) as exc:
