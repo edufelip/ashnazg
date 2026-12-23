@@ -123,8 +123,9 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
     trials = _parse_trials(request["trials"], task_map)
 
     seen: dict[tuple[str, int, int], tuple[str, int | None]] = {}
+    seen_values: dict[tuple[str, int, int], set[tuple[str, int | None]]] = {}
     retries_by_replica: dict[tuple[str, int], list[int]] = {}
-    conflicts: list[dict[str, Any]] = []
+    conflict_set: set[tuple[str, int, int, str]] = set()
     conflicted_attempts: set[tuple[str, int, int]] = set()
     conflicted_replicas: set[tuple[str, int]] = set()
     conflicted_tasks: set[str] = set()
@@ -136,34 +137,31 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         task = task_map[task_id]
         expected_seed = task.seeds[replica] if task.seeds is not None else None
 
-        if key in seen:
-            if seen[key] == (status, seed):
-                duplicate_identical_count += 1
-            else:
-                conflicts.append({
-                    "task_id": task_id,
-                    "replica": replica,
-                    "attempt": attempt,
-                    "reason": "conflicting_duplicate",
-                })
-                conflicted_attempts.add(key)
-                conflicted_replicas.add(rep_key)
-                conflicted_tasks.add(task_id)
-            continue
-
-        seen[key] = (status, seed)
-        if attempt > 1:
-            retries_by_replica.setdefault(rep_key, []).append(attempt)
         if expected_seed is not None and seed != expected_seed:
-            conflicts.append({
-                "task_id": task_id,
-                "replica": replica,
-                "attempt": attempt,
-                "reason": "seed_missing" if seed is None else "seed_mismatch",
-            })
+            conflict_set.add((
+                task_id,
+                replica,
+                attempt,
+                "seed_missing" if seed is None else "seed_mismatch",
+            ))
             conflicted_attempts.add(key)
             conflicted_replicas.add(rep_key)
             conflicted_tasks.add(task_id)
+
+        if key in seen:
+            if (status, seed) in seen_values[key]:
+                duplicate_identical_count += 1
+            else:
+                seen_values[key].add((status, seed))
+                conflict_set.add((task_id, replica, attempt, "conflicting_duplicate"))
+                conflicted_attempts.add(key)
+                conflicted_replicas.add(rep_key)
+                conflicted_tasks.add(task_id)
+        else:
+            seen[key] = (status, seed)
+            seen_values[key] = {(status, seed)}
+            if attempt > 1:
+                retries_by_replica.setdefault(rep_key, []).append(attempt)
 
     task_summaries: list[dict[str, Any]] = []
     failed_trials: list[dict[str, Any]] = []
@@ -183,18 +181,21 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
 
             if first_key in conflicted_attempts:
                 conflict_count += 1
-            elif first_key not in seen:
-                missing_count += 1
-                missing_trials.append({"task_id": task.task_id, "replica": replica})
-            elif seen[first_key][0] == "passed":
-                first_passes += 1
             else:
-                first_failures += 1
-                failed_trials.append({
-                    "task_id": task.task_id,
-                    "replica": replica,
-                    "status": seen[first_key][0],
-                })
+                if rep_key in conflicted_replicas:
+                    conflict_count += 1
+                if first_key not in seen:
+                    missing_count += 1
+                    missing_trials.append({"task_id": task.task_id, "replica": replica})
+                elif seen[first_key][0] == "passed":
+                    first_passes += 1
+                else:
+                    first_failures += 1
+                    failed_trials.append({
+                        "task_id": task.task_id,
+                        "replica": replica,
+                        "status": seen[first_key][0],
+                    })
 
             if (
                 first_key in seen
@@ -254,6 +255,11 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         key=lambda item: (item["first_pass_rate"], item["task_id"]),
     )
 
+    conflicts = [
+        {"task_id": tid, "replica": rep, "attempt": att, "reason": rsn}
+        for tid, rep, att, rsn in sorted(conflict_set)
+    ]
+
     if all_pass_tasks == planned_tasks and not missing_trials and not conflicts:
         outcome = "passed"
         reason: str | None = None
@@ -268,10 +274,6 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
             reason = "task_unreliable"
         else:
             reason = "missing_trials"
-
-    conflicts.sort(
-        key=lambda item: (item["task_id"], item["replica"], item["attempt"], item["reason"])
-    )
 
     return {
         "schema": 1,

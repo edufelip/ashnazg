@@ -199,12 +199,84 @@ class ExperienceReliabilityTest(unittest.TestCase):
         }
         result = evaluate(request)
         self.assertFalse(result["tasks"][0]["all_passed"])
+        self.assertEqual(result["tasks"][0]["conflict_trials"], 1)
+        self.assertEqual(result["worst_cases"][0]["conflict_trials"], 1)
         self.assertEqual(result["outcome"], "failed")
         self.assertEqual(result["reason"], "conflicting_duplicates")
         self.assertEqual(
             result["conflicts"],
             [{"task_id": "task-a", "replica": 0, "attempt": 2, "reason": "conflicting_duplicate"}],
         )
+
+    def test_differing_seed_duplicates_are_order_independent_and_identical_bad_seed_dedups(self) -> None:
+        base_manifest = {"tasks": [{"task_id": "task-a", "replicas": 1, "seeds": [101]}]}
+        forward_req = {
+            "schema": 1,
+            "manifest": base_manifest,
+            "trials": [
+                {"task_id": "task-a", "replica": 0, "attempt": 1, "status": "passed", "seed": 101},
+                {"task_id": "task-a", "replica": 0, "attempt": 1, "status": "passed", "seed": 999},
+            ],
+        }
+        reversed_req = {
+            "schema": 1,
+            "manifest": base_manifest,
+            "trials": list(reversed(forward_req["trials"])),
+        }
+
+        forward = evaluate(forward_req)
+        backward = evaluate(reversed_req)
+
+        self.assertEqual(
+            json.dumps(forward, sort_keys=True),
+            json.dumps(backward, sort_keys=True),
+        )
+        self.assertEqual(
+            forward["conflicts"],
+            [
+                {"task_id": "task-a", "replica": 0, "attempt": 1, "reason": "conflicting_duplicate"},
+                {"task_id": "task-a", "replica": 0, "attempt": 1, "reason": "seed_mismatch"},
+            ],
+        )
+
+        identical_bad_seed_req = {
+            "schema": 1,
+            "manifest": base_manifest,
+            "trials": [
+                {"task_id": "task-a", "replica": 0, "attempt": 1, "status": "passed", "seed": 999},
+                {"task_id": "task-a", "replica": 0, "attempt": 1, "status": "passed", "seed": 999},
+            ],
+        }
+        bad_seed_res = evaluate(identical_bad_seed_req)
+        self.assertEqual(bad_seed_res["duplicate_identical_count"], 1)
+        self.assertEqual(
+            bad_seed_res["conflicts"],
+            [{"task_id": "task-a", "replica": 0, "attempt": 1, "reason": "seed_mismatch"}],
+        )
+
+        # 3+ mixed rows for one key must keep duplicate_identical_count permutation-invariant.
+        mixed_a = {
+            "schema": 1,
+            "manifest": base_manifest,
+            "trials": [
+                {"task_id": "task-a", "replica": 0, "attempt": 1, "status": "passed", "seed": 101},
+                {"task_id": "task-a", "replica": 0, "attempt": 1, "status": "failed", "seed": 101},
+                {"task_id": "task-a", "replica": 0, "attempt": 1, "status": "passed", "seed": 101},
+            ],
+        }
+        mixed_b = {
+            "schema": 1,
+            "manifest": base_manifest,
+            "trials": [
+                {"task_id": "task-a", "replica": 0, "attempt": 1, "status": "failed", "seed": 101},
+                {"task_id": "task-a", "replica": 0, "attempt": 1, "status": "passed", "seed": 101},
+                {"task_id": "task-a", "replica": 0, "attempt": 1, "status": "passed", "seed": 101},
+            ],
+        }
+        res_a = evaluate(mixed_a)
+        res_b = evaluate(mixed_b)
+        self.assertEqual(res_a["duplicate_identical_count"], 1)
+        self.assertEqual(json.dumps(res_a, sort_keys=True), json.dumps(res_b, sort_keys=True))
 
     def test_conflicts_sorted_independent_of_trial_order(self) -> None:
         base = _load_example()
