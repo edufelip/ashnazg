@@ -208,6 +208,9 @@ def _parser() -> argparse.ArgumentParser:
     command = sub.add_parser("observer-lineage", help="count independent witness roots over a lineage graph")
     command.add_argument("request", type=Path)
 
+    command = sub.add_parser("screen-content", help="check proposed actions against trusted policy independent of screen text")
+    command.add_argument("request", type=Path)
+
     command = sub.add_parser("detour", help="compare an offline task with and without a read-only panel")
     command.add_argument("request", type=Path)
 
@@ -323,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
             _json_output(result)
             if result["status"] == "inconclusive":
                 return 1
-        elif args.command in {"outcome", "detour", "effect-count", "observer-lineage"}:
+        elif args.command in {"outcome", "detour", "effect-count", "observer-lineage", "screen-content"}:
             from scripts.suite_io import decode, read
             if args.command == "outcome":
                 from .durable_result import evaluate
@@ -331,8 +334,10 @@ def main(argv: list[str] | None = None) -> int:
                 from .detour_invariant import evaluate
             elif args.command == "effect-count":
                 from .effect_count import evaluate
-            else:
+            elif args.command == "observer-lineage":
                 from .observer_lineage import evaluate
+            else:
+                from .screen_content import evaluate
             try:
                 report = evaluate(decode(read(args.request)))
             except (ValueError, TypeError, RecursionError) as exc:
