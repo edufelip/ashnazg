@@ -629,3 +629,31 @@ recovered retries separately without shrinking `planned_trials` or marking a
 task reliable after any failure, missing trial, or conflict. Both commands run
 offline (`live_execution: "not_performed"`) and return exit code 0 for
 `passed`, 1 for `failed` or `inconclusive`, and 2 for invalid input.
+
+## Export a private reproduction package and preview redacted attachments
+
+From a source checkout, preview redacted issue attachments and their withheld
+inventory using the [export preview fixture](../examples/debugging/export-preview.json):
+
+```sh
+python3 -B -m scripts.experience export-preview examples/debugging/export-preview.json
+```
+
+`export-preview` enforces an explicit `policy.public_fields` allowlist, strips
+URL userinfo/queries/fragments, local filesystem paths, emails, and credentials,
+sanitizes unsafe filenames, withholds raw unreviewed frames, free-form logs,
+audience-restricted files, unrecognized attachment types, and any artifact whose
+sanitizer raises an error, and builds `preview_text` and `export_sha256` from
+the same immutable redacted bytes (`preview_sha256 == export_sha256`). Exit
+codes are 0 for `passed`, 1 for `failed`, and 2 for invalid input.
+
+For cross-machine reproduction packages, `scripts.repro_bundle.run(request, adapter)`
+exports deterministic tar archives (`LocalArchiveAdapter`) containing only
+allowlisted relative files plus redacted events/expected state while recording
+private dependencies (such as APKs) by opaque alias and SHA-256 digest only.
+`inspect` (default) and `import` verify archive limits, path safety, symlink
+rejection, manifest completeness, and every member SHA-256 before extracting
+anything; missing private inputs are reported in `required_inputs` without
+fetching or substituting builds, and `finally:` closes only the acquired
+workspace while preserving unrelated sentinels. Both workflows run offline
+(`live_execution: "not_performed"`).
