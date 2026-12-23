@@ -783,6 +783,101 @@ class TestVerifiedTime(unittest.TestCase):
                 code = cli_main.main(["verified-time", str(link_path)])
             self.assertEqual(code, 2)
 
+    def test_trial_order_permutation_invariance(self):
+        phases_complete = _full_phases(0.0, action=20.0, verification=15.0, cleanup=3.0)
+        phases_no_cleanup = _full_phases(0.0, action=10.0, verification=10.0, cleanup=3.0)
+        del phases_no_cleanup["cleanup"]
+        trial_a = {
+            "trial_id": "t-a",
+            "host_id": "host1",
+            "case_id": "c1",
+            "seed": 1,
+            "attempt": 1,
+            "status": "passed",
+            "clock_domain": "host_monotonic_s",
+            "occupied_start_s": 0.0,
+            "occupied_end_s": 50.0,
+            "phases": phases_complete,
+        }
+        trial_b = {
+            "trial_id": "t-b",
+            "host_id": "host1",
+            "case_id": "c1",
+            "seed": 1,
+            "attempt": 1,
+            "status": "passed",
+            "clock_domain": "host_monotonic_s",
+            "occupied_start_s": 10.0,
+            "occupied_end_s": 60.0,
+            "phases": phases_no_cleanup,
+        }
+        res_ba = verified_time.evaluate(_base_request([copy.deepcopy(trial_b), copy.deepcopy(trial_a)]))
+        res_ab = verified_time.evaluate(_base_request([copy.deepcopy(trial_a), copy.deepcopy(trial_b)]))
+        self.assertEqual(
+            json.dumps(res_ba, sort_keys=True),
+            json.dumps(res_ab, sort_keys=True),
+        )
+
+    def test_compare_reports_rejects_malformed_payloads_with_value_error(self):
+        good = {
+            "first_frame_seconds": 5.0,
+            "end_to_end_seconds": 40.0,
+            "verified_work_per_occupied_hour": 80.0,
+        }
+        malformed_cases = (
+            None,
+            {"launch_to_first_frame_seconds": {"median_seconds": 5.0}},
+            {
+                "launch_to_first_frame_seconds": {"median_seconds": 5.0},
+                "end_to_end_seconds": None,
+            },
+        )
+        for bad in malformed_cases:
+            with self.assertRaises(ValueError):
+                verified_time.compare_reports(bad, good)
+            with self.assertRaises(ValueError):
+                verified_time.compare_reports(good, bad)
+
+    def test_conflicting_first_attempt_excludes_all_trials_in_group(self):
+        request = _base_request([
+            {
+                "trial_id": "t-pass",
+                "host_id": "host1",
+                "case_id": "c1",
+                "seed": 1,
+                "attempt": 1,
+                "status": "passed",
+                "clock_domain": "host_monotonic_s",
+                "occupied_start_s": 0.0,
+                "occupied_end_s": 40.0,
+                "phases": _full_phases(0.0),
+            },
+            {
+                "trial_id": "t-fail",
+                "host_id": "host1",
+                "case_id": "c1",
+                "seed": 1,
+                "attempt": 1,
+                "status": "failed",
+                "clock_domain": "host_monotonic_s",
+                "occupied_start_s": 40.0,
+                "occupied_end_s": 80.0,
+                "phases": _full_phases(40.0),
+            },
+        ])
+        result = verified_time.evaluate(request)
+        self.assertEqual(result["denominators"]["verified_first_attempt_cases"], 0)
+        exclusions = {e["trial_id"]: e["reason"] for e in result["exclusions"]}
+        self.assertEqual(exclusions, {"t-fail": "conflicting_first_attempt", "t-pass": "conflicting_first_attempt"})
+
+    def test_compare_reports_ignores_float_ulp_noise(self):
+        result = verified_time.compare_reports(
+            {"first_frame_seconds": 1.0, "end_to_end_seconds": 0.3},
+            {"first_frame_seconds": 1.0, "end_to_end_seconds": 0.1 + 0.2},
+        )
+        self.assertEqual(result["verdict"], "unchanged")
+        self.assertFalse(result["end_to_end_improved"])
+
 
 if __name__ == "__main__":
     unittest.main()

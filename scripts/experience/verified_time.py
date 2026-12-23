@@ -288,7 +288,7 @@ def _parse_trials(raw: Any) -> tuple[_Trial, ...]:
                 phases=phases,
             )
         )
-    return tuple(parsed)
+    return tuple(sorted(parsed, key=lambda trial: trial.trial_id))
 
 
 def _parse_calibration(raw: Any, observed_domains: set[str]) -> _Calibration | None:
@@ -387,10 +387,14 @@ def _summarize(values: list[float], missing_count: int) -> dict[str, Any]:
     }
 
 
-def _extract_metrics(payload: dict[str, Any]) -> dict[str, float | None]:
-    if "launch_to_first_frame_seconds" in payload and isinstance(
-        payload["launch_to_first_frame_seconds"], dict
-    ):
+def _extract_metrics(payload: Any, label: str) -> dict[str, float | None]:
+    if not isinstance(payload, dict):
+        raise ValueError(f"{label} must be an object")
+    if "launch_to_first_frame_seconds" in payload:
+        if not isinstance(payload["launch_to_first_frame_seconds"], dict) or not isinstance(
+            payload.get("end_to_end_seconds"), dict
+        ):
+            raise ValueError(f"{label} report summary fields must be objects")
         return {
             "first_frame_seconds": payload["launch_to_first_frame_seconds"].get("median_seconds"),
             "end_to_end_seconds": payload["end_to_end_seconds"].get("median_seconds"),
@@ -415,8 +419,8 @@ def compare_reports(
 ) -> dict[str, Any]:
     """Compare baseline and candidate timing metrics without masking regressions."""
 
-    base = _extract_metrics(baseline)
-    cand = _extract_metrics(candidate)
+    base = _extract_metrics(baseline, "baseline")
+    cand = _extract_metrics(candidate, "candidate")
     base_ff = _validate_metric(base["first_frame_seconds"], "baseline.first_frame_seconds")
     cand_ff = _validate_metric(cand["first_frame_seconds"], "candidate.first_frame_seconds")
     base_e2e = _validate_metric(base["end_to_end_seconds"], "baseline.end_to_end_seconds")
@@ -430,24 +434,29 @@ def compare_reports(
 
     ff_delta = (cand_ff - base_ff) if (cand_ff is not None and base_ff is not None) else None
     e2e_delta = (cand_e2e - base_e2e) if (cand_e2e is not None and base_e2e is not None) else None
-    first_frame_improved = ff_delta is not None and ff_delta < 0.0
+    first_frame_improved = (
+        cand_ff is not None
+        and base_ff is not None
+        and cand_ff < base_ff
+        and not math.isclose(cand_ff, base_ff, rel_tol=0.0, abs_tol=1e-9)
+    )
 
     if cand_e2e is None or base_e2e is None:
         verdict = "inconclusive"
         reason = "missing_end_to_end_measurement"
         end_to_end_improved = False
+    elif math.isclose(cand_e2e, base_e2e, rel_tol=0.0, abs_tol=1e-9):
+        verdict = "unchanged"
+        reason = "end_to_end_unchanged"
+        end_to_end_improved = False
     elif cand_e2e > base_e2e:
         verdict = "regression"
         reason = "end_to_end_slower"
         end_to_end_improved = False
-    elif cand_e2e < base_e2e:
+    else:
         verdict = "improved"
         reason = "end_to_end_faster"
         end_to_end_improved = True
-    else:
-        verdict = "unchanged"
-        reason = "end_to_end_unchanged"
-        end_to_end_improved = False
 
     return {
         "baseline_first_frame_seconds": base_ff,
@@ -635,7 +644,8 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         if len(group) > 1:
             has_non_pass = any(t.status != "passed" for t in group)
             reason = "conflicting_first_attempt" if has_non_pass else "duplicate_first_attempt"
-            for extra in group[1:]:
+            excluded = group if has_non_pass else group[1:]
+            for extra in excluded:
                 exclusions.append({
                     "trial_id": extra.trial_id,
                     "case_id": extra.case_id,
