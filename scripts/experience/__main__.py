@@ -220,13 +220,15 @@ def _parser() -> argparse.ArgumentParser:
     command = sub.add_parser("export-preview", help="preview redacted issue export artifacts and withheld inventory")
     command.add_argument("request", type=Path)
 
+    command = sub.add_parser("claim-registry", help="evaluate per-claim backend qualification, expiration, and routing")
+    command.add_argument("request", type=Path)
+
     command = sub.add_parser("edit-plan", help="classify changed files into refresh, restart, reinstall, or native rebuild")
     command.add_argument("request", type=Path)
 
     command = sub.add_parser("static-review", help="package an offline static PR review walkthrough and optional HTML")
     command.add_argument("request", type=Path)
     command.add_argument("--html", type=Path, help="write a self-contained zero-network HTML review")
-
     command = sub.add_parser("detour", help="compare an offline task with and without a read-only panel")
     command.add_argument("request", type=Path)
 
@@ -351,6 +353,7 @@ def main(argv: list[str] | None = None) -> int:
             "check-sensitivity",
             "reliability",
             "export-preview",
+            "claim-registry",
             "edit-plan",
         }:
             from scripts.suite_io import decode, read
@@ -370,6 +373,8 @@ def main(argv: list[str] | None = None) -> int:
                 from .reliability import evaluate
             elif args.command == "export-preview":
                 from .export_preview import evaluate
+            elif args.command == "claim-registry":
+                from .claim_registry import evaluate
             else:
                 from .edit_plan import evaluate
             try:
