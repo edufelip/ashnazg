@@ -236,6 +236,9 @@ def _parser() -> argparse.ArgumentParser:
     command = sub.add_parser("provider-matrix", help="evaluate offline social provider capability eligibility")
     command.add_argument("request", type=Path)
 
+    command = sub.add_parser("retirement-audit", help="check legacy emulator and runner retirement readiness across live branches")
+    command.add_argument("request", type=Path)
+
     command = sub.add_parser("media-preview", help="project local media bounds onto platform safe areas and optional SVG")
     command.add_argument("request", type=Path)
     command.add_argument("--svg", type=Path, help="write an escaped, zero-network SVG safe-area overlay")
@@ -368,6 +371,7 @@ def main(argv: list[str] | None = None) -> int:
             "edit-plan",
             "verified-time",
             "provider-matrix",
+            "retirement-audit",
         }:
             from scripts.suite_io import decode, read
             if args.command == "outcome":
@@ -392,8 +396,10 @@ def main(argv: list[str] | None = None) -> int:
                 from .edit_plan import evaluate
             elif args.command == "verified-time":
                 from .verified_time import evaluate
-            else:
+            elif args.command == "provider-matrix":
                 from .provider_matrix import evaluate
+            else:
+                from .retirement_audit import evaluate
             try:
                 report = evaluate(decode(read(args.request)))
             except (ValueError, TypeError, RecursionError) as exc:
