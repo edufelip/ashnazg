@@ -186,6 +186,68 @@ class StaticReviewTests(unittest.TestCase):
             self.assertNotIn(leaked, msg1)
             self.assertNotIn(leaked, doc)
 
+    def test_failure_case_scrubs_escaped_quotes_in_json_secrets_and_auth(self) -> None:
+        req = _worked_request()
+        req["cases"][0]["events"][0]["message"] = (
+            '{"Authorization": "Digest username=\\"Mufasa\\", realm=\\"test@host.com\\", response=\\"6629fae49\\"", "ok": true}'
+        )
+        req["cases"][0]["events"][1]["message"] = (
+            '{"api_key": "foo\\"bar-secret", "token": "escaped\\\\", "keep": "ok"}'
+        )
+        req["cases"][1]["events"][0]["message"] = 'Bearer "foo\\"bar-tok"'
+        report = static_review.evaluate(req)
+        msg0 = report["cases"][0]["events"][0]["message"]
+        msg1 = report["cases"][0]["events"][1]["message"]
+        msg2 = report["cases"][1]["events"][0]["message"]
+        doc = static_review.render_html(report)
+
+        self.assertIn('"ok": true', msg0)
+        parsed0 = json.loads(msg0)
+        self.assertEqual(parsed0, {"Authorization": "<redacted>", "ok": True})
+        for leaked in ("Mufasa", "test@host.com", "6629fae49"):
+            self.assertNotIn(leaked, msg0)
+            self.assertNotIn(leaked, doc)
+
+        self.assertIn('"keep": "ok"', msg1)
+        parsed1 = json.loads(msg1)
+        self.assertEqual(
+            parsed1,
+            {"api_key": "<redacted>", "token": "<redacted>", "keep": "ok"},
+        )
+        for leaked in ("bar-secret", "escaped"):
+            self.assertNotIn(leaked, msg1)
+            self.assertNotIn(leaked, doc)
+
+        self.assertNotIn("bar-tok", msg2)
+        self.assertNotIn("bar-tok", doc)
+
+    def test_failure_case_scrubs_prefixed_and_suffixed_secret_keys(self) -> None:
+        req = _worked_request()
+        req["cases"][0]["events"][0]["message"] = (
+            '{"x-api-key": "hdr-secret-1", "access_token": "tok-secret-2", "ok": true}'
+        )
+        req["cases"][0]["events"][1]["message"] = (
+            "x-api-key: hdr-secret-3 access_token=tok-secret-4 tokenize input"
+        )
+        report = static_review.evaluate(req)
+        msg0 = report["cases"][0]["events"][0]["message"]
+        msg1 = report["cases"][0]["events"][1]["message"]
+        doc = static_review.render_html(report)
+
+        self.assertIn('"ok": true', msg0)
+        self.assertEqual(
+            json.loads(msg0),
+            {"x-api-key": "<redacted>", "access_token": "<redacted>", "ok": True},
+        )
+        for leaked in ("hdr-secret-1", "tok-secret-2"):
+            self.assertNotIn(leaked, msg0)
+            self.assertNotIn(leaked, doc)
+
+        self.assertIn("tokenize input", msg1)
+        for leaked in ("hdr-secret-3", "tok-secret-4"):
+            self.assertNotIn(leaked, msg1)
+            self.assertNotIn(leaked, doc)
+
     def test_project_independence_write_html_atomic_outside_repo(self) -> None:
         report = static_review.evaluate(_worked_request())
         doc = static_review.render_html(report)
@@ -368,6 +430,94 @@ class StaticReviewTests(unittest.TestCase):
                 code = cli_main(["static-review", str(bad_path)])
         self.assertEqual(code, 2)
         self.assertNotIn(secret, stderr.getvalue())
+
+    def test_scrubs_urls_with_json_escapes_and_unclosed_quotes(self) -> None:
+        cases = [
+            (
+                '{"api_key": "https://example.com/?k=1\\"secret-tail", "ok": true}',
+                {"api_key": "<redacted>", "ok": True},
+                "secret-tail",
+            ),
+            (
+                '{"Authorization": "Bearer https://example.com/?k=1\\"secret-tail", "ok": true}',
+                {"Authorization": "<redacted>", "ok": True},
+                "secret-tail",
+            ),
+            (
+                '{"api_key": "//example.com/a\\"secret-tail", "ok": true}',
+                {"api_key": "<redacted>", "ok": True},
+                "secret-tail",
+            ),
+            (
+                '{"api_key": "https://example.com/a\\\\", "ok": true}',
+                {"api_key": "<redacted>", "ok": True},
+                None,
+            ),
+        ]
+        for raw, expected, leaked in cases:
+            with self.subTest(raw=raw):
+                req = _worked_request()
+                req["cases"][0]["events"][0]["message"] = raw
+                report = static_review.evaluate(req)
+                msg = report["cases"][0]["events"][0]["message"]
+                doc = static_review.render_html(report)
+                self.assertEqual(json.loads(msg), expected)
+                if leaked is not None:
+                    self.assertNotIn(leaked, msg)
+                    self.assertNotIn(leaked, doc)
+
+        with self.subTest(case="query_params_redacted_in_one_shot"):
+            req = _worked_request()
+            req["cases"][0]["events"][0]["message"] = (
+                "GET https://example.com/path?token=secret123&next=abc"
+            )
+            report = static_review.evaluate(req)
+            msg = report["cases"][0]["events"][0]["message"]
+            doc = static_review.render_html(report)
+            self.assertEqual(msg, "GET <redacted-url>")
+            self.assertNotIn("secret123", msg)
+            self.assertNotIn("next=abc", msg)
+            self.assertNotIn("secret123", doc)
+            self.assertNotIn("next=abc", doc)
+
+        with self.subTest(case="unclosed_quoted_secret"):
+            req = _worked_request()
+            req["cases"][0]["events"][0]["message"] = '{"api_key": "unclosed-secret'
+            report = static_review.evaluate(req)
+            msg = report["cases"][0]["events"][0]["message"]
+            doc = static_review.render_html(report)
+            self.assertNotIn("unclosed-secret", msg)
+            self.assertNotIn("unclosed-secret", doc)
+
+        dangling_cases = [
+            ('{"api_key": "unclosed-secret\\', "unclosed-secret"),
+            ('Bearer "unclosed-tok\\', "unclosed-tok"),
+            ('Authorization: Bearer "unclosed-tok\\', "unclosed-tok"),
+            ("api_key='unclosed-sq-secret\\", "unclosed-sq-secret"),
+        ]
+        for raw, leaked in dangling_cases:
+            with self.subTest(case="dangling_backslash", raw=raw):
+                req = _worked_request()
+                req["cases"][0]["events"][0]["message"] = raw
+                report = static_review.evaluate(req)
+                msg = report["cases"][0]["events"][0]["message"]
+                doc = static_review.render_html(report)
+                self.assertNotIn(leaked, msg)
+                self.assertNotIn(leaked, doc)
+
+        with self.subTest(case="escaped_newline_in_json_secret"):
+            req = _worked_request()
+            req["cases"][0]["events"][0]["message"] = (
+                '{"api_key": "line1\\\nline2-secret", "ok": true}'
+            )
+            report = static_review.evaluate(req)
+            msg = report["cases"][0]["events"][0]["message"]
+            doc = static_review.render_html(report)
+            self.assertNotIn("line1", msg)
+            self.assertNotIn("line2-secret", msg)
+            self.assertNotIn("line1", doc)
+            self.assertNotIn("line2-secret", doc)
+            self.assertIn('"ok": true', msg)
 
 
 if __name__ == "__main__":
