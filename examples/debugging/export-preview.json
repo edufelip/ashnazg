@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "audience": "public_issue",
+  "expiry_hours": 168,
+  "policy": {
+    "public_fields": ["status", "step", "duration_ms", "summary", "route"],
+    "private_fields": ["debug_note"],
+    "frame_policy": "omit"
+  },
+  "artifacts": [
+    {
+      "id": "url-checkout",
+      "type": "url",
+      "filename": "url-TEST_SECRET_719.txt",
+      "content": "https://user:TEST_SECRET_719@example.invalid/checkout?token=TEST_SECRET_719#frag",
+      "audience": "public_issue"
+    },
+    {
+      "id": "trace-login",
+      "type": "trace",
+      "filename": "trace-login.json",
+      "content": {
+        "step": "submit",
+        "duration_ms": 42,
+        "status": "failed",
+        "debug_note": "raw token=TEST_SECRET_719"
+      },
+      "audience": "public_issue"
+    },
+    {
+      "id": "frame-screen",
+      "type": "frame",
+      "filename": "frame-TEST_SECRET_719.png",
+      "content": {
+        "summary": "TEST_SECRET_719 visible on screen"
+      },
+      "audience": "public_issue",
+      "reviewed": false
+    }
+  ]
+}
