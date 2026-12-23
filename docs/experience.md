@@ -748,3 +748,33 @@ distinct checks (failing stale source collections even when `guest_built: true`)
 while proposing minimal read-only fixes (`files_modified: 0`). Both tools run
 offline (`live_execution: "not_performed"`) and return exit code 0 for
 ready/passed, 1 for blocked/unknown/failed, and 2 for invalid input.
+
+## Check provider capability eligibility and preview campaign media locally
+
+From a source checkout, evaluate social provider capability eligibility using
+[provider-matrix.json](../examples/social/provider-matrix.json) or project
+local still-frame safe areas and captions using
+[media-preview.json](../examples/social/media-preview.json):
+
+```sh
+python3 -B -m scripts.experience provider-matrix examples/social/provider-matrix.json
+python3 -B -m scripts.experience media-preview examples/social/media-preview.json --svg /tmp/preview.svg
+```
+
+`provider-matrix` evaluates a dated local rules table (or caller-supplied
+`policy_rules`) in strict order: policy freshness/completeness first, provider
+audience and account-class restrictions before account permissions and user
+approvals, and credential-free local previews/exports without account
+connections. Ineligible internal uploaders stay `unavailable` with a
+`human_export_alternative` even when every scope and approval is granted, and
+no remote write tool is exposed (`outbound_requests: 0`,
+`remote_write_exposed: false`).
+
+`media-preview` normalizes 0°/90°/180°/270° source rotations before projecting
+source rectangles through separate `scale_to_cover` and `scale_to_fit` passes
+onto versioned platform safe-area guides (or custom guides), flags clipped
+edges and overlapping regions with exact coordinates, treats unknown guides or
+absent caption bounds as `unassessed` (`needs_review: true`), and emits an
+escaped, zero-script, zero-network SVG overlay via `--svg`. Both commands run
+offline (`live_execution: "not_performed"`) and return exit code 0 for
+`passed`, 1 for `failed` or `inconclusive`, and 2 for invalid input.

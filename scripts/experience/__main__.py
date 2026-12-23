@@ -229,6 +229,14 @@ def _parser() -> argparse.ArgumentParser:
     command = sub.add_parser("static-review", help="package an offline static PR review walkthrough and optional HTML")
     command.add_argument("request", type=Path)
     command.add_argument("--html", type=Path, help="write a self-contained zero-network HTML review")
+
+    command = sub.add_parser("provider-matrix", help="evaluate offline social provider capability eligibility")
+    command.add_argument("request", type=Path)
+
+    command = sub.add_parser("media-preview", help="project local media bounds onto platform safe areas and optional SVG")
+    command.add_argument("request", type=Path)
+    command.add_argument("--svg", type=Path, help="write an escaped, zero-network SVG safe-area overlay")
+
     command = sub.add_parser("detour", help="compare an offline task with and without a read-only panel")
     command.add_argument("request", type=Path)
 
@@ -355,6 +363,7 @@ def main(argv: list[str] | None = None) -> int:
             "export-preview",
             "claim-registry",
             "edit-plan",
+            "provider-matrix",
         }:
             from scripts.suite_io import decode, read
             if args.command == "outcome":
@@ -375,6 +384,8 @@ def main(argv: list[str] | None = None) -> int:
                 from .export_preview import evaluate
             elif args.command == "claim-registry":
                 from .claim_registry import evaluate
+            elif args.command == "provider-matrix":
+                from .provider_matrix import evaluate
             else:
                 from .edit_plan import evaluate
             try:
@@ -393,6 +404,17 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("invalid static-review request") from exc
             if args.html is not None:
                 write_html_atomic(args.html, render_html(report))
+            _json_output(report)
+            return 0 if report["outcome"] == "passed" else 1
+        elif args.command == "media-preview":
+            from scripts.suite_io import decode, read
+            from .media_preview import evaluate, render_svg, write_svg_atomic
+            try:
+                report = evaluate(decode(read(args.request)))
+            except (ValueError, TypeError, RecursionError) as exc:
+                raise ValueError("invalid media-preview request") from exc
+            if args.svg is not None and report.get("guide") is not None:
+                write_svg_atomic(args.svg, render_svg(report))
             _json_output(report)
             return 0 if report["outcome"] == "passed" else 1
         elif args.command == "import-results":
