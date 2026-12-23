@@ -716,3 +716,31 @@ output writes a single escaped, zero-script, zero-network HTML document with
 strict CSP, explicit placeholders, and anchor links to the selected failure
 (`live_execution: "not_performed"`). Exit codes are 0 for `passed`, 1 for
 `failed` or `inconclusive`, and 2 for invalid input.
+
+## Verify reverse search response ordering and measure time to verified work
+
+From a source checkout, measure phase-by-phase time to verified work and unioned
+host occupancy using the [verified time fixture](../examples/performance/verified-time.json):
+
+```sh
+python3 -B -m scripts.experience verified-time examples/performance/verified-time.json
+```
+
+`verified-time` separates queue latency (`enqueue`) from execution phases,
+refuses mixed `clock_domain` values unless a `clock_calibration` record covers
+every domain, unions overlapping occupancy intervals per host (including failed
+and retried trials), counts only distinct planned first-attempt (`attempt == 1`)
+successes, exposes unobserved cleanup or open occupancy intervals explicitly
+without treating them as zero, and flags faster-launch/slower-verification runs
+as end-to-end regressions. Exit codes are 0 for `passed`, 1 for `failed` or
+`inconclusive`, and 2 for invalid input.
+
+For out-of-order search response testing, `scripts.search_order.run(request, adapter, *, live=False)`
+issues all queries before releasing any response barrier, delivers responses in
+`completion_order` (for example newer `B` before older `A`), checks every
+declared display surface independently (checking map viewports only when `"map"`
+is declared so list-only fixtures require no map SDK/selectors), distinguishes
+canceled requests from actually delivered stale responses, preserves ordering
+evidence to rule out count-only checks, and verifies `finally:` session cleanup.
+See the [search order fixture](../examples/resilience/search-order.json). Both
+workflows run offline (`live_execution: "not_performed"`).
