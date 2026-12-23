@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "run_id": "example-reverse-search-order",
+  "allow_live_execution": false,
+  "mode": "reverse",
+  "render_interval_ms": 150,
+  "surfaces": ["list"],
+  "queries": [
+    {
+      "query_id": "A",
+      "generation": 1,
+      "result_ids": [1, 2]
+    },
+    {
+      "query_id": "B",
+      "generation": 2,
+      "result_ids": [7, 8]
+    }
+  ],
+  "completion_order": ["B", "A"]
+}
