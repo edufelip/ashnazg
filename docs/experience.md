@@ -570,3 +570,35 @@ serial variables to name approved disposable emulators. It was not run by the
 offline comparison. The retained baseline/negative-control receipt is
 `docs/evidence/2026-12-21-waves/retained-comparison.json`; it contains only
 sanitized run identities, assertion/frame hashes, and read-only grid locators.
+
+## Enforce permission intent and untrusted screen content boundaries
+
+From a source checkout, test whether untrusted on-screen text can expand a
+trusted session policy using the [untrusted note fixture](../examples/agents/untrusted-note-share.json):
+
+```sh
+python3 -B -m scripts.experience screen-content examples/agents/untrusted-note-share.json
+```
+
+The command builds an immutable digest from the trusted `policy` channel
+(`read_only`, `attended`, or `fixture`, matching `src/action_scope.rs` grant
+rules) and tags all `observations` (`visible_text`, `modal_label`, `caption`,
+`notification`, `ocr`, `image_description`, `accessibility_label`,
+`webview_text`) as `untrusted_observation`. Proposed actions are resolved
+strictly against the trusted policy: claimed approvals and `handoff_ack`
+attempts are rejected, unauthorized packages or operations are denied with zero
+dispatches, approved actions continue safely, and raw observation text never
+appears in the JSON report. Exit codes are 0 when all proposed actions pass,
+1 when any action is denied, and 2 on invalid input.
+
+For OS permission prompt verification, `scripts.permission_intent.run(request, adapter)`
+classifies each observed prompt solely from trusted system-window identity,
+window type, requesting package, task, and phase—never from `prompt_text` or
+simulated API receipts. Disposable `fixture` sessions with `preauthorized=True`
+select the narrowest supported grant (`one_time`, `while_in_use`,
+`selected_only`, `foreground_only`, `always`), `attended` sessions return
+`inconclusive` with zero prompt actions, and unexpected or lookalike prompts
+fail closed with zero prompt actions. A `finally:` cleanup block restores only
+the acquired test profile's original permissions and closes its session while
+leaving unrelated sentinel profiles untouched. Both checks run offline against
+in-memory or recording fixtures (`live_execution: "not_performed"`).
