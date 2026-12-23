@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "run_id": "shadow-run-2026-12-23-001",
+  "allow_live_execution": false,
+  "fixture": {
+    "package": "dev.ashnazg.fixture",
+    "apk_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "trusted": true,
+    "abi": "arm64-v8a",
+    "requires": [
+      "single_process",
+      "secondary_process"
+    ],
+    "required_services": [],
+    "splits": [
+      "base"
+    ]
+  },
+  "reference": {
+    "backend_id": "avd-api35",
+    "status": "passed",
+    "launch_ms": 1420.5,
+    "assertions": {
+      "counter_visible": "passed",
+      "secondary_worker_synced": "passed"
+    },
+    "semantics_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "pixel_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "recorded_effects": [
+      "file:counter.state",
+      "ipc:secondary_worker"
+    ]
+  },
+  "engines": [
+    {
+      "engine_id": "aglose-apksim",
+      "engine_family": "aglose-apksim",
+      "pinned_version": "ecef6887e70aec5956236e31c6fa78b61a5208f5",
+      "license": "Apache-2.0",
+      "license_approved": true,
+      "host_supported": true,
+      "config_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "supported_abis": [
+        "arm64-v8a",
+        "x86_64"
+      ],
+      "supported_capabilities": [
+        "single_process"
+      ],
+      "supported_services": [],
+      "supported_splits": [
+        "base"
+      ]
+    },
+    {
+      "engine_id": "google-apksim",
+      "engine_family": "google-apksim",
+      "pinned_version": "android apksim 0.1.0",
+      "license": "Android-SDK-Preview",
+      "license_approved": true,
+      "host_supported": true,
+      "config_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "supported_abis": [
+        "arm64-v8a"
+      ],
+      "supported_capabilities": [
+        "single_process",
+        "secondary_process"
+      ],
+      "supported_services": [],
+      "supported_splits": [
+        "base"
+      ]
+    }
+  ]
+}

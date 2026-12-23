@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "current_runtimes": {
+    "guest-android": "guest-runtime-1.0",
+    "physical-android": "physical-runtime-1.0"
+  },
+  "registry": {
+    "registry_version": 1,
+    "entries": [
+      {
+        "entry_id": "entry-guest-login-001",
+        "claim_id": "login",
+        "app_id": "com.example.fixtureapp",
+        "build_fingerprint": "sha256:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+        "backend_id": "guest-android",
+        "runtime_version": "guest-runtime-1.0",
+        "device_class": "guest",
+        "observation_method": "real_ui_and_storage",
+        "dependencies": {
+          "sdk": "35"
+        },
+        "candidate_status": "passed",
+        "reference_status": "passed",
+        "matched": true,
+        "comparison_id": "cmp-guest-login-001",
+        "receipts": [
+          {
+            "path": "receipts/guest-login-001.json",
+            "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+          }
+        ],
+        "reset_complete": true
+      },
+      {
+        "entry_id": "entry-guest-camera-sim-001",
+        "claim_id": "optical_camera",
+        "app_id": "com.example.fixtureapp",
+        "build_fingerprint": "sha256:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+        "backend_id": "guest-android",
+        "runtime_version": "guest-runtime-1.0",
+        "device_class": "guest",
+        "observation_method": "simulated_camera",
+        "dependencies": {
+          "sdk": "35"
+        },
+        "candidate_status": "passed",
+        "reference_status": "passed",
+        "matched": true,
+        "comparison_id": "cmp-guest-camera-sim-001",
+        "receipts": [
+          {
+            "path": "receipts/guest-camera-sim-001.json",
+            "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+          }
+        ],
+        "reset_complete": true
+      },
+      {
+        "entry_id": "entry-physical-camera-001",
+        "claim_id": "optical_camera",
+        "app_id": "com.example.fixtureapp",
+        "build_fingerprint": "sha256:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+        "backend_id": "physical-android",
+        "runtime_version": "physical-runtime-1.0",
+        "device_class": "physical_device",
+        "observation_method": "optical_sensor",
+        "dependencies": {
+          "sdk": "35"
+        },
+        "candidate_status": "passed",
+        "reference_status": "passed",
+        "matched": true,
+        "comparison_id": "cmp-physical-camera-001",
+        "receipts": [
+          {
+            "path": "receipts/physical-camera-001.json",
+            "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+          }
+        ],
+        "reset_complete": true
+      },
+      {
+        "entry_id": "entry-physical-integrity-001",
+        "claim_id": "device_integrity",
+        "app_id": "com.example.fixtureapp",
+        "build_fingerprint": "sha256:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+        "backend_id": "physical-android",
+        "runtime_version": "physical-runtime-1.0",
+        "device_class": "physical_device",
+        "observation_method": "hardware_attestation",
+        "dependencies": {
+          "sdk": "35"
+        },
+        "candidate_status": "passed",
+        "reference_status": "passed",
+        "matched": true,
+        "comparison_id": "cmp-physical-integrity-001",
+        "receipts": [
+          {
+            "path": "receipts/physical-integrity-001.json",
+            "sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+          }
+        ],
+        "reset_complete": true
+      }
+    ]
+  },
+  "requests": [
+    {
+      "claim_id": "login",
+      "app_id": "com.example.fixtureapp",
+      "build_fingerprint": "sha256:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+      "required_observation_method": "real_ui_and_storage",
+      "current_dependencies": {
+        "sdk": "35"
+      }
+    },
+    {
+      "claim_id": "optical_camera",
+      "app_id": "com.example.fixtureapp",
+      "build_fingerprint": "sha256:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+      "required_observation_method": "optical_sensor",
+      "current_dependencies": {
+        "sdk": "35"
+      },
+      "fallback_device_class": "physical_device"
+    },
+    {
+      "claim_id": "device_integrity",
+      "app_id": "com.example.fixtureapp",
+      "build_fingerprint": "sha256:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+      "required_observation_method": "hardware_attestation",
+      "current_dependencies": {
+        "sdk": "35"
+      },
+      "fallback_device_class": "physical_device"
+    }
+  ]
+}
