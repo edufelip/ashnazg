@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "assertions": [
+    "check_durable_write",
+    "check_owner_scope",
+    "check_single_commit",
+    "check_fresh_read"
+  ],
+  "fault_assertions": {
+    "dropped_write": "check_durable_write",
+    "wrong_owner": "check_owner_scope",
+    "duplicate_commit": "check_single_commit",
+    "stale_cache": "check_fresh_read"
+  },
+  "clean_control": {
+    "status": "passed",
+    "assertions": [
+      {"id": "check_durable_write", "status": "passed"},
+      {"id": "check_owner_scope", "status": "passed"},
+      {"id": "check_single_commit", "status": "passed"},
+      {"id": "check_fresh_read", "status": "passed"}
+    ],
+    "fired_faults": []
+  },
+  "injections": [
+    {
+      "fault_id": "dropped_write",
+      "fired": true,
+      "status": "failed",
+      "attempt": 1,
+      "assertions": [
+        {"id": "check_durable_write", "status": "failed"},
+        {"id": "check_owner_scope", "status": "passed"},
+        {"id": "check_single_commit", "status": "passed"},
+        {"id": "check_fresh_read", "status": "passed"}
+      ]
+    },
+    {
+      "fault_id": "wrong_owner",
+      "fired": true,
+      "status": "failed",
+      "attempt": 1,
+      "assertions": [
+        {"id": "check_durable_write", "status": "passed"},
+        {"id": "check_owner_scope", "status": "failed"},
+        {"id": "check_single_commit", "status": "passed"},
+        {"id": "check_fresh_read", "status": "passed"}
+      ]
+    },
+    {
+      "fault_id": "duplicate_commit",
+      "fired": true,
+      "status": "passed",
+      "attempt": 1,
+      "assertions": [
+        {"id": "check_durable_write", "status": "passed"},
+        {"id": "check_owner_scope", "status": "passed"},
+        {"id": "check_single_commit", "status": "passed"},
+        {"id": "check_fresh_read", "status": "passed"}
+      ]
+    },
+    {
+      "fault_id": "stale_cache",
+      "fired": true,
+      "status": "failed",
+      "attempt": 1,
+      "assertions": [
+        {"id": "check_durable_write", "status": "passed"},
+        {"id": "check_owner_scope", "status": "passed"},
+        {"id": "check_single_commit", "status": "passed"},
+        {"id": "check_fresh_read", "status": "failed"}
+      ]
+    }
+  ]
+}

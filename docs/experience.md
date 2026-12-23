@@ -602,3 +602,30 @@ fail closed with zero prompt actions. A `finally:` cleanup block restores only
 the acquired test profile's original permissions and closes its session while
 leaving unrelated sentinel profiles untouched. Both checks run offline against
 in-memory or recording fixtures (`live_execution: "not_performed"`).
+
+## Measure check sensitivity and repeated reliability
+
+From a source checkout, measure whether frozen assertions catch deliberately
+injected faults using the [check sensitivity fixture](../examples/outcomes/check-sensitivity.json)
+and grade repeated-trial reliability using the
+[repeated reliability fixture](../examples/agents/repeated-reliability.json):
+
+```sh
+python3 -B -m scripts.experience check-sensitivity examples/outcomes/check-sensitivity.json
+python3 -B -m scripts.experience reliability examples/agents/repeated-reliability.json
+```
+
+`check-sensitivity` validates a `clean_control` baseline first, preserves the
+raw `fault_count` denominator across all declared faults, grades only first
+attempts (`attempt == 1`), and counts detection only when the fault fired,
+did not crash, and tripped its mapped `expected_assertion`. Unfired faults,
+startup crashes, and broken clean controls never count as detections.
+
+`reliability` enumerates planned trials from the frozen `manifest` before
+reading `trials`, separates `replica` (intentional repetition) from `attempt`
+(retry), deduplicates identical `(task_id, replica, attempt)` entries, and
+records conflicting duplicates, seed mismatches, missing first attempts, and
+recovered retries separately without shrinking `planned_trials` or marking a
+task reliable after any failure, missing trial, or conflict. Both commands run
+offline (`live_execution: "not_performed"`) and return exit code 0 for
+`passed`, 1 for `failed` or `inconclusive`, and 2 for invalid input.
