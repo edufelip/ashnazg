@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "actor": "A",
+  "operation": "op9",
+  "expected_effects": 1,
+  "accepted_attempts": 1,
+  "reply_status": "lost",
+  "observer_available": true,
+  "window_complete": true,
+  "rows": 1,
+  "events": [
+    "commit1",
+    "commit1",
+    "commit2"
+  ]
+}
