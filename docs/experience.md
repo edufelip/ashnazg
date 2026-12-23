@@ -806,3 +806,39 @@ absent caption bounds as `unassessed` (`needs_review: true`), and emits an
 escaped, zero-script, zero-network SVG overlay via `--svg`. Both commands run
 offline (`live_execution: "not_performed"`) and return exit code 0 for
 `passed`, 1 for `failed` or `inconclusive`, and 2 for invalid input.
+
+## Isolate account workspaces and audit legacy runner retirement readiness
+
+From a source checkout, verify account-bound workspace isolation using
+[account-binding.json](../examples/social/account-binding.json) or audit
+whether legacy emulators and self-hosted runners can be retired across live
+branches using
+[retirement-audit-keep.json](../examples/ci/retirement-audit-keep.json) and
+[retirement-audit-eligible.json](../examples/ci/retirement-audit-eligible.json):
+
+```sh
+python3 -B -m scripts.account_binding examples/social/account-binding.json
+python3 -B -m scripts.experience retirement-audit examples/ci/retirement-audit-keep.json
+python3 -B -m scripts.experience retirement-audit examples/ci/retirement-audit-eligible.json
+```
+
+`scripts.account_binding.run(request, adapter, *, live=False)` pins each
+workspace to a distinct storage root, session namespace, and immutable
+expected alias, forbids pooling signed-in profiles, verifies authenticated
+identity from an approved provider integration or controlled double before
+compose and again before sensitive actions (never trusting display names,
+avatars, or cached screens), requires fresh owner confirmation to rebind,
+persists only opaque aliases in reports, and cleans up only acquired handles in
+`finally:`.
+
+`retirement-audit` traverses supplied workflow trees, local reusable workflows,
+and referenced scripts across all active refs without switching branches
+(`load_git_ref_trees` reads Git trees read-only), distinguishes real emulator
+launches, manual fallbacks, documentation mentions, and unresolved references,
+propagates shared asset dependencies (such as an AVD keeping a shared SDK),
+verifies per-ref policy, full-suite revision-pinned receipts, ownership, runner
+observability, inactivity, and rollback docs, and returns an advisory `keep` or
+`eligible_for_review` verdict (`devices_deleted: 0`, `triggers_modified: 0`).
+Both tools run offline (`live_execution: "not_performed"`) and return exit code
+0 for passed/eligible, 1 for failed/locked/keep/inconclusive, and 2 for invalid
+input.

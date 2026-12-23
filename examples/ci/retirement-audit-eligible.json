@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "refs": {
+    "next": {
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "files": {
+        "android.yml": "name: Android\non:\n  push:\njobs:\n  smoke_android:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo running ashnazg\n",
+        "docs/migration.md": "Historical note: avd and android-emulator-runner were retired.\n"
+      }
+    },
+    "stable": {
+      "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "files": {
+        "android.yml": "name: Android\non:\n  push:\njobs:\n  manual_android:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo running ashnazg\n"
+      }
+    }
+  },
+  "assets": [
+    {
+      "asset_id": "avd_api35",
+      "kind": "avd",
+      "owner": "platform-ci",
+      "patterns": ["avdmanager", "avd", "android-emulator-runner"],
+      "depends_on": ["shared_android_sdk"],
+      "observable": true,
+      "confirmed_inactive": true,
+      "rollback_documented": true,
+      "rollback_doc": "docs/rollback.md"
+    },
+    {
+      "asset_id": "shared_android_sdk",
+      "kind": "sdk",
+      "owner": "platform-ci",
+      "patterns": ["shared_android_sdk_legacy"],
+      "depends_on": [],
+      "observable": true,
+      "confirmed_inactive": true,
+      "rollback_documented": true,
+      "rollback_doc": "docs/rollback.md"
+    }
+  ],
+  "policies": {
+    "next": {
+      "required_jobs": ["smoke_android"],
+      "full_suite_required": true,
+      "protected": true
+    },
+    "stable": {
+      "required_jobs": ["manual_android"],
+      "full_suite_required": true,
+      "protected": true
+    }
+  },
+  "receipts": [
+    {
+      "ref": "next",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "job": "smoke_android",
+      "suite_kind": "full",
+      "status": "passed"
+    },
+    {
+      "ref": "stable",
+      "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "job": "manual_android",
+      "suite_kind": "full",
+      "status": "passed"
+    }
+  ]
+}

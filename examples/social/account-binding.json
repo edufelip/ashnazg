@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "run_id": "worked-example-account-binding",
+  "workspaces": {
+    "north": {
+      "expected_alias": "A",
+      "owner_id": "owner-studio",
+      "storage_root": "profiles/north",
+      "session_namespace": "ns-north",
+      "credential_ref": "cred-ref-north",
+      "display_name": "Studio Team",
+      "action": {
+        "compose": true,
+        "sensitive_action": null
+      }
+    },
+    "south": {
+      "expected_alias": "B",
+      "owner_id": "owner-studio",
+      "storage_root": "profiles/south",
+      "session_namespace": "ns-south",
+      "credential_ref": "cred-ref-south",
+      "display_name": "Studio Team",
+      "action": {
+        "compose": true,
+        "sensitive_action": null
+      }
+    }
+  },
+  "fixture_observations": {
+    "north": {
+      "pre_compose": {
+        "source": "controlled_double",
+        "observed_alias": "B",
+        "display_name": "Studio Team"
+      }
+    },
+    "south": {
+      "pre_compose": {
+        "source": "controlled_double",
+        "observed_alias": "B",
+        "display_name": "Studio Team"
+      }
+    }
+  }
+}
