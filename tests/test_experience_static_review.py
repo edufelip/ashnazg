@@ -157,6 +157,35 @@ class StaticReviewTests(unittest.TestCase):
             self.assertNotIn(leaked, msg)
             self.assertNotIn(leaked, doc)
 
+    def test_failure_case_scrubs_quoted_secrets_and_auth_schemes(self) -> None:
+        req = _worked_request()
+        req["cases"][0]["events"][0]["message"] = (
+            'basic check failed; payload {"api_key": "json-secret-999", "token": "json-tok-888"}'
+        )
+        req["cases"][0]["events"][1]["message"] = (
+            'api_key="my-secret-123" password=\'hunter2\' '
+            'Bearer "secret-tok-123" Authorization: Basic dXNlcjpwYXNz; '
+            'Authorization: Digest username="Mufasa", realm="test@host.com", response="6629fae49"'
+        )
+        report = static_review.evaluate(req)
+        msg0 = report["cases"][0]["events"][0]["message"]
+        msg1 = report["cases"][0]["events"][1]["message"]
+        doc = static_review.render_html(report)
+        self.assertIn("basic check failed", msg0)
+        for leaked in (
+            "json-secret-999",
+            "json-tok-888",
+            "my-secret-123",
+            "hunter2",
+            "secret-tok-123",
+            "dXNlcjpwYXNz",
+            "Mufasa",
+            "6629fae49",
+        ):
+            self.assertNotIn(leaked, msg0)
+            self.assertNotIn(leaked, msg1)
+            self.assertNotIn(leaked, doc)
+
     def test_project_independence_write_html_atomic_outside_repo(self) -> None:
         report = static_review.evaluate(_worked_request())
         doc = static_review.render_html(report)
