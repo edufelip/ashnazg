@@ -717,6 +717,38 @@ strict CSP, explicit placeholders, and anchor links to the selected failure
 (`live_execution: "not_performed"`). Exit codes are 0 for `passed`, 1 for
 `failed` or `inconclusive`, and 2 for invalid input.
 
+## Run shared runner preflight and audit workflow dependency pins
+
+From a source checkout, run an offline runner-prerequisite dry run using
+[preflight-worked.json](../examples/ci/preflight-worked.json) or audit pinned
+workflow references and runtime bindings using
+[pin-audit-stale.json](../examples/ci/pin-audit-stale.json) and
+[pin-audit-green.json](../examples/ci/pin-audit-green.json):
+
+```sh
+python3 -B -m scripts.shared_preflight examples/ci/preflight-worked.json
+python3 -B -m scripts.pin_audit examples/ci/pin-audit-stale.json
+python3 -B -m scripts.pin_audit examples/ci/pin-audit-green.json
+```
+
+`scripts.shared_preflight.run(request, adapter, *, live=False)` checks
+profile-selected capabilities (`architecture`, `compiler`, `private_ports`,
+`supervisor_revision`, plus `binder` and `docker` only when required) before
+any build stub can run, never echoes environment values or mutates triggers,
+and cleans up only workspaces acquired by the run in `finally:`. Separate
+consumer job examples live in `examples/ci/preflight-alpha.json`,
+`examples/ci/preflight-beta.json`, and `examples/ci/preflight-gamma.json`.
+
+`scripts.pin_audit.run(request, adapter, *, live=False)` structurally scans
+workflow `uses:` references (distinguishing local actions, reusable workflows,
+external actions, and dynamic/unpinned forms while ignoring block-scalar shell
+scripts), checks full 40-hex commit SHAs together with version comments, and
+verifies `supervisor`, `image`, `catalog`, and `source_lock` bindings as
+distinct checks (failing stale source collections even when `guest_built: true`)
+while proposing minimal read-only fixes (`files_modified: 0`). Both tools run
+offline (`live_execution: "not_performed"`) and return exit code 0 for
+ready/passed, 1 for blocked/unknown/failed, and 2 for invalid input.
+
 ## Verify reverse search response ordering and measure time to verified work
 
 From a source checkout, measure phase-by-phase time to verified work and unioned

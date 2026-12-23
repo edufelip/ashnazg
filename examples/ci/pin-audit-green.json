@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "run_id": "pin-audit-green",
+  "workflows": {
+    "ci.yml": "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4\n      - run: echo build\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4\n",
+    "nested.yml": "name: Nested\non: workflow_call\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n      - name: First\n        run: echo one\n      - name: Second\n        run: echo two\n      - name: Third\n        run: echo three\n      - name: Fourth\n        run: echo four\n      - name: Fifth\n        run: echo five\n      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4\n"
+  },
+  "policy": {
+    "external_actions": {
+      "actions/checkout": {
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "version_comment": "v4"
+      }
+    },
+    "reusable_workflows": {}
+  },
+  "bindings": {
+    "supervisor": {
+      "expected_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "observed_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "observed_sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "image": {
+      "expected_digest": "ghcr.io/example/guest@sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "observed_digest": "ghcr.io/example/guest@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    "catalog": {
+      "expected_source_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "observed_source_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected_version": "1.2.3",
+      "observed_version": "1.2.3",
+      "expected_artifacts": {
+        "guest": "3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      "observed_artifacts": {
+        "guest": "3333333333333333333333333333333333333333333333333333333333333333"
+      }
+    },
+    "source_lock": {
+      "expected_packages": {
+        "curl": "4444444444444444444444444444444444444444444444444444444444444444"
+      },
+      "observed_packages": {
+        "curl": "4444444444444444444444444444444444444444444444444444444444444444"
+      },
+      "collected_package_digests": {
+        "curl": "4444444444444444444444444444444444444444444444444444444444444444"
+      },
+      "guest_built": true
+    }
+  }
+}
