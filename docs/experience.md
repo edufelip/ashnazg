@@ -160,6 +160,33 @@ the complete integration. No check dispatches or retries the app action.
 pass. A demonstrated failure takes precedence over missing evidence. Otherwise
 the combined `outcome` stays inconclusive until all checks pass.
 
+## Count effects, check witness lineage, and verify role visibility
+
+Three additional offline checks extend outcome proof without devices:
+
+```sh
+python3 -B -m scripts.experience effect-count examples/outcomes/effect-count-duplicate.json
+python3 -B -m scripts.experience observer-lineage examples/outcomes/observer-lineage-shared-cache.json
+```
+
+- **Effect count (`effect-count`, [scripts/experience/effect_count.py](../scripts/experience/effect_count.py))**:
+  Counts distinct committed events per `(actor, operation)` after a lost reply.
+  Replayed deliveries of the same commit ID count once; two distinct commits
+  fail as `duplicate` even if an upsert leaves a single database row (`final_rows: 1`).
+  Incomplete observation windows and unavailable observers remain `unknown` /
+  `inconclusive`.
+- **Observer lineage (`observer-lineage`, [scripts/experience/observer_lineage.py](../scripts/experience/observer_lineage.py))**:
+  Builds a directed provenance DAG over a test-author-owned producer registry,
+  rejecting cycles and unknown parents. Witnesses sharing an ancestor root
+  collapse into one group regardless of transport differences, flagging missing
+  required source families (such as `persisted_db`) and unapproved producers.
+- **Role visibility (`scripts.role_witness.run(request, adapter)`)**:
+  Allocates isolated per-actor sessions, confirms identity before every step,
+  verifies exact visibility and multiplicity across initial/granted/revoked
+  revisions in sequential or concurrent isolated mode, treats disconnected
+  negative controls as `inconclusive`, and always cleans up only sessions
+  acquired by the run in `finally:`.
+
 ## Check a navigation detour
 
 ```sh

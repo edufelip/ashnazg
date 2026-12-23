@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "assertion_id": "persistence",
+  "required_independent_roots": 2,
+  "required_families": [
+    "ui_cache",
+    "persisted_db"
+  ],
+  "registry": {
+    "ui_label": {"family": "ui_cache", "approved": true},
+    "console_log": {"family": "ui_cache", "approved": true},
+    "store_reader": {"family": "persisted_db", "approved": true}
+  },
+  "lineage_edges": {
+    "view_state": ["cache7"],
+    "cache7": []
+  },
+  "observations": [
+    {
+      "id": "toast",
+      "producer": "ui_label",
+      "origin": "cache7",
+      "parents": ["view_state"],
+      "revision": 2,
+      "transport": "ui_tree"
+    },
+    {
+      "id": "debug_log",
+      "producer": "console_log",
+      "origin": "cache7",
+      "parents": ["cache7"],
+      "revision": 2,
+      "transport": "logcat"
+    }
+  ]
+}
