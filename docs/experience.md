@@ -657,3 +657,30 @@ anything; missing private inputs are reported in `required_inputs` without
 fetching or substituting builds, and `finally:` closes only the acquired
 workspace while preserving unrelated sentinels. Both workflows run offline
 (`live_execution: "not_performed"`).
+
+## Classify edits before retesting and build an offline static PR review
+
+From a source checkout, classify an edit set into the minimum safe retest mode
+using [edit-plan.json](../examples/development/edit-plan.json) or generate a
+self-contained offline PR walkthrough from
+[static-review.json](../examples/debugging/static-review.json):
+
+```sh
+python3 -B -m scripts.experience edit-plan examples/development/edit-plan.json
+python3 -B -m scripts.experience static-review examples/debugging/static-review.json --html /tmp/review.html
+```
+
+`edit-plan` classifies added, modified, deleted, and renamed paths (both sides
+of renames) plus native fingerprint/ABI metadata onto the ordered ladder
+`no_op` < `refresh` < `restart` < `reinstall` < `native_rebuild`. Unknown
+native impact fails closed to `native_rebuild`, layout roots and extensions are
+configurable per repository, and data-preserving install stays separate from
+data reset (`issues_reset: false` always).
+
+`static-review` summarizes base/candidate digests, terminal verdict, changed
+and unchanged cases, and prioritizes failed assertions over earlier visual
+changes even when frames are `withheld` or `missing`. Its optional `--html`
+output writes a single escaped, zero-script, zero-network HTML document with
+strict CSP, explicit placeholders, and anchor links to the selected failure
+(`live_execution: "not_performed"`). Exit codes are 0 for `passed`, 1 for
+`failed` or `inconclusive`, and 2 for invalid input.
