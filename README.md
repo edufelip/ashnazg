@@ -89,6 +89,7 @@ Benchmarks compare persistent RPC with stock adb XML dump and screenshot command
 - [Enforce permission intent and untrusted screen content boundaries](docs/experience.md#enforce-permission-intent-and-untrusted-screen-content-boundaries)
 - [Measure check sensitivity and repeated reliability](docs/experience.md#measure-check-sensitivity-and-repeated-reliability)
 - [Export a private reproduction package and preview redacted attachments](docs/experience.md#export-a-private-reproduction-package-and-preview-redacted-attachments)
+- [Qualify backends per claim and shadow lightweight engines](docs/experience.md#qualify-backends-per-claim-and-shadow-lightweight-engines)
 - [Test whether a navigation detour changes the result](docs/experience.md#check-a-navigation-detour)
 - [Explore an offline app fixture with an action budget](docs/experience.md#explore-an-offline-fixture)
 - [Explore a disposable Android fixture with a scoped lease](docs/experience.md#explore-a-live-android-fixture)

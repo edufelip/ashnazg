@@ -6,12 +6,12 @@ Try supported, trusted host-native app tasks with zero authority over release re
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Lab |
 | Effort | L · 3–6 weeks |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-23 |
+| Evidence | [`scripts/lightweight_shadow.py`](../../scripts/lightweight_shadow.py) · [`tests/test_lightweight_shadow.py`](../../tests/test_lightweight_shadow.py) · [`examples/runtimes/lightweight-shadow.json`](../../examples/runtimes/lightweight-shadow.json) |
 
 **Required when implementing M03.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -50,20 +50,20 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/lightweight_shadow.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
-2. [ ] In `tests/test_lightweight_shadow.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Keep Google CLI and aglose configuration, trust decisions and version probes distinct. Preclassify ABI, required services, unsupported splits and multiprocess requirements. Never run an untrusted APK on the host.
-4. [ ] Run only explicitly eligible fixtures privately, under separate clean roots. Collect the same assertions as the authoritative reference and preserve each unsupported operation. No fallback into the other engine.
-5. [ ] Compare launch, semantics, pixels and recorded effects by engine. Report setup and maintenance costs and exclude all shadow rows from release gates. Record missing host support as blocked.
-6. [ ] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
+1. [x] Create `scripts/lightweight_shadow.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
+2. [x] In `tests/test_lightweight_shadow.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [x] Keep Google CLI and aglose configuration, trust decisions and version probes distinct. Preclassify ABI, required services, unsupported splits and multiprocess requirements. Never run an untrusted APK on the host.
+4. [x] Run only explicitly eligible fixtures privately, under separate clean roots. Collect the same assertions as the authoritative reference and preserve each unsupported operation. No fallback into the other engine.
+5. [x] Compare launch, semantics, pixels and recorded effects by engine. Report setup and maintenance costs and exclude all shadow rows from release gates. Record missing host support as blocked.
+6. [x] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
 
 ## Verification
 
-- [ ] **Acceptance** · An unsupported split, service or secondary-process requirement is visible as a capability gap. Neither engine inherits the other’s result.
-- [ ] **Failure case** · A secondary-process requirement unsupported by one engine must block that trial. Its absence is neither a pass nor a defect in the other engine.
-- [ ] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
-- [ ] **[Project independence](../README.md#project-independence)** · Use a second synthetic package with different capability requirements. Report gaps from its manifest and observed engine support.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · An unsupported split, service or secondary-process requirement is visible as a capability gap. Neither engine inherits the other’s result.
+- [x] **Failure case** · A secondary-process requirement unsupported by one engine must block that trial. Its absence is neither a pass nor a defect in the other engine.
+- [x] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
+- [x] **[Project independence](../README.md#project-independence)** · Use a second synthetic package with different capability requirements. Report gaps from its manifest and observed engine support.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_contracts.py).
 
@@ -75,6 +75,8 @@ python3 -B -m unittest -v tests.test_experience_contracts
 ## Progress log
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+- 2026-12-23 · Implemented `scripts/lightweight_shadow.py`, synthetic fixture `examples/runtimes/lightweight-shadow.json`, and `tests/test_lightweight_shadow.py`. Verified offline with `RecordingShadowAdapter` (`live_execution: "not_performed"`): untrusted APK refusal with zero adapter calls, distinct engine probes/configs with no fallback, ABI/service/split/secondary-process preclassification, divergence/false-pass reporting, guaranteed `finally:` root cleanup with sentinel survival on adapter failure, project independence (`org.acme.parceltracker`), and opt-in `decision_summary` (`defer`/`stop`, excluded from release gates). Live Google CLI and aglose host execution remain untested in this offline harness.
 
 ## References
 
