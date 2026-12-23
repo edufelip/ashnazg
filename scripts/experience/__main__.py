@@ -223,6 +223,13 @@ def _parser() -> argparse.ArgumentParser:
     command = sub.add_parser("claim-registry", help="evaluate per-claim backend qualification, expiration, and routing")
     command.add_argument("request", type=Path)
 
+    command = sub.add_parser("edit-plan", help="classify changed files before retesting without running host commands")
+    command.add_argument("request", type=Path)
+
+    command = sub.add_parser("static-review", help="package an offline static PR walkthrough and optional zero-network HTML")
+    command.add_argument("request", type=Path)
+    command.add_argument("--html", type=Path, help="write an escaped, zero-network static HTML review")
+
     command = sub.add_parser("detour", help="compare an offline task with and without a read-only panel")
     command.add_argument("request", type=Path)
 
@@ -348,6 +355,7 @@ def main(argv: list[str] | None = None) -> int:
             "reliability",
             "export-preview",
             "claim-registry",
+            "edit-plan",
         }:
             from scripts.suite_io import decode, read
             if args.command == "outcome":
@@ -366,8 +374,10 @@ def main(argv: list[str] | None = None) -> int:
                 from .reliability import evaluate
             elif args.command == "export-preview":
                 from .export_preview import evaluate
-            else:
+            elif args.command == "claim-registry":
                 from .claim_registry import evaluate
+            else:
+                from .edit_plan import evaluate
             try:
                 report = evaluate(decode(read(args.request)))
             except (ValueError, TypeError, RecursionError) as exc:
@@ -404,6 +414,16 @@ def main(argv: list[str] | None = None) -> int:
                 report = evaluate(decode(read(args.request)))
             except (ValueError, TypeError, RecursionError) as exc:
                 raise ValueError("invalid timeline request") from exc
+            if args.html is not None:
+                write_html_atomic(args.html, render_html(report))
+            _json_output(report)
+            return 0 if report["outcome"] == "passed" else 1
+        elif args.command == "static-review":
+            from .static_review import evaluate, load_review_request, render_html, write_html_atomic
+            try:
+                report = evaluate(load_review_request(args.request))
+            except (ValueError, TypeError, RecursionError) as exc:
+                raise ValueError("invalid static-review request") from exc
             if args.html is not None:
                 write_html_atomic(args.html, render_html(report))
             _json_output(report)

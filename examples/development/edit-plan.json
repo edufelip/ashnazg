@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "changes": [
+    {
+      "path": "src/copy/welcome.ts",
+      "change_type": "modified"
+    },
+    {
+      "path": "android/app/build.gradle",
+      "change_type": "modified"
+    }
+  ],
+  "native_fingerprint": {
+    "base": "fp-base-001",
+    "candidate": "fp-cand-002",
+    "unknown_impact": false,
+    "abi_changed": false
+  },
+  "app_state": {
+    "installed": true,
+    "runtime_fingerprint": "fp-base-001",
+    "current_abi": "arm64-v8a",
+    "target_abi": "arm64-v8a",
+    "data_schema_changed": false
+  }
+}

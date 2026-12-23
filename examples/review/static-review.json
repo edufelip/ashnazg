@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "version": "pr-57",
+  "base_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+  "candidate_digest": "2222222222222222222222222222222222222222222222222222222222222222",
+  "terminal_verdict": "failed",
+  "events": [
+    {
+      "step_id": "checkout.theme_badge",
+      "kind": "color_change",
+      "case_id": "checkout.total",
+      "message": "Badge background shifted from #1f2937 to #2563eb before assertion."
+    },
+    {
+      "step_id": "checkout.assert_total",
+      "kind": "assertion_failed",
+      "case_id": "checkout.total",
+      "assertion_id": "assert_total_matches",
+      "message": "Expected subtotal $42.00, got $45.00 after promo discount.",
+      "frame": {
+        "state": "withheld",
+        "export_reviewed": false,
+        "path": "frames/checkout_total.png",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "reason": "contains masked user input"
+      }
+    }
+  ],
+  "base_rows": [
+    {
+      "case_id": "checkout.total",
+      "replica": 0,
+      "step_id": "checkout.assert_total",
+      "status": "passed",
+      "assertions": [
+        {
+          "id": "assert_total_matches",
+          "status": "passed"
+        }
+      ],
+      "elapsed_ns": 1200000000
+    },
+    {
+      "case_id": "guest.home",
+      "replica": 0,
+      "step_id": "home.ready",
+      "status": "passed",
+      "assertions": [
+        {
+          "id": "home_header_visible",
+          "status": "passed"
+        }
+      ],
+      "elapsed_ns": 850000000
+    }
+  ],
+  "branch_rows": [
+    {
+      "case_id": "checkout.total",
+      "replica": 0,
+      "step_id": "checkout.assert_total",
+      "status": "failed",
+      "assertions": [
+        {
+          "id": "assert_total_matches",
+          "status": "failed"
+        }
+      ],
+      "elapsed_ns": 1350000000
+    },
+    {
+      "case_id": "guest.home",
+      "replica": 0,
+      "step_id": "home.ready",
+      "status": "passed",
+      "assertions": [
+        {
+          "id": "home_header_visible",
+          "status": "passed"
+        }
+      ],
+      "elapsed_ns": 860000000
+    }
+  ],
+  "unchanged_cases": [
+    "guest.home"
+  ]
+}

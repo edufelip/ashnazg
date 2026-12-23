@@ -689,3 +689,35 @@ and excludes all shadow rows from release gates (`release_gate_authority: false`
 `excluded_from_release_gates: true`). See the
 [lightweight shadow fixture](../examples/runtimes/lightweight-shadow.json). Both
 workflows run offline (`live_execution: "not_performed"`).
+
+## Classify edits before retesting and review a PR offline
+
+From a source checkout, classify a changed-file set using the
+[edit plan fixture](../examples/development/edit-plan.json) and package a
+zero-network static PR walkthrough using the
+[static review fixture](../examples/review/static-review.json):
+
+```sh
+python3 -B -m scripts.experience edit-plan examples/development/edit-plan.json
+python3 -B -m scripts.experience static-review examples/review/static-review.json --html /tmp/pr-review.html
+```
+
+`edit-plan` classifies changed paths (including deletions and both sides of
+renames), native fingerprints, ABI changes, and app state into the minimum safe
+action (`refresh` < `restart` < `reinstall` < `native_rebuild`) without running
+host commands (`host_commands_executed: 0`). Unknown native impact or
+unrecognized paths conservatively escalate to `native_rebuild`, while
+`install_policy` keeps `data_preserving_install` and `reset_recommended`
+separate and never issues a reset (`reset_issued: false`).
+
+`static-review` packages base and candidate digests, ordered redacted events,
+optional `divergence.build_report` comparisons, missing evidence, and
+discoverable `unchanged_cases` into a portable JSON report and optional
+zero-network HTML document (`default-src 'none'; img-src data:; style-src 'unsafe-inline';`).
+Behavioral failures (`assertion_failed`, `status_failed`, `crash`, `error`) take
+priority over earlier visual changes even when their frames are withheld or
+missing; unreviewed frames downgrade to `withheld`, runner URLs and credentials
+are scrubbed, HTML-shaped logs render as escaped text, and missing frames never
+fall back to fetching a live runner. Both commands run offline
+(`live_execution: "not_performed"`) and return exit code 0 for `passed`, 1 for
+`failed` or `inconclusive`, and 2 for invalid input.
