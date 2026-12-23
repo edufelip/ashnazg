@@ -92,6 +92,7 @@ Benchmarks compare persistent RPC with stock adb XML dump and screenshot command
 - [Qualify backends per claim and shadow lightweight engines](docs/experience.md#qualify-backends-per-claim-and-shadow-lightweight-engines)
 - [Classify edits before retesting and build an offline static PR review](docs/experience.md#classify-edits-before-retesting-and-build-an-offline-static-pr-review)
 - [Run shared runner preflight and audit workflow dependency pins](docs/experience.md#run-shared-runner-preflight-and-audit-workflow-dependency-pins)
+- [Verify reverse search response ordering and measure time to verified work](docs/experience.md#verify-reverse-search-response-ordering-and-measure-time-to-verified-work)
 - [Check provider capability eligibility and preview campaign media locally](docs/experience.md#check-provider-capability-eligibility-and-preview-campaign-media-locally)
 - [Test whether a navigation detour changes the result](docs/experience.md#check-a-navigation-detour)
 - [Explore an offline app fixture with an action budget](docs/experience.md#explore-an-offline-fixture)
