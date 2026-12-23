@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "manifest": {
+    "run_id": "run-repeated-reliability-example",
+    "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "tasks": [
+      {
+        "task_id": "task-a",
+        "replicas": 5,
+        "seeds": [101, 102, 103, 104, 105]
+      },
+      {
+        "task_id": "task-b",
+        "replicas": 5,
+        "seeds": [201, 202, 203, 204, 205]
+      }
+    ]
+  },
+  "trials": [
+    {"task_id": "task-a", "replica": 0, "attempt": 1, "status": "passed", "seed": 101},
+    {"task_id": "task-a", "replica": 1, "attempt": 1, "status": "passed", "seed": 102},
+    {"task_id": "task-a", "replica": 2, "attempt": 1, "status": "passed", "seed": 103},
+    {"task_id": "task-a", "replica": 3, "attempt": 1, "status": "passed", "seed": 104},
+    {"task_id": "task-a", "replica": 4, "attempt": 1, "status": "passed", "seed": 105},
+    {"task_id": "task-b", "replica": 0, "attempt": 1, "status": "passed", "seed": 201},
+    {"task_id": "task-b", "replica": 1, "attempt": 1, "status": "passed", "seed": 202},
+    {"task_id": "task-b", "replica": 2, "attempt": 1, "status": "passed", "seed": 203},
+    {"task_id": "task-b", "replica": 3, "attempt": 1, "status": "passed", "seed": 204},
+    {"task_id": "task-b", "replica": 4, "attempt": 1, "status": "failed", "seed": 205},
+    {"task_id": "task-b", "replica": 4, "attempt": 2, "status": "passed", "seed": 205}
+  ]
+}
