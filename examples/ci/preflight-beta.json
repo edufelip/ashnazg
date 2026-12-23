@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "run_id": "preflight-beta-001",
+  "dry_run": true,
+  "profiles": {
+    "beta": {
+      "requires_binder": true,
+      "private_ports": [5557]
+    }
+  },
+  "triggers": {
+    "event": "pull_request",
+    "branches": ["develop"]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "run_id": "pin-audit-stale",
+  "workflows": {
+    "ci.yml": "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4\n      - run: echo build\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4\n",
+    "nested.yml": "name: Nested\non: workflow_call\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n      - name: First\n        run: echo one\n      - name: Second\n        run: echo two\n      - name: Third\n        run: echo three\n      - name: Fourth\n        run: echo four\n      - name: Fifth\n        run: echo five\n      - uses: actions/checkout@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb # v4\n"
+  },
+  "policy": {
+    "external_actions": {
+      "actions/checkout": {
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "version_comment": "v4"
+      }
+    },
+    "reusable_workflows": {}
+  }
+}

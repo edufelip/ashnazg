@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "run_id": "preflight-gamma-001",
+  "dry_run": true,
+  "profiles": {
+    "gamma": {
+      "requires_binder": false,
+      "private_ports": [5559]
+    }
+  },
+  "triggers": {
+    "event": "pull_request",
+    "branches": ["develop"]
+  }
+}
