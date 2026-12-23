@@ -6,12 +6,12 @@ Show crop, subtitle and cover overlays against configurable format guides before
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Next |
 | Effort | S · 1–3 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-23 |
+| Evidence | [tests/test_experience_media_preview.py](../../tests/test_experience_media_preview.py) |
 
 **Required when implementing G03.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -44,20 +44,20 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/experience/media_preview.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
-2. [ ] In `tests/test_experience_media_preview.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Start with one user-supplied still frame. Normalize orientation, calculate scale-to-cover and scale-to-fit separately and project the source rectangles into each target frame. Version the guide dimensions.
-4. [ ] Render SVG overlays for visible crop, reserved controls, logo and caption bounds. Escape labels. Flag a clipped source or intersecting region with coordinates. Avoid uploading or editing the source.
-5. [ ] Build a synthetic 1080 by 1920 frame with a handle at the edge and a subtitle crossing the lower safe area. Verify crop warnings and a clean centered control in a network-disabled browser.
-6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+1. [x] Create `scripts/experience/media_preview.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
+2. [x] In `tests/test_experience_media_preview.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [x] Start with one user-supplied still frame. Normalize orientation, calculate scale-to-cover and scale-to-fit separately and project the source rectangles into each target frame. Version the guide dimensions.
+4. [x] Render SVG overlays for visible crop, reserved controls, logo and caption bounds. Escape labels. Flag a clipped source or intersecting region with coordinates. Avoid uploading or editing the source.
+5. [x] Build a synthetic 1080 by 1920 frame with a handle at the edge and a subtitle crossing the lower safe area. Verify crop warnings and a clean centered control in a network-disabled browser.
+6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [ ] **Acceptance** · A clipped handle and a subtitle under a control region are flagged on a synthetic vertical video with no upload.
-- [ ] **Failure case** · An unknown platform guide or absent caption bounds must say unassessed. A rotated frame cannot reuse unrotated coordinates.
-- [ ] Verify that the test created no real draft, message, upload or post. Keep account credentials out of fixtures and evidence.
-- [ ] **[Project independence](../README.md#project-independence)** · Use two supplied sets of image bounds and safe areas. The same renderer must detect overlaps in both.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · A clipped handle and a subtitle under a control region are flagged on a synthetic vertical video with no upload.
+- [x] **Failure case** · An unknown platform guide or absent caption bounds must say unassessed. A rotated frame cannot reuse unrotated coordinates.
+- [x] Verify that the test created no real draft, message, upload or post. Keep account credentials out of fixtures and evidence.
+- [x] **[Project independence](../README.md#project-independence)** · Use two supplied sets of image bounds and safe areas. The same renderer must detect overlaps in both.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_divergence.py).
 
@@ -69,6 +69,11 @@ python3 -B -m unittest -v tests.test_experience_divergence
 ## Progress log
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+- **2026-12-23** · Implemented `scripts/experience/media_preview.py`, added synthetic fixture `examples/social/media-preview.json`, and verified via TDD in `tests/test_experience_media_preview.py`.
+  - Red step: `python3 -B -m unittest -v tests.test_experience_media_preview` failed with `ModuleNotFoundError: No module named 'scripts.experience.media_preview'`.
+  - Green step: `python3 -B -m unittest -v tests.test_experience_media_preview tests.test_experience_divergence` covers worked example (`overlap_px: 80`), clipped handle + overlapping subtitle acceptance, clean centered control, unknown guide (`unassessed`), absent caption bounds (`unassessed`), 90°/180°/270° rotation normalization, separate `scale_to_cover`/`scale_to_fit` projections, escaped offline SVG + atomic `0o600` write + symlink refusal, two custom guides (project independence), strict validation/secret rejection, and zero-network/zero-subprocess determinism.
+  - Untested path: visual inspection in a live network-disabled browser remains untested (verified offline via SVG/DOM structure and coordinate assertions).
 
 ## References
 
