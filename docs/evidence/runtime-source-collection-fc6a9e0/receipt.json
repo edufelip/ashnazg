@@ -1,0 +1,314 @@
+{
+  "changed_groups": [
+    {
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "notice_candidates_added": [],
+      "notice_candidates_removed": [],
+      "notice_candidates_with_changed_text": [],
+      "origin": "busybox",
+      "packages": {
+        "busybox": {
+          "current": "1.37.0-r24",
+          "previous": "1.37.0-r20"
+        },
+        "busybox-binsh": {
+          "current": "1.37.0-r24",
+          "previous": "1.37.0-r20"
+        },
+        "ssl_client": {
+          "current": "1.37.0-r24",
+          "previous": "1.37.0-r20"
+        }
+      },
+      "previous_commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "recipe_files_added": [
+        "0035-ash-fix-out-of-bounds-read-in-ifsbreakup.patch",
+        "0036-awk-fix-use-after-free-when-evaluating-args-changes-.patch",
+        "0044-wget-control-chars-or-spaces-in-url.patch",
+        "0045-wget-fix-heap-overflow-on-FTP-resume-past-reported-file-size.patch",
+        "0046-ash-fix-stack-overflow-in-evalfun.patch",
+        "httpd.confd"
+      ],
+      "recipe_files_removed": [],
+      "sources": [
+        {
+          "filename": "busybox-1.37.0.tar.bz2",
+          "mirror_and_upstream_match_recipe_sha512": true,
+          "sha256": "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4"
+        }
+      ]
+    },
+    {
+      "commit": "e984628726a69f707a8fa20cfa26f40ac602b5de",
+      "notice_candidates_added": [],
+      "notice_candidates_removed": [],
+      "notice_candidates_with_changed_text": [],
+      "origin": "expat",
+      "packages": {
+        "libexpat": {
+          "current": "2.11.0-r0",
+          "previous": "2.10.0-r0"
+        }
+      },
+      "previous_commit": "e7473064be733caf6876525ecc41181e5137f399",
+      "recipe_files_added": [],
+      "recipe_files_removed": [],
+      "sources": [
+        {
+          "filename": "expat-2.11.0.tar.xz",
+          "mirror_and_upstream_match_recipe_sha512": true,
+          "sha256": "61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa"
+        }
+      ]
+    },
+    {
+      "commit": "8f614ad274e9bd2ea687a1b93ff2d5b3c9677111",
+      "notice_candidates_added": [],
+      "notice_candidates_removed": [],
+      "notice_candidates_with_changed_text": [
+        "LICENSE"
+      ],
+      "origin": "libffi",
+      "packages": {
+        "libffi": {
+          "current": "3.8.3-r0",
+          "previous": "3.4.8-r0"
+        }
+      },
+      "previous_commit": "be5e49159a2ccca93a3290af3d8ab25443523363",
+      "recipe_files_added": [
+        "fix-tests-fortify.patch",
+        "test-cls-struct-overaligned.patch"
+      ],
+      "recipe_files_removed": [],
+      "sources": [
+        {
+          "filename": "libffi-3.8.3.tar.gz",
+          "mirror_and_upstream_match_recipe_sha512": true,
+          "sha256": "ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2"
+        }
+      ]
+    },
+    {
+      "commit": "47ac10ea2d200484248714305bb6f3b56240548d",
+      "notice_candidates_added": [],
+      "notice_candidates_removed": [],
+      "notice_candidates_with_changed_text": [],
+      "origin": "libseccomp",
+      "packages": {
+        "libseccomp": {
+          "current": "2.6.2-r0",
+          "previous": "2.6.1-r0"
+        }
+      },
+      "previous_commit": "e3356745807c5f5c6ea51d528dc8b2d5c1fa54bd",
+      "recipe_files_added": [
+        "tests-remove_the_fuzzer_from_67-sim-arch_syscall_load.patch"
+      ],
+      "recipe_files_removed": [],
+      "sources": [
+        {
+          "filename": "libseccomp-2.6.2.tar.gz",
+          "mirror_and_upstream_match_recipe_sha512": true,
+          "sha256": "6b845d352c6d7887d8d134c43d86850d40f5dcee11ad1675c18197ae4d869d42"
+        }
+      ]
+    },
+    {
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "notice_candidates_added": [],
+      "notice_candidates_removed": [],
+      "notice_candidates_with_changed_text": [
+        "AUTHORS"
+      ],
+      "origin": "linux-pam",
+      "packages": {
+        "linux-pam": {
+          "current": "1.7.1-r0",
+          "previous": "1.7.0-r4"
+        }
+      },
+      "previous_commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
+      "recipe_files_added": [],
+      "recipe_files_removed": [],
+      "sources": [
+        {
+          "filename": "Linux-PAM-1.7.1.tar.xz",
+          "mirror_and_upstream_match_recipe_sha512": true,
+          "sha256": "21dbcec6e01dd578f14789eac9024a18941e6f2702a05cf91b28c232eeb26ab0"
+        }
+      ]
+    },
+    {
+      "commit": "f8fa79965fd31253ef78cd8b81743935fb50ff5a",
+      "notice_candidates_added": [],
+      "notice_candidates_removed": [],
+      "notice_candidates_with_changed_text": [],
+      "origin": "openssl",
+      "packages": {
+        "libcrypto3": {
+          "current": "3.5.10-r0",
+          "previous": "3.5.9-r0"
+        },
+        "libssl3": {
+          "current": "3.5.10-r0",
+          "previous": "3.5.9-r0"
+        }
+      },
+      "previous_commit": "b6d0d5c5639c0034e9073c39e9ff139e28e71818",
+      "recipe_files_added": [],
+      "recipe_files_removed": [],
+      "sources": [
+        {
+          "filename": "openssl-3.5.10.tar.gz",
+          "mirror_and_upstream_match_recipe_sha512": true,
+          "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+        }
+      ]
+    },
+    {
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "notice_candidates_added": [],
+      "notice_candidates_removed": [],
+      "notice_candidates_with_changed_text": [],
+      "origin": "sqlite",
+      "packages": {
+        "sqlite-libs": {
+          "current": "3.49.2-r2",
+          "previous": "3.49.2-r1"
+        }
+      },
+      "previous_commit": "dac9cea7503a4e9b84d647aab2492d733ac4ac8c",
+      "recipe_files_added": [
+        "CVE-2025-7709.patch",
+        "CVE-2026-11822.patch",
+        "CVE-2026-119371.patch",
+        "CVE-2026-119372.patch",
+        "CVE-2026-119373.patch",
+        "CVE-2026-119374.patch",
+        "CVE-2026-119375.patch",
+        "CVE-2026-119376.patch",
+        "CVE-2026-119377.patch",
+        "CVE-2026-119378.patch",
+        "CVE-2026-119379.patch",
+        "CVE-2026-119591.patch",
+        "CVE-2026-145576.patch",
+        "CVE-2026-145577.patch",
+        "wal-reset-race.patch"
+      ],
+      "recipe_files_removed": [],
+      "sources": [
+        {
+          "filename": "sqlite-3490200-LICENSE.md",
+          "mirror_and_upstream_match_recipe_sha512": true,
+          "sha256": "a7a58d6022c090c528e3167026167b3141d682efc6a3c188b473ba59f1788fc7"
+        },
+        {
+          "filename": "sqlite-autoconf-3490200.tar.gz",
+          "mirror_and_upstream_match_recipe_sha512": true,
+          "sha256": "5c6d8697e8a32a1512a9be5ad2b2e7a891241c334f56f8b0fb4fc6051e1652e8"
+        }
+      ]
+    },
+    {
+      "commit": "289357ec7195af033bf305dd199f2a414d8d264a",
+      "notice_candidates_added": [],
+      "notice_candidates_removed": [],
+      "notice_candidates_with_changed_text": [],
+      "origin": "xz",
+      "packages": {
+        "xz-libs": {
+          "current": "5.8.5-r0",
+          "previous": "5.8.4-r0"
+        }
+      },
+      "previous_commit": "4ad8da6dc8e2b7ed46653b9844835babc3a166ae",
+      "recipe_files_added": [],
+      "recipe_files_removed": [],
+      "sources": [
+        {
+          "filename": "xz-5.8.5.tar.gz",
+          "mirror_and_upstream_match_recipe_sha512": true,
+          "sha256": "bb8cd43164df8cc54ed3359a66a78e8805a1fed0d40c7bac04ba89fac837c4f1"
+        }
+      ]
+    },
+    {
+      "commit": "6976715f48fa7f64eff750fa550f4047844b521a",
+      "notice_candidates_added": [],
+      "notice_candidates_removed": [
+        "build/LICENSE"
+      ],
+      "notice_candidates_with_changed_text": [],
+      "origin": "zstd",
+      "packages": {
+        "zstd-libs": {
+          "current": "1.6.0-r1",
+          "previous": "1.5.7-r0"
+        }
+      },
+      "previous_commit": "fc7fd35c7bf99156ae31962877c074f679f45b73",
+      "recipe_files_added": [
+        "fix-32bit-multithread-tests_patch"
+      ],
+      "recipe_files_removed": [],
+      "sources": [
+        {
+          "filename": "zstd-1.6.0.tar.gz",
+          "mirror_and_upstream_match_recipe_sha512": true,
+          "sha256": "289bb207935e5b4f241239f9832e665fa6b9636c3f87f479e125371e13842b8e"
+        }
+      ]
+    }
+  ],
+  "checks": {
+    "previous_lock_result": "guest package input binding differs from source lock",
+    "recipe_and_notice_rules_reproduce_previous_lock_byte_for_byte": true,
+    "sidecar_builds": [
+      {
+        "exit_code": 0,
+        "inputs": "every locked input downloaded"
+      },
+      {
+        "exit_code": 0,
+        "inputs": "verified local copies"
+      }
+    ],
+    "sidecar_builds_identical": true,
+    "sidecar_sha256": "7df43fa35aa8b538dbeae4452c4bc7aacdb2827f3e3e3a385af8904c80b7cc12",
+    "sidecar_size": 484273340
+  },
+  "collected_at": "2026-12-24",
+  "collected_from": {
+    "rootfs_sha256": "b1a23f4905d99acc4a7477a0970d92c29d5da97aa5d4fda09f0d2e395f8b0d31",
+    "runtime_components_sha256": "7b4e345bed5dadf3f6ada2172c441705ee17c93ddf924f1379605b9d269087cc",
+    "runtime_installed_db_sha256": "1e559ee35e2e15e68fec0532157e25e1fae8f6f9cb2ccd8062ddb1ba21b98e9f",
+    "source_sha": "fc6a9e02cdc2aaba756e31279c0e1fd9ae80681f",
+    "workflow_run": "https://github.com/edufelip/ashnazg/actions/runs/51637958798"
+  },
+  "expected": {
+    "groups": 47,
+    "notice_candidates": 1118,
+    "packages": 142,
+    "recipe_files": 333,
+    "source_inputs": 61
+  },
+  "limits": [
+    "The sidecar was built for source fc6a9e0 to test the lock. It is not a release candidate.",
+    "The prepare, VM acceptance and publish steps were not run.",
+    "Notice candidates come from a file name and text search. They do not establish complete notices or legal clearance.",
+    "recipe_files records for changed groups carry the SHA-512 declared in the pinned APKBUILD where it declares one. The APKBUILDs and five BusyBox install or trigger scripts have none. Records for unchanged groups keep the previous collection's empty declared value.",
+    "The byte-for-byte check took the previous groups and source records as input. It rebuilt the recipe and notice records."
+  ],
+  "lock_sha256": "797a4d1eef1ef95c23c9ce9730af82d8e9a762a1c37ff81c1e4c274e611dc516",
+  "previous_expected": {
+    "groups": 47,
+    "notice_candidates": 1119,
+    "packages": 142,
+    "recipe_files": 308,
+    "source_inputs": 61
+  },
+  "previous_lock_sha256": "43a6d7815512d4b1a9f82e13a89bb4f253f9bfedfbb791eca61bc6e89a0886de",
+  "schema_version": 1,
+  "unchanged_groups": 38
+}

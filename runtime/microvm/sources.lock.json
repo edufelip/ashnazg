@@ -12,15 +12,15 @@
     }
   ],
   "collected_from": {
-    "rootfs_sha256": "f1ac1fbf6b498a03841154448e394cba15effb1e300de08e5a3d71f6439890ee",
-    "runtime_components_sha256": "07bda6e9667ef29a422d02b6e6cbd2b2ddb8f86ddfb3255ed2d03df6af7733da",
-    "runtime_installed_db_sha256": "734751622e021d3d60024c270085ebb1b1d399b67305456a24412c8e7c3aa575",
-    "source_sha": "0155f64e2467dde02d3442391d922ef98c4e59d7"
+    "rootfs_sha256": "b1a23f4905d99acc4a7477a0970d92c29d5da97aa5d4fda09f0d2e395f8b0d31",
+    "runtime_components_sha256": "7b4e345bed5dadf3f6ada2172c441705ee17c93ddf924f1379605b9d269087cc",
+    "runtime_installed_db_sha256": "1e559ee35e2e15e68fec0532157e25e1fae8f6f9cb2ccd8062ddb1ba21b98e9f",
+    "source_sha": "fc6a9e02cdc2aaba756e31279c0e1fd9ae80681f"
   },
   "expected": {
     "groups": 47,
     "packages": 142,
-    "recipe_files": 308,
+    "recipe_files": 333,
     "source_inputs": 61
   },
   "groups": [
@@ -353,7 +353,7 @@
       ]
     },
     {
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "declared_package_licenses": [
         "GPL-2.0-only"
       ],
@@ -362,17 +362,17 @@
         {
           "architecture": "aarch64",
           "name": "busybox",
-          "version": "1.37.0-r20"
+          "version": "1.37.0-r24"
         },
         {
-          "architecture": "aarch64",
+          "architecture": "noarch",
           "name": "busybox-binsh",
-          "version": "1.37.0-r20"
+          "version": "1.37.0-r24"
         },
         {
           "architecture": "aarch64",
           "name": "ssl_client",
-          "version": "1.37.0-r20"
+          "version": "1.37.0-r24"
         }
       ]
     },
@@ -476,7 +476,7 @@
       ]
     },
     {
-      "commit": "e7473064be733caf6876525ecc41181e5137f399",
+      "commit": "e984628726a69f707a8fa20cfa26f40ac602b5de",
       "declared_package_licenses": [
         "MIT"
       ],
@@ -485,7 +485,7 @@
         {
           "architecture": "aarch64",
           "name": "libexpat",
-          "version": "2.10.0-r0"
+          "version": "2.11.0-r0"
         }
       ]
     },
@@ -627,7 +627,7 @@
       ]
     },
     {
-      "commit": "be5e49159a2ccca93a3290af3d8ab25443523363",
+      "commit": "8f614ad274e9bd2ea687a1b93ff2d5b3c9677111",
       "declared_package_licenses": [
         "MIT"
       ],
@@ -636,7 +636,7 @@
         {
           "architecture": "aarch64",
           "name": "libffi",
-          "version": "3.4.8-r0"
+          "version": "3.8.3-r0"
         }
       ]
     },
@@ -669,7 +669,7 @@
       ]
     },
     {
-      "commit": "e3356745807c5f5c6ea51d528dc8b2d5c1fa54bd",
+      "commit": "47ac10ea2d200484248714305bb6f3b56240548d",
       "declared_package_licenses": [
         "LGPL-2.1-or-later"
       ],
@@ -678,12 +678,12 @@
         {
           "architecture": "aarch64",
           "name": "libseccomp",
-          "version": "2.6.1-r0"
+          "version": "2.6.2-r0"
         }
       ]
     },
     {
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
       "declared_package_licenses": [
         "BSD-3-Clause"
       ],
@@ -692,7 +692,7 @@
         {
           "architecture": "aarch64",
           "name": "linux-pam",
-          "version": "1.7.0-r4"
+          "version": "1.7.1-r0"
         }
       ]
     },
@@ -769,7 +769,7 @@
       ]
     },
     {
-      "commit": "b6d0d5c5639c0034e9073c39e9ff139e28e71818",
+      "commit": "f8fa79965fd31253ef78cd8b81743935fb50ff5a",
       "declared_package_licenses": [
         "Apache-2.0"
       ],
@@ -778,12 +778,12 @@
         {
           "architecture": "aarch64",
           "name": "libcrypto3",
-          "version": "3.5.9-r0"
+          "version": "3.5.10-r0"
         },
         {
           "architecture": "aarch64",
           "name": "libssl3",
-          "version": "3.5.9-r0"
+          "version": "3.5.10-r0"
         }
       ]
     },
@@ -921,7 +921,7 @@
       ]
     },
     {
-      "commit": "dac9cea7503a4e9b84d647aab2492d733ac4ac8c",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
       "declared_package_licenses": [
         "blessing"
       ],
@@ -930,7 +930,7 @@
         {
           "architecture": "aarch64",
           "name": "sqlite-libs",
-          "version": "3.49.2-r1"
+          "version": "3.49.2-r2"
         }
       ]
     },
@@ -1126,7 +1126,7 @@
       ]
     },
     {
-      "commit": "4ad8da6dc8e2b7ed46653b9844835babc3a166ae",
+      "commit": "289357ec7195af033bf305dd199f2a414d8d264a",
       "declared_package_licenses": [
         "GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later"
       ],
@@ -1135,7 +1135,7 @@
         {
           "architecture": "aarch64",
           "name": "xz-libs",
-          "version": "5.8.4-r0"
+          "version": "5.8.5-r0"
         }
       ]
     },
@@ -1154,7 +1154,7 @@
       ]
     },
     {
-      "commit": "fc7fd35c7bf99156ae31962877c074f679f45b73",
+      "commit": "6976715f48fa7f64eff750fa550f4047844b521a",
       "declared_package_licenses": [
         "BSD-3-Clause OR GPL-2.0-or-later"
       ],
@@ -1163,7 +1163,7 @@
         {
           "architecture": "aarch64",
           "name": "zstd-libs",
-          "version": "1.5.7-r0"
+          "version": "1.6.0-r1"
         }
       ]
     }
@@ -2525,7 +2525,7 @@
     {
       "cache_path": "notices/candidate-000124.bin",
       "candidate_id": "candidate-000124",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "origin": "busybox",
       "recipe_cache_path": "recipes/busybox/main/0018-depmod-support-generating-kmod-binary-index-files.patch",
       "sha256": "6817e14f68dae612a91aa7d75e76b1212a5bba8e9cfdff11336e606bdeed98eb",
@@ -2535,7 +2535,7 @@
     {
       "cache_path": "notices/candidate-000125.bin",
       "candidate_id": "candidate-000125",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "origin": "busybox",
       "recipe_cache_path": "recipes/busybox/main/0024-umount-Implement-O-option-to-unmount-by-mount-option.patch",
       "sha256": "fe1b1ed4983c26960bf9d88062e52f6f1f2735a54d15234361d2b2c53eef14ce",
@@ -2545,7 +2545,7 @@
     {
       "cache_path": "notices/candidate-000126.bin",
       "candidate_id": "candidate-000126",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "origin": "busybox",
       "recipe_cache_path": "recipes/busybox/main/bbsuid.c",
       "sha256": "99f6275a53a4005d8f03d87e5361699419b33a52b2b2e2fe1c45e90ab6d51f58",
@@ -2555,7 +2555,7 @@
     {
       "cache_path": "notices/candidate-000127.bin",
       "candidate_id": "candidate-000127",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "origin": "busybox",
       "recipe_cache_path": "recipes/busybox/main/dad.if-up",
       "sha256": "2fd20d1bc67d9ee711990002b24f156635a73f56b8935b2f76592938817fa4e7",
@@ -2565,7 +2565,7 @@
     {
       "cache_path": "notices/candidate-000128.bin",
       "candidate_id": "candidate-000128",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "origin": "busybox",
       "recipe_cache_path": "recipes/busybox/main/default.script",
       "sha256": "1cf94e3918ce389c722f4408490ae7334321a5ca2aec2c945b0c47662aa274a6",
@@ -2575,7 +2575,7 @@
     {
       "cache_path": "notices/candidate-000129.bin",
       "candidate_id": "candidate-000129",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "member_path": "busybox-1.37.0/AUTHORS",
       "origin": "busybox",
       "sha256": "384fc3a9cfc7c435bdd9d169e5ec60a7d898d9ef9557ec859394d7f97b4b6f07",
@@ -2586,7 +2586,7 @@
     {
       "cache_path": "notices/candidate-000130.bin",
       "candidate_id": "candidate-000130",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "member_path": "busybox-1.37.0/LICENSE",
       "origin": "busybox",
       "sha256": "bbfc9843646d483c334664f651c208b9839626891d8f17604db2146962f43548",
@@ -2597,7 +2597,7 @@
     {
       "cache_path": "notices/candidate-000131.bin",
       "candidate_id": "candidate-000131",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "member_path": "busybox-1.37.0/archival/libarchive/bz/LICENSE",
       "origin": "busybox",
       "sha256": "b5a136ed67798e51fe2e0ca0b2a21cb01b904ff0c9f7d563a6292e276607e58f",
@@ -11462,23 +11462,23 @@
     {
       "cache_path": "notices/candidate-000937.bin",
       "candidate_id": "candidate-000937",
-      "commit": "e7473064be733caf6876525ecc41181e5137f399",
-      "member_path": "expat-2.10.0/COPYING",
+      "commit": "e984628726a69f707a8fa20cfa26f40ac602b5de",
+      "member_path": "expat-2.11.0/COPYING",
       "origin": "expat",
       "sha256": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87",
       "size": 1144,
-      "source_filename": "expat-2.10.0.tar.xz",
+      "source_filename": "expat-2.11.0.tar.xz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-000938.bin",
       "candidate_id": "candidate-000938",
-      "commit": "e7473064be733caf6876525ecc41181e5137f399",
-      "member_path": "expat-2.10.0/AUTHORS",
+      "commit": "e984628726a69f707a8fa20cfa26f40ac602b5de",
+      "member_path": "expat-2.11.0/AUTHORS",
       "origin": "expat",
       "sha256": "59f14371c6b75912cfebb46e6247ee5146766e803a0365b124e5d3011e7d0877",
       "size": 142,
-      "source_filename": "expat-2.10.0.tar.xz",
+      "source_filename": "expat-2.11.0.tar.xz",
       "source_type": "archive_member"
     },
     {
@@ -12065,23 +12065,23 @@
     {
       "cache_path": "notices/candidate-000992.bin",
       "candidate_id": "candidate-000992",
-      "commit": "be5e49159a2ccca93a3290af3d8ab25443523363",
-      "member_path": "libffi-3.4.8/LICENSE",
+      "commit": "8f614ad274e9bd2ea687a1b93ff2d5b3c9677111",
+      "member_path": "libffi-3.8.3/LICENSE-BUILDTOOLS",
       "origin": "libffi",
-      "sha256": "67894089811f93fca47a76f85e017da6f8582d4ba0905963c6e0f1ad6df7a195",
-      "size": 1132,
-      "source_filename": "libffi-3.4.8.tar.gz",
+      "sha256": "e67978cd18816c0cb7d29aaaacde7b7447402c2fb321a051698890a8eaedda94",
+      "size": 18698,
+      "source_filename": "libffi-3.8.3.tar.gz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-000993.bin",
       "candidate_id": "candidate-000993",
-      "commit": "be5e49159a2ccca93a3290af3d8ab25443523363",
-      "member_path": "libffi-3.4.8/LICENSE-BUILDTOOLS",
+      "commit": "8f614ad274e9bd2ea687a1b93ff2d5b3c9677111",
+      "member_path": "libffi-3.8.3/LICENSE",
       "origin": "libffi",
-      "sha256": "e67978cd18816c0cb7d29aaaacde7b7447402c2fb321a051698890a8eaedda94",
-      "size": 18698,
-      "source_filename": "libffi-3.4.8.tar.gz",
+      "sha256": "17b64dc60f3b6897a60f971e288b973f655c2edcdf08b25f3c3dd5549857881c",
+      "size": 1132,
+      "source_filename": "libffi-3.8.3.tar.gz",
       "source_type": "archive_member"
     },
     {
@@ -12109,56 +12109,56 @@
     {
       "cache_path": "notices/candidate-000996.bin",
       "candidate_id": "candidate-000996",
-      "commit": "e3356745807c5f5c6ea51d528dc8b2d5c1fa54bd",
-      "member_path": "libseccomp-2.6.1/LICENSE",
+      "commit": "47ac10ea2d200484248714305bb6f3b56240548d",
+      "member_path": "libseccomp-2.6.2/LICENSE",
       "origin": "libseccomp",
       "sha256": "102900208eef27b766380135906d431dba87edaa7ec6aa72e6ebd3dd67f3a97b",
       "size": 24428,
-      "source_filename": "libseccomp-2.6.1.tar.gz",
+      "source_filename": "libseccomp-2.6.2.tar.gz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-000997.bin",
       "candidate_id": "candidate-000997",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
-      "member_path": "Linux-PAM-1.7.0/AUTHORS",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "member_path": "Linux-PAM-1.7.1/AUTHORS",
       "origin": "linux-pam",
-      "sha256": "6762090b467396fa384de5210cbc0acae7d796feb326c40ec4d7979a5c1b6b99",
-      "size": 230,
-      "source_filename": "Linux-PAM-1.7.0.tar.xz",
+      "sha256": "6561f56745c2f8c3f419d9f1412c1538607eecca9d777a3821d435ddf938deda",
+      "size": 342,
+      "source_filename": "Linux-PAM-1.7.1.tar.xz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-000998.bin",
       "candidate_id": "candidate-000998",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
-      "member_path": "Linux-PAM-1.7.0/COPYING",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "member_path": "Linux-PAM-1.7.1/COPYING",
       "origin": "linux-pam",
       "sha256": "133d98e7a2ab3ffd330b4debb0bfc10fea21e4b2b5a5b09de2e924293be5ff08",
       "size": 2045,
-      "source_filename": "Linux-PAM-1.7.0.tar.xz",
+      "source_filename": "Linux-PAM-1.7.1.tar.xz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-000999.bin",
       "candidate_id": "candidate-000999",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
-      "member_path": "Linux-PAM-1.7.0/Copyright",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "member_path": "Linux-PAM-1.7.1/Copyright",
       "origin": "linux-pam",
       "sha256": "133d98e7a2ab3ffd330b4debb0bfc10fea21e4b2b5a5b09de2e924293be5ff08",
       "size": 2045,
-      "source_filename": "Linux-PAM-1.7.0.tar.xz",
+      "source_filename": "Linux-PAM-1.7.1.tar.xz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-001000.bin",
       "candidate_id": "candidate-001000",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
-      "member_path": "Linux-PAM-1.7.0/libpamc/License",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "member_path": "Linux-PAM-1.7.1/libpamc/License",
       "origin": "linux-pam",
       "sha256": "127056435e3a1686ef7366f117da9fdca48fdfe4191a97777b44a5bcbabef34d",
       "size": 2058,
-      "source_filename": "Linux-PAM-1.7.0.tar.xz",
+      "source_filename": "Linux-PAM-1.7.1.tar.xz",
       "source_type": "archive_member"
     },
     {
@@ -12403,45 +12403,45 @@
     {
       "cache_path": "notices/candidate-001023.bin",
       "candidate_id": "candidate-001023",
-      "commit": "b6d0d5c5639c0034e9073c39e9ff139e28e71818",
-      "member_path": "openssl-3.5.9/AUTHORS.md",
+      "commit": "f8fa79965fd31253ef78cd8b81743935fb50ff5a",
+      "member_path": "openssl-3.5.10/AUTHORS.md",
       "origin": "openssl",
       "sha256": "b9f638dfc06b59c2d3b808186c3b30f713805a5db390f5b77b1703ac58acb83e",
       "size": 1022,
-      "source_filename": "openssl-3.5.9.tar.gz",
+      "source_filename": "openssl-3.5.10.tar.gz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-001024.bin",
       "candidate_id": "candidate-001024",
-      "commit": "b6d0d5c5639c0034e9073c39e9ff139e28e71818",
-      "member_path": "openssl-3.5.9/LICENSE.txt",
+      "commit": "f8fa79965fd31253ef78cd8b81743935fb50ff5a",
+      "member_path": "openssl-3.5.10/LICENSE.txt",
       "origin": "openssl",
       "sha256": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
       "size": 10175,
-      "source_filename": "openssl-3.5.9.tar.gz",
+      "source_filename": "openssl-3.5.10.tar.gz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-001025.bin",
       "candidate_id": "candidate-001025",
-      "commit": "b6d0d5c5639c0034e9073c39e9ff139e28e71818",
-      "member_path": "openssl-3.5.9/external/perl/Text-Template-1.56/LICENSE",
+      "commit": "f8fa79965fd31253ef78cd8b81743935fb50ff5a",
+      "member_path": "openssl-3.5.10/external/perl/Text-Template-1.56/LICENSE",
       "origin": "openssl",
       "sha256": "9837f05336ef3cbacb6a96e1672a0426d81ad01191f214b8d48e22ca62338181",
       "size": 18412,
-      "source_filename": "openssl-3.5.9.tar.gz",
+      "source_filename": "openssl-3.5.10.tar.gz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-001026.bin",
       "candidate_id": "candidate-001026",
-      "commit": "b6d0d5c5639c0034e9073c39e9ff139e28e71818",
-      "member_path": "openssl-3.5.9/util/perl/OpenSSL/copyright.pm",
+      "commit": "f8fa79965fd31253ef78cd8b81743935fb50ff5a",
+      "member_path": "openssl-3.5.10/util/perl/OpenSSL/copyright.pm",
       "origin": "openssl",
       "sha256": "04213b69dbebc8ba0dd8a6216af1d9422f9b63619c1cf2f1d8aa107b83bbb608",
       "size": 1145,
-      "source_filename": "openssl-3.5.9.tar.gz",
+      "source_filename": "openssl-3.5.10.tar.gz",
       "source_type": "archive_member"
     },
     {
@@ -12985,7 +12985,7 @@
     {
       "cache_path": "notices/candidate-001076.bin",
       "candidate_id": "candidate-001076",
-      "commit": "dac9cea7503a4e9b84d647aab2492d733ac4ac8c",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
       "member_path": null,
       "origin": "sqlite",
       "sha256": "a7a58d6022c090c528e3167026167b3141d682efc6a3c188b473ba59f1788fc7",
@@ -12996,7 +12996,7 @@
     {
       "cache_path": "notices/candidate-001077.bin",
       "candidate_id": "candidate-001077",
-      "commit": "dac9cea7503a4e9b84d647aab2492d733ac4ac8c",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
       "member_path": "sqlite-autoconf-3490200/autosetup/LICENSE",
       "origin": "sqlite",
       "sha256": "679b9208e67df09977456d1d2ae4d885b9badf02c47b45a28cf95ee27c14cb18",
@@ -13007,7 +13007,7 @@
     {
       "cache_path": "notices/candidate-001078.bin",
       "candidate_id": "candidate-001078",
-      "commit": "dac9cea7503a4e9b84d647aab2492d733ac4ac8c",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
       "member_path": "sqlite-autoconf-3490200/tea/license.terms",
       "origin": "sqlite",
       "sha256": "66e056b6e8687f32af30d5187611b98b12a8f46f07aaf62f43585f276e8f0ac9",
@@ -13310,78 +13310,78 @@
     {
       "cache_path": "notices/candidate-001106.bin",
       "candidate_id": "candidate-001106",
-      "commit": "4ad8da6dc8e2b7ed46653b9844835babc3a166ae",
-      "member_path": "xz-5.8.4/AUTHORS",
+      "commit": "289357ec7195af033bf305dd199f2a414d8d264a",
+      "member_path": "xz-5.8.5/AUTHORS",
       "origin": "xz",
       "sha256": "01e6df90d71d591f4307db3f397a5a4fac93b18533f5a3862156f1a0a7dc8610",
       "size": 2146,
-      "source_filename": "xz-5.8.4.tar.gz",
+      "source_filename": "xz-5.8.5.tar.gz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-001107.bin",
       "candidate_id": "candidate-001107",
-      "commit": "4ad8da6dc8e2b7ed46653b9844835babc3a166ae",
-      "member_path": "xz-5.8.4/COPYING",
+      "commit": "289357ec7195af033bf305dd199f2a414d8d264a",
+      "member_path": "xz-5.8.5/COPYING",
       "origin": "xz",
       "sha256": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
       "size": 3119,
-      "source_filename": "xz-5.8.4.tar.gz",
+      "source_filename": "xz-5.8.5.tar.gz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-001108.bin",
       "candidate_id": "candidate-001108",
-      "commit": "4ad8da6dc8e2b7ed46653b9844835babc3a166ae",
-      "member_path": "xz-5.8.4/COPYING.0BSD",
+      "commit": "289357ec7195af033bf305dd199f2a414d8d264a",
+      "member_path": "xz-5.8.5/COPYING.0BSD",
       "origin": "xz",
       "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
       "size": 607,
-      "source_filename": "xz-5.8.4.tar.gz",
+      "source_filename": "xz-5.8.5.tar.gz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-001109.bin",
       "candidate_id": "candidate-001109",
-      "commit": "4ad8da6dc8e2b7ed46653b9844835babc3a166ae",
-      "member_path": "xz-5.8.4/COPYING.GPLv2",
+      "commit": "289357ec7195af033bf305dd199f2a414d8d264a",
+      "member_path": "xz-5.8.5/COPYING.GPLv2",
       "origin": "xz",
       "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
       "size": 17984,
-      "source_filename": "xz-5.8.4.tar.gz",
+      "source_filename": "xz-5.8.5.tar.gz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-001110.bin",
       "candidate_id": "candidate-001110",
-      "commit": "4ad8da6dc8e2b7ed46653b9844835babc3a166ae",
-      "member_path": "xz-5.8.4/COPYING.GPLv3",
+      "commit": "289357ec7195af033bf305dd199f2a414d8d264a",
+      "member_path": "xz-5.8.5/COPYING.GPLv3",
       "origin": "xz",
       "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
       "size": 35149,
-      "source_filename": "xz-5.8.4.tar.gz",
+      "source_filename": "xz-5.8.5.tar.gz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-001111.bin",
       "candidate_id": "candidate-001111",
-      "commit": "4ad8da6dc8e2b7ed46653b9844835babc3a166ae",
-      "member_path": "xz-5.8.4/COPYING.LGPLv2.1",
+      "commit": "289357ec7195af033bf305dd199f2a414d8d264a",
+      "member_path": "xz-5.8.5/COPYING.LGPLv2.1",
       "origin": "xz",
       "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
       "size": 26419,
-      "source_filename": "xz-5.8.4.tar.gz",
+      "source_filename": "xz-5.8.5.tar.gz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-001112.bin",
       "candidate_id": "candidate-001112",
-      "commit": "4ad8da6dc8e2b7ed46653b9844835babc3a166ae",
-      "member_path": "xz-5.8.4/build-aux/license-check.sh",
+      "commit": "289357ec7195af033bf305dd199f2a414d8d264a",
+      "member_path": "xz-5.8.5/build-aux/license-check.sh",
       "origin": "xz",
       "sha256": "2b3fa1d23cb2ab084f3d919908159473cc0e1eed059d106e2a2857c0ec8af98a",
       "size": 5127,
-      "source_filename": "xz-5.8.4.tar.gz",
+      "source_filename": "xz-5.8.5.tar.gz",
       "source_type": "archive_member"
     },
     {
@@ -13420,45 +13420,34 @@
     {
       "cache_path": "notices/candidate-001116.bin",
       "candidate_id": "candidate-001116",
-      "commit": "fc7fd35c7bf99156ae31962877c074f679f45b73",
-      "member_path": "zstd-1.5.7/COPYING",
+      "commit": "6976715f48fa7f64eff750fa550f4047844b521a",
+      "member_path": "zstd-1.6.0/COPYING",
       "origin": "zstd",
       "sha256": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505",
       "size": 18091,
-      "source_filename": "zstd-1.5.7.tar.gz",
+      "source_filename": "zstd-1.6.0.tar.gz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-001117.bin",
       "candidate_id": "candidate-001117",
-      "commit": "fc7fd35c7bf99156ae31962877c074f679f45b73",
-      "member_path": "zstd-1.5.7/LICENSE",
+      "commit": "6976715f48fa7f64eff750fa550f4047844b521a",
+      "member_path": "zstd-1.6.0/LICENSE",
       "origin": "zstd",
       "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
       "size": 1549,
-      "source_filename": "zstd-1.5.7.tar.gz",
+      "source_filename": "zstd-1.6.0.tar.gz",
       "source_type": "archive_member"
     },
     {
       "cache_path": "notices/candidate-001118.bin",
       "candidate_id": "candidate-001118",
-      "commit": "fc7fd35c7bf99156ae31962877c074f679f45b73",
-      "member_path": "zstd-1.5.7/build/LICENSE",
-      "origin": "zstd",
-      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "size": 0,
-      "source_filename": "zstd-1.5.7.tar.gz",
-      "source_type": "archive_member"
-    },
-    {
-      "cache_path": "notices/candidate-001119.bin",
-      "candidate_id": "candidate-001119",
-      "commit": "fc7fd35c7bf99156ae31962877c074f679f45b73",
-      "member_path": "zstd-1.5.7/tests/test-license.py",
+      "commit": "6976715f48fa7f64eff750fa550f4047844b521a",
+      "member_path": "zstd-1.6.0/tests/test-license.py",
       "origin": "zstd",
       "sha256": "a0bd1837d89c90e45722ff2c109530f2d280fa8296732b1a86adea2054f08ee9",
       "size": 4388,
-      "source_filename": "zstd-1.5.7.tar.gz",
+      "source_filename": "zstd-1.6.0.tar.gz",
       "source_type": "archive_member"
     }
   ],
@@ -13498,9 +13487,9 @@
     }
   ],
   "notice_evidence": {
-    "candidate_count": 1119,
+    "candidate_count": 1118,
     "candidate_status_counts": {
-      "retained": 1119
+      "retained": 1118
     },
     "legal_clearance": false,
     "proof_limits": [
@@ -13512,7 +13501,7 @@
   },
   "package_inputs": {
     "base_archive_sha256": "36091efacd083c1cf5a8c837272530bff4fc72db1fbfdef559f52de0d890bca4",
-    "package_lock_sha256": "3d7ffc8aee731e11df9edcbdee5efb8fbdf90bcb953177305133d0ac2b9b30d3"
+    "package_lock_sha256": "78b4b4c11d65f3446e5b584b4c943ca82e2fe279e956159d762ff46a71c46cce"
   },
   "recipe_files": [
     {
@@ -14076,1004 +14065,1082 @@
     },
     {
       "cache_path": "recipes/busybox/main/0001-awk-fix-handling-of-literal-backslashes-in-replaceme.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "7165661f3972f1800faf8d263126e3f238bb26bb7891230dbaad2d085e49e2ababc555294ecefed9d8ff00d93c8c3963e786db796cf3d03d68bf9e0492305d0c",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "7165661f3972f1800faf8d263126e3f238bb26bb7891230dbaad2d085e49e2ababc555294ecefed9d8ff00d93c8c3963e786db796cf3d03d68bf9e0492305d0c",
       "origin": "busybox",
       "path": "0001-awk-fix-handling-of-literal-backslashes-in-replaceme.patch",
       "repository": "main",
       "sha256": "522e48b25b320b854885419f3ee3a092bd58ad2ed111da87a57cafbc8420feae",
       "size": 2187,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0001-awk-fix-handling-of-literal-backslashes-in-replaceme.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0001-awk-fix-handling-of-literal-backslashes-in-replaceme.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0001-hexdump-fix-regression-with-n4-e-u.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "ac026f8b289d1431c46d51a8c512eb0184aa81de1c41971a87c99bcdc5c63c2d9abed412cad20d3032b480d87a52ee2602411149eb5f271fa9d051165a7b8188",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "ac026f8b289d1431c46d51a8c512eb0184aa81de1c41971a87c99bcdc5c63c2d9abed412cad20d3032b480d87a52ee2602411149eb5f271fa9d051165a7b8188",
       "origin": "busybox",
       "path": "0001-hexdump-fix-regression-with-n4-e-u.patch",
       "repository": "main",
       "sha256": "c289b3ed7096557846069f6814e063226b2552e6d26a959c9e35116469dddf35",
       "size": 1619,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0001-hexdump-fix-regression-with-n4-e-u.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0001-hexdump-fix-regression-with-n4-e-u.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0001-init-add-support-for-separate-reboot-action.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "109d3e6a0141b0b28352c299a7d520f39d4626d424566d6ec14df95ba27f0ae8a755bb275c73217c07745c7b7f6fc7eb71555db818536afb09f04f29c4cd8b2f",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "109d3e6a0141b0b28352c299a7d520f39d4626d424566d6ec14df95ba27f0ae8a755bb275c73217c07745c7b7f6fc7eb71555db818536afb09f04f29c4cd8b2f",
       "origin": "busybox",
       "path": "0001-init-add-support-for-separate-reboot-action.patch",
       "repository": "main",
       "sha256": "1025b984ac12fa846cd190d7bb2c603efb23935427f4b9f01a298ed1a0799acf",
       "size": 7067,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0001-init-add-support-for-separate-reboot-action.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0001-init-add-support-for-separate-reboot-action.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0001-netstat-sanitize-process-names.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "bc6dcd9651f02da3d848e8c848b536fe412311f7bdc66ff65912a1aa175c96c8d5336e5a4e21f8a73b76438c9d1bae444736994ec460d5645917fa46273fff88",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "bc6dcd9651f02da3d848e8c848b536fe412311f7bdc66ff65912a1aa175c96c8d5336e5a4e21f8a73b76438c9d1bae444736994ec460d5645917fa46273fff88",
       "origin": "busybox",
       "path": "0001-netstat-sanitize-process-names.patch",
       "repository": "main",
       "sha256": "daf4282120acbc4eb1d90721565d2e01c9ddc3eeeabed4c5f5faa04fe3d33dd3",
       "size": 970,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0001-netstat-sanitize-process-names.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0001-netstat-sanitize-process-names.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0001-tar-fix-16018-masking-of-potentially-malicious-tar-cpio-content.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "fa200c556a8b79506aa398e0d81eb2690726860ab15e48ba80c1680abab2a48e9093bf3c5a67dc5d8eef90a3e15e5a873a9eef1047cef0c031b233f8a211ee68",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "fa200c556a8b79506aa398e0d81eb2690726860ab15e48ba80c1680abab2a48e9093bf3c5a67dc5d8eef90a3e15e5a873a9eef1047cef0c031b233f8a211ee68",
       "origin": "busybox",
       "path": "0001-tar-fix-16018-masking-of-potentially-malicious-tar-cpio-content.patch",
       "repository": "main",
       "sha256": "8b4262ffbaaa721d3c1d6a2b1deb84a794a99252b1b15e974ec76ccb9eb3c517",
       "size": 3442,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0001-tar-fix-16018-masking-of-potentially-malicious-tar-cpio-content.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0001-tar-fix-16018-masking-of-potentially-malicious-tar-cpio-content.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0001-tar-fix-TOCTOU-symlink-race-condition.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "906d6c9ff1a9b911997f8ca9debfc07c48c7f5ac8eac51860b076e8483979ea175028f7207cbe878769e58213e8293ada155b03c9691077ce2f6a91820ab319a",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "906d6c9ff1a9b911997f8ca9debfc07c48c7f5ac8eac51860b076e8483979ea175028f7207cbe878769e58213e8293ada155b03c9691077ce2f6a91820ab319a",
       "origin": "busybox",
       "path": "0001-tar-fix-TOCTOU-symlink-race-condition.patch",
       "repository": "main",
       "sha256": "1a65d0870075fc83d58d75e91a2e518d1bee1898083086fb950281eb79b7d3a8",
       "size": 1103,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0001-tar-fix-TOCTOU-symlink-race-condition.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0001-tar-fix-TOCTOU-symlink-race-condition.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0001-tunctl-fix-segfault-on-ioctl-failure.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "9548603cbadf690ab31354642ab3f7bef1b9f696df6b661ea644548fb831b2f78a47a9b09b5489aa43da7061dcc6808864d130d053906f44090983f5cb3dc169",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "9548603cbadf690ab31354642ab3f7bef1b9f696df6b661ea644548fb831b2f78a47a9b09b5489aa43da7061dcc6808864d130d053906f44090983f5cb3dc169",
       "origin": "busybox",
       "path": "0001-tunctl-fix-segfault-on-ioctl-failure.patch",
       "repository": "main",
       "sha256": "d8488651d7af4450310dce234bc62cf5737a473478f67e298a1ad50c6205a78c",
       "size": 1387,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0001-tunctl-fix-segfault-on-ioctl-failure.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0001-tunctl-fix-segfault-on-ioctl-failure.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0001-wget-add-header-Accept.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "b148e37fc23d65ac011fa85142fcd645a55171593e889a86743b1557d9be05b6c39e8d0a798a536dfa29d17f71d6fb0b422f031128415b07ddec3c209ce93814",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "b148e37fc23d65ac011fa85142fcd645a55171593e889a86743b1557d9be05b6c39e8d0a798a536dfa29d17f71d6fb0b422f031128415b07ddec3c209ce93814",
       "origin": "busybox",
       "path": "0001-wget-add-header-Accept.patch",
       "repository": "main",
       "sha256": "0edc53c34e0b7f82efb4010ac417c42c182890088f83944f1fb557ba5826968b",
       "size": 3158,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0001-wget-add-header-Accept.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0001-wget-add-header-Accept.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0002-adduser-default-to-sbin-nologin-as-shell-for-system-.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "c725043253cae924b989cfba739d024b172b20a300de63acd26d4ec0624a13b5ea4b07f53cf991c4991cb611454c70ebe5bdb8e1a8e62d5d5d7e2e3823bed2bf",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "c725043253cae924b989cfba739d024b172b20a300de63acd26d4ec0624a13b5ea4b07f53cf991c4991cb611454c70ebe5bdb8e1a8e62d5d5d7e2e3823bed2bf",
       "origin": "busybox",
       "path": "0002-adduser-default-to-sbin-nologin-as-shell-for-system-.patch",
       "repository": "main",
       "sha256": "1f7d95849b0cda0a75d608afca994d782f0a67fe0f1cb47578424ebadeb266c7",
       "size": 789,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0002-adduser-default-to-sbin-nologin-as-shell-for-system-.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0002-adduser-default-to-sbin-nologin-as-shell-for-system-.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0003-ash-add-built-in-BB_ASH_VERSION-variable.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "e9ba4f56bd0841f6b998f79aaf73a09c4096fec0f817594be294c12a03ba712f1103fb8b0716fcf2fb04f5dc9efa04aa6dc9b61150b3df00b302ab6f9608d313",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "e9ba4f56bd0841f6b998f79aaf73a09c4096fec0f817594be294c12a03ba712f1103fb8b0716fcf2fb04f5dc9efa04aa6dc9b61150b3df00b302ab6f9608d313",
       "origin": "busybox",
       "path": "0003-ash-add-built-in-BB_ASH_VERSION-variable.patch",
       "repository": "main",
       "sha256": "9059fe07e7a872ed16e66f9cb711dbfcf4d5d28308f20dd9a6c36956326911c9",
       "size": 3423,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0003-ash-add-built-in-BB_ASH_VERSION-variable.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0003-ash-add-built-in-BB_ASH_VERSION-variable.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0004-Avoid-redefined-warnings-when-buiding-with-utmps.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "c6acd1a4cbbc8b7b6c66b20c4cb958c12e887a43edbea35c0c4db3b4139afc5b4246058f503a5aaac0d05badffee93e6bf91111ad0cc856d9f5074baa7194df8",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "c6acd1a4cbbc8b7b6c66b20c4cb958c12e887a43edbea35c0c4db3b4139afc5b4246058f503a5aaac0d05badffee93e6bf91111ad0cc856d9f5074baa7194df8",
       "origin": "busybox",
       "path": "0004-Avoid-redefined-warnings-when-buiding-with-utmps.patch",
       "repository": "main",
       "sha256": "8ac54787fe6bfeb42a6c13e49b39ac7c61e839c4cea243d273c71ba10f1b4a2c",
       "size": 3226,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0004-Avoid-redefined-warnings-when-buiding-with-utmps.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0004-Avoid-redefined-warnings-when-buiding-with-utmps.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0005-libbb-sockaddr2str-ensure-only-printable-characters-.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "0c4eba3a6690b4989ced7f40a2f2369fe8ca97caa226838bde6412031290722d380a27203c67f8a2bfb3319590c67a0a108f8d8a04cff9add54085bdea520c25",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "0c4eba3a6690b4989ced7f40a2f2369fe8ca97caa226838bde6412031290722d380a27203c67f8a2bfb3319590c67a0a108f8d8a04cff9add54085bdea520c25",
       "origin": "busybox",
       "path": "0005-libbb-sockaddr2str-ensure-only-printable-characters-.patch",
       "repository": "main",
       "sha256": "3d16e43c11fa3afeb441c64129071168ce9a7a9e584fc78ccc18bbae99feda87",
       "size": 1313,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0005-libbb-sockaddr2str-ensure-only-printable-characters-.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0005-libbb-sockaddr2str-ensure-only-printable-characters-.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0006-modinfo-add-k-option-for-kernel-version.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "68637265f28f73e1538045bb23f6a585248a73d60eb81b1fb75a67e9946b9f3928ebb6d8794976f724a6f0e0324748e3eafbf1dff5e1c78254200cb3acbc51cd",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "68637265f28f73e1538045bb23f6a585248a73d60eb81b1fb75a67e9946b9f3928ebb6d8794976f724a6f0e0324748e3eafbf1dff5e1c78254200cb3acbc51cd",
       "origin": "busybox",
       "path": "0006-modinfo-add-k-option-for-kernel-version.patch",
       "repository": "main",
       "sha256": "6832669fa413d9a236a22bb4d0519e6cc89771a0ef24abd723afd99ce52e900f",
       "size": 4906,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0006-modinfo-add-k-option-for-kernel-version.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0006-modinfo-add-k-option-for-kernel-version.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0007-nologin-Install-applet-to-sbin-instead-of-usr-sbin.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "6a0714d051dc29e39d62271c317455bb7d1b28117f60cdc3e887dddbb38df28ae5c17da8033b4250c1bed76f1e8e29b2c013e87f9d547a5bdf75c4b9433fc2bd",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "6a0714d051dc29e39d62271c317455bb7d1b28117f60cdc3e887dddbb38df28ae5c17da8033b4250c1bed76f1e8e29b2c013e87f9d547a5bdf75c4b9433fc2bd",
       "origin": "busybox",
       "path": "0007-nologin-Install-applet-to-sbin-instead-of-usr-sbin.patch",
       "repository": "main",
       "sha256": "3bf06e5cdd1a0d4a0ad541c8a838004fd0c4e46e44ad3af6d146ad2f69967d3b",
       "size": 1064,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0007-nologin-Install-applet-to-sbin-instead-of-usr-sbin.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0007-nologin-Install-applet-to-sbin-instead-of-usr-sbin.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0008-pgrep-add-support-for-matching-against-UID-and-RUID.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "220da5e908ae3c6f836faf8549f5c610e74a76563103152f9d20e2b2ca1663ba7baf803067286684753a2c737427c5fcf317d7da60293412f601b4ca17e77e00",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "220da5e908ae3c6f836faf8549f5c610e74a76563103152f9d20e2b2ca1663ba7baf803067286684753a2c737427c5fcf317d7da60293412f601b4ca17e77e00",
       "origin": "busybox",
       "path": "0008-pgrep-add-support-for-matching-against-UID-and-RUID.patch",
       "repository": "main",
       "sha256": "c43b6ede059656adb473481aff2aa29239d232b998f735302e97a324650e77a3",
       "size": 4704,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0008-pgrep-add-support-for-matching-against-UID-and-RUID.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0008-pgrep-add-support-for-matching-against-UID-and-RUID.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0009-properly-fix-wget-https-support.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "b4697696c2c44f5c2c2be167774784b87f45d7d1433db8ed040ae37a99d01275a2a0b79db7e6314636f76db0f7b69288f1f7d2fb96c097929524d49832ea0913",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "b4697696c2c44f5c2c2be167774784b87f45d7d1433db8ed040ae37a99d01275a2a0b79db7e6314636f76db0f7b69288f1f7d2fb96c097929524d49832ea0913",
       "origin": "busybox",
       "path": "0009-properly-fix-wget-https-support.patch",
       "repository": "main",
       "sha256": "4be0a9d28acaa4c117c694a4816fad4a2d3f78e224676dfc2d1407d3ad0dc17a",
       "size": 2560,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0009-properly-fix-wget-https-support.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0009-properly-fix-wget-https-support.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0010-fsck-resolve-LABEL-.-UUID-.-spec-to-device.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "16e490902496cfe199551432dd3cce480d20d79b98056b6fd5086a5b5a16ace0cda8357d8fb7bdc3e758273c3ec91e416f926c3e54dbeb54136c6853ce23bc7e",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "16e490902496cfe199551432dd3cce480d20d79b98056b6fd5086a5b5a16ace0cda8357d8fb7bdc3e758273c3ec91e416f926c3e54dbeb54136c6853ce23bc7e",
       "origin": "busybox",
       "path": "0010-fsck-resolve-LABEL-.-UUID-.-spec-to-device.patch",
       "repository": "main",
       "sha256": "f45615c7a985b30465da5d93a3535404636f45a83cbeefafbd0bcb6b0c86371f",
       "size": 1986,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0010-fsck-resolve-LABEL-.-UUID-.-spec-to-device.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0010-fsck-resolve-LABEL-.-UUID-.-spec-to-device.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0011-nslookup-sanitize-all-printed-strings-with-printable.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "6671165e7dc3546b42edc7cf3304ddb755c707a7c7976bc544f7da6ad974c09bfa5e7cc2e83a98ece8e919808ae73199b19930d390c8ac34527f58f28ba836b6",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "6671165e7dc3546b42edc7cf3304ddb755c707a7c7976bc544f7da6ad974c09bfa5e7cc2e83a98ece8e919808ae73199b19930d390c8ac34527f58f28ba836b6",
       "origin": "busybox",
       "path": "0011-nslookup-sanitize-all-printed-strings-with-printable.patch",
       "repository": "main",
       "sha256": "a1f28268047e9e268f9760f3f3c9bf53f41eb5a712e0922f105dd23b96c00dc7",
       "size": 2412,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0011-nslookup-sanitize-all-printed-strings-with-printable.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0011-nslookup-sanitize-all-printed-strings-with-printable.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0012-ash-exec-busybox.static.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "f2a44cf6903d6ecac3bd226b2abb2fbd692f883dc0d296df0a8d2c34350673c51f18d68bc9819d7badbab0541839f4e91361d85f014159af8e0fab82e324f84e",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "f2a44cf6903d6ecac3bd226b2abb2fbd692f883dc0d296df0a8d2c34350673c51f18d68bc9819d7badbab0541839f4e91361d85f014159af8e0fab82e324f84e",
       "origin": "busybox",
       "path": "0012-ash-exec-busybox.static.patch",
       "repository": "main",
       "sha256": "813555bb69bc9b97ff3d7ec14569eb2763ec16bfd9650bba5f1f08ba5cd4226c",
       "size": 841,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0012-ash-exec-busybox.static.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0012-ash-exec-busybox.static.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0013-app-location-for-cpio-vi-and-lspci.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "9788eed96fc490ea393e760657b8d8d7a09696e24515e30099dffe8c3d534a6018ca2cf17e689e8740438b2fdcc0c3ed67dc841e6c03f39322d12b60edc66a97",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "9788eed96fc490ea393e760657b8d8d7a09696e24515e30099dffe8c3d534a6018ca2cf17e689e8740438b2fdcc0c3ed67dc841e6c03f39322d12b60edc66a97",
       "origin": "busybox",
       "path": "0013-app-location-for-cpio-vi-and-lspci.patch",
       "repository": "main",
       "sha256": "7f083b5705dac1cfa80953e32e83aaa65e4234c41a59f1578bfc403a1abf4eed",
       "size": 1730,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0013-app-location-for-cpio-vi-and-lspci.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0013-app-location-for-cpio-vi-and-lspci.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0014-udhcpc-set-default-discover-retries-to-5.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "52094fb50723d924feeb31b86d8b71143505b8d66f6b881c43859c1a346d5a52ef8fb5aa7806f1f1892cbd083b03fc294d1181761eef01ffb564717e121a2300",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "52094fb50723d924feeb31b86d8b71143505b8d66f6b881c43859c1a346d5a52ef8fb5aa7806f1f1892cbd083b03fc294d1181761eef01ffb564717e121a2300",
       "origin": "busybox",
       "path": "0014-udhcpc-set-default-discover-retries-to-5.patch",
       "repository": "main",
       "sha256": "3e306b052a2df4134de61012de907893aebeb9cd107e9410e81770d60608c41d",
       "size": 2459,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0014-udhcpc-set-default-discover-retries-to-5.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0014-udhcpc-set-default-discover-retries-to-5.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0015-ping-make-ping-work-without-root-privileges.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "dae2f3a137edcbf31e0afb8565f372a549ba67997c391e755a9f29b4c986219a9516b1e1be589fddf81f136d6c7700c91fb83c46aed74c018a58ab06ea2d0567",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "dae2f3a137edcbf31e0afb8565f372a549ba67997c391e755a9f29b4c986219a9516b1e1be589fddf81f136d6c7700c91fb83c46aed74c018a58ab06ea2d0567",
       "origin": "busybox",
       "path": "0015-ping-make-ping-work-without-root-privileges.patch",
       "repository": "main",
       "sha256": "802827589eb1c04f634ba8f69158cf0ba87e41061935ba5047ccc8322bf20f41",
       "size": 6389,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0015-ping-make-ping-work-without-root-privileges.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0015-ping-make-ping-work-without-root-privileges.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0016-fbsplash-support-console-switching.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "6ede756c01ce7fdcd02a38188a86f4cacff4066eb5032bbb716edf8d4eb3e437de767f04cd0ed8a3e915ee10270465be59248f72d2e7a15abc3d865feba0a361",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "6ede756c01ce7fdcd02a38188a86f4cacff4066eb5032bbb716edf8d4eb3e437de767f04cd0ed8a3e915ee10270465be59248f72d2e7a15abc3d865feba0a361",
       "origin": "busybox",
       "path": "0016-fbsplash-support-console-switching.patch",
       "repository": "main",
       "sha256": "4db1b0fe9178c1a04f8ea63a9915db86159120398e8bd619c0231afa303472d4",
       "size": 5465,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0016-fbsplash-support-console-switching.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0016-fbsplash-support-console-switching.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0017-fbsplash-support-image-and-bar-alignment-and-positio.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "85209a0fb5368dfbb831095d381ec135313c26030f3eb4c5df8a40051fa6932e6b49a91965ea745b670efbc7a8e32707a08bfde36c923912f5e67fe2d6bbb1a5",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "85209a0fb5368dfbb831095d381ec135313c26030f3eb4c5df8a40051fa6932e6b49a91965ea745b670efbc7a8e32707a08bfde36c923912f5e67fe2d6bbb1a5",
       "origin": "busybox",
       "path": "0017-fbsplash-support-image-and-bar-alignment-and-positio.patch",
       "repository": "main",
       "sha256": "d128fa633cfad0845d6bd5f0aee634ab9971b2edd6001ad91d99b3c1be8aee91",
       "size": 5655,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0017-fbsplash-support-image-and-bar-alignment-and-positio.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0017-fbsplash-support-image-and-bar-alignment-and-positio.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0018-depmod-support-generating-kmod-binary-index-files.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "67a21b4754534b5faceee3da1c24e037e8e259924fd415cdfd5aabfff6c2bea3d15d58cd32c29359bf5b311e666ad1ff01a1ec043be1051ba359c52921449c18",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "67a21b4754534b5faceee3da1c24e037e8e259924fd415cdfd5aabfff6c2bea3d15d58cd32c29359bf5b311e666ad1ff01a1ec043be1051ba359c52921449c18",
       "origin": "busybox",
       "path": "0018-depmod-support-generating-kmod-binary-index-files.patch",
       "repository": "main",
       "sha256": "6817e14f68dae612a91aa7d75e76b1212a5bba8e9cfdff11336e606bdeed98eb",
       "size": 14161,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0018-depmod-support-generating-kmod-binary-index-files.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0018-depmod-support-generating-kmod-binary-index-files.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0019-Add-flag-for-not-following-symlinks-when-recursing.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "b74cb8d9c635432f7a2205a91debf023cc4e5fcf5cf8b25e690711afaf24956f772aa70782f266a9b997e16069b828f993a015e93248842808a721e00a8530b7",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "b74cb8d9c635432f7a2205a91debf023cc4e5fcf5cf8b25e690711afaf24956f772aa70782f266a9b997e16069b828f993a015e93248842808a721e00a8530b7",
       "origin": "busybox",
       "path": "0019-Add-flag-for-not-following-symlinks-when-recursing.patch",
       "repository": "main",
       "sha256": "a4f0e598874e0229071c6fe59380cd6c739d68ecbc74e1eef2de76e60ea49030",
       "size": 2471,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0019-Add-flag-for-not-following-symlinks-when-recursing.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0019-Add-flag-for-not-following-symlinks-when-recursing.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0020-udhcpc-Don-t-background-if-n-is-given.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "95b82ac5cd0367c15008dd3568ffb68f6489065618fe3f5d04c30650a5492d1314374a3d83b5aeea078b003b43c1b856a0a1b52434fdfe0e3eb299fd44d16a59",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "95b82ac5cd0367c15008dd3568ffb68f6489065618fe3f5d04c30650a5492d1314374a3d83b5aeea078b003b43c1b856a0a1b52434fdfe0e3eb299fd44d16a59",
       "origin": "busybox",
       "path": "0020-udhcpc-Don-t-background-if-n-is-given.patch",
       "repository": "main",
       "sha256": "3cc2b21429514b57d75e66a48b6e4c2068c931f91e993e8625a8f22d04daad4b",
       "size": 3578,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0020-udhcpc-Don-t-background-if-n-is-given.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0020-udhcpc-Don-t-background-if-n-is-given.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0021-tests-fix-tarball-creation.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "65a62f6013d2ee55e0ba32836adf48fd572fe7f931b50bb56bf778673a5ea6883d85c08bda0df4b87f5181433a3663bd15d805f75cdef3974e355a05f5b13c70",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "65a62f6013d2ee55e0ba32836adf48fd572fe7f931b50bb56bf778673a5ea6883d85c08bda0df4b87f5181433a3663bd15d805f75cdef3974e355a05f5b13c70",
       "origin": "busybox",
       "path": "0021-tests-fix-tarball-creation.patch",
       "repository": "main",
       "sha256": "dd4c10e0d2a1479d2367cf116e05bda09f0f2921636f65af99428d0cff542412",
       "size": 1012,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0021-tests-fix-tarball-creation.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0021-tests-fix-tarball-creation.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0022-tests-musl-doesn-t-seem-to-recognize-UTC0-as-a-timez.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "99f3469a057040b38f4a66053109fb874bac7b4ec0481c515fe675c24ed8f99a89b756fce977ad122edff43aedf722ebdd7e7e475adb5edbae207fdcc4429b5d",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "99f3469a057040b38f4a66053109fb874bac7b4ec0481c515fe675c24ed8f99a89b756fce977ad122edff43aedf722ebdd7e7e475adb5edbae207fdcc4429b5d",
       "origin": "busybox",
       "path": "0022-tests-musl-doesn-t-seem-to-recognize-UTC0-as-a-timez.patch",
       "repository": "main",
       "sha256": "ab1f225416915acf048a2cce3571dbbe942ecd7b114492401b9e0634567e633a",
       "size": 1258,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0022-tests-musl-doesn-t-seem-to-recognize-UTC0-as-a-timez.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0022-tests-musl-doesn-t-seem-to-recognize-UTC0-as-a-timez.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0023-Hackfix-to-disable-HW-acceleration-for-MD5-SHA1-on-x.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "d82c99af216d8f4a90cf7dae78ca73ad348fa1c70cd50a65376a768a6426e87071e1036cc9c3ab3606986cc99886b4a4f53685d4f26f3aec20c0cb07df5a936a",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "d82c99af216d8f4a90cf7dae78ca73ad348fa1c70cd50a65376a768a6426e87071e1036cc9c3ab3606986cc99886b4a4f53685d4f26f3aec20c0cb07df5a936a",
       "origin": "busybox",
       "path": "0023-Hackfix-to-disable-HW-acceleration-for-MD5-SHA1-on-x.patch",
       "repository": "main",
       "sha256": "bb9858725f62c1aec9baeeace4a217a4a216ae8488a4a04e92fc225ef4f063c5",
       "size": 1731,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0023-Hackfix-to-disable-HW-acceleration-for-MD5-SHA1-on-x.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0023-Hackfix-to-disable-HW-acceleration-for-MD5-SHA1-on-x.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0024-umount-Implement-O-option-to-unmount-by-mount-option.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "a67640383d0b02c1a1eb177543270776922c09bdf8ac442d5dfa16ba63b99cf31f105b8db4f5ca21413be1057e55cc4a42314143bea505027d3a36e7e7e786a9",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "a67640383d0b02c1a1eb177543270776922c09bdf8ac442d5dfa16ba63b99cf31f105b8db4f5ca21413be1057e55cc4a42314143bea505027d3a36e7e7e786a9",
       "origin": "busybox",
       "path": "0024-umount-Implement-O-option-to-unmount-by-mount-option.patch",
       "repository": "main",
       "sha256": "fe1b1ed4983c26960bf9d88062e52f6f1f2735a54d15234361d2b2c53eef14ce",
       "size": 6560,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0024-umount-Implement-O-option-to-unmount-by-mount-option.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0024-umount-Implement-O-option-to-unmount-by-mount-option.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0025-find-fix-xdev-depth-and-delete.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "e6aaa90843082ee01d4a0e14756399bbed386e6ff30ed853bb1420bc351a8a15b773be60d5f86f9a3ddbe5106e08e2b185b44e64a6ef210eb26b270dc32b211f",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "e6aaa90843082ee01d4a0e14756399bbed386e6ff30ed853bb1420bc351a8a15b773be60d5f86f9a3ddbe5106e08e2b185b44e64a6ef210eb26b270dc32b211f",
       "origin": "busybox",
       "path": "0025-find-fix-xdev-depth-and-delete.patch",
       "repository": "main",
       "sha256": "d88146dbec6996345b825805408a8c855e616decb4ad25555012b37d605c6b62",
       "size": 8172,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0025-find-fix-xdev-depth-and-delete.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0025-find-fix-xdev-depth-and-delete.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0026-awk.c-fix-CVE-2023-42366-bug-15874.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "e2c6367162b886654d64a1988e383c05e2792183265c3542d68e535daa5a9509c3e6a42b9aad0367a872fd494089a7b3911e8a438c47db16fbf21b656b030382",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "e2c6367162b886654d64a1988e383c05e2792183265c3542d68e535daa5a9509c3e6a42b9aad0367a872fd494089a7b3911e8a438c47db16fbf21b656b030382",
       "origin": "busybox",
       "path": "0026-awk.c-fix-CVE-2023-42366-bug-15874.patch",
       "repository": "main",
       "sha256": "34a52455ba3866c43d53558047fa40edba5118218930a3f860d1d343dc7d09a8",
       "size": 926,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0026-awk.c-fix-CVE-2023-42366-bug-15874.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0026-awk.c-fix-CVE-2023-42366-bug-15874.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0027-awk-Mark-test-for-handling-of-start-of-word-pattern-.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "82b203472b8cdb790c15dbdb5374de45dbe2fcf926c16910b890540278d4ff6bb843fed3a8840a0eb6d340e0eac27ced0c2a4103d37848b51c61e94a3f0436da",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "82b203472b8cdb790c15dbdb5374de45dbe2fcf926c16910b890540278d4ff6bb843fed3a8840a0eb6d340e0eac27ced0c2a4103d37848b51c61e94a3f0436da",
       "origin": "busybox",
       "path": "0027-awk-Mark-test-for-handling-of-start-of-word-pattern-.patch",
       "repository": "main",
       "sha256": "f478b2c38a12fad318b43839f4aa97c6116087d4c986ed6ce11320e19b8409c1",
       "size": 1572,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0027-awk-Mark-test-for-handling-of-start-of-word-pattern-.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0027-awk-Mark-test-for-handling-of-start-of-word-pattern-.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0028-od-Skip-od-B-on-big-endian.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "711c92902f4d99863c0433e0670999a456c588cf8a1a4729678244d61607aa82269c1944942617650902ce242fbfe3f9d68593ae0a21e4c17bfc04470f4253ba",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "711c92902f4d99863c0433e0670999a456c588cf8a1a4729678244d61607aa82269c1944942617650902ce242fbfe3f9d68593ae0a21e4c17bfc04470f4253ba",
       "origin": "busybox",
       "path": "0028-od-Skip-od-B-on-big-endian.patch",
       "repository": "main",
       "sha256": "83483a14589224a6f7e7c03883abd8b54d68dc46f00628be59a61ecc68d79067",
       "size": 785,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0028-od-Skip-od-B-on-big-endian.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0028-od-Skip-od-B-on-big-endian.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0029-ash-reject-unknown-long-options.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "d9625580bdfe7036e0a3e01c33ddffcc8c70737dfa031c9f97a5a45635910dbd5cf3ebb8d28256a10ee7a13efa1e396a93404099db7a5143adf924a953d4cbe7",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "d9625580bdfe7036e0a3e01c33ddffcc8c70737dfa031c9f97a5a45635910dbd5cf3ebb8d28256a10ee7a13efa1e396a93404099db7a5143adf924a953d4cbe7",
       "origin": "busybox",
       "path": "0029-ash-reject-unknown-long-options.patch",
       "repository": "main",
       "sha256": "4ed1b9592b75abb740878804dc8cc48cffc5e6da6cd6d4319a8c35082b6b1a77",
       "size": 1500,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0029-ash-reject-unknown-long-options.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0029-ash-reject-unknown-long-options.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0030-hexdump-Skip-a-single-test-on-big-endian-systems.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "3b9542d3ec24d9d3fd12b69f60ca1014b49240b92d8517e4467f62b0e266102a73cdac784766a5548a909e08a497c577b1e880604d1859eee18ac455d8bc56b2",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "3b9542d3ec24d9d3fd12b69f60ca1014b49240b92d8517e4467f62b0e266102a73cdac784766a5548a909e08a497c577b1e880604d1859eee18ac455d8bc56b2",
       "origin": "busybox",
       "path": "0030-hexdump-Skip-a-single-test-on-big-endian-systems.patch",
       "repository": "main",
       "sha256": "a03e66c5768d4fa5acb2778943019c1ccc96c9f7f5b8b56206df917c9d28967c",
       "size": 1101,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0030-hexdump-Skip-a-single-test-on-big-endian-systems.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0030-hexdump-Skip-a-single-test-on-big-endian-systems.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0031-syslogd-fix-wrong-OPT_locallog-flag-detection.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "4c2b7d7c623b318087f20b0bef9140cfa3f83111bfc922bba50ddd16edb8844c848c8b93c5d31303b7f253673fbff8ccf3d4ab4b9dad52fde3e04744b0782170",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "4c2b7d7c623b318087f20b0bef9140cfa3f83111bfc922bba50ddd16edb8844c848c8b93c5d31303b7f253673fbff8ccf3d4ab4b9dad52fde3e04744b0782170",
       "origin": "busybox",
       "path": "0031-syslogd-fix-wrong-OPT_locallog-flag-detection.patch",
       "repository": "main",
       "sha256": "a4b8e95aefd53ac360bfc898f0f08ca7d86ef5178058a3499783a99e37247412",
       "size": 1225,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0031-syslogd-fix-wrong-OPT_locallog-flag-detection.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0031-syslogd-fix-wrong-OPT_locallog-flag-detection.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0032-lineedit-fix-some-tab-completions-written-to-stdout.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "ac56a170a31f4329d00155a2a7d3950c4fe365e69e2e6b773a28fe3faa214a1330f0dd910bf0712453f033abc9e8465f9cec80f4e3e820a5d6ffafbf36e503e7",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "ac56a170a31f4329d00155a2a7d3950c4fe365e69e2e6b773a28fe3faa214a1330f0dd910bf0712453f033abc9e8465f9cec80f4e3e820a5d6ffafbf36e503e7",
       "origin": "busybox",
       "path": "0032-lineedit-fix-some-tab-completions-written-to-stdout.patch",
       "repository": "main",
       "sha256": "032a2e416980a21a6dca1b702543b29b675a8ef843998d9c24d31eacb7fc27cb",
       "size": 1551,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0032-lineedit-fix-some-tab-completions-written-to-stdout.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0032-lineedit-fix-some-tab-completions-written-to-stdout.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0033-lineedit-use-stdout-for-shell-history-builtin.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "82c328921c4034b561f31fe5da77fd1a03033911bb6f50383b59885b184e010bbf66065ce0d90e0bc138a7608a4a5b51cab5d3598f974ee600d06eb161d5b0c3",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "82c328921c4034b561f31fe5da77fd1a03033911bb6f50383b59885b184e010bbf66065ce0d90e0bc138a7608a4a5b51cab5d3598f974ee600d06eb161d5b0c3",
       "origin": "busybox",
       "path": "0033-lineedit-use-stdout-for-shell-history-builtin.patch",
       "repository": "main",
       "sha256": "61265873d32d0d0b12c429a736de6c949f0dbcd434e1ead1765bf3fd19cfc084",
       "size": 1499,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0033-lineedit-use-stdout-for-shell-history-builtin.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0033-lineedit-use-stdout-for-shell-history-builtin.patch"
     },
     {
       "cache_path": "recipes/busybox/main/0034-adduser-remove-preconfigured-GECOS-full-name-field.patch",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "04ed80099092bf6cafa293d13039184307197d5b71e2052a7b5650eed4364845cca3910e701e01c67a23dff7c9552506b682d553d6bdd7dfcbc7724e98595c4d",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "04ed80099092bf6cafa293d13039184307197d5b71e2052a7b5650eed4364845cca3910e701e01c67a23dff7c9552506b682d553d6bdd7dfcbc7724e98595c4d",
       "origin": "busybox",
       "path": "0034-adduser-remove-preconfigured-GECOS-full-name-field.patch",
       "repository": "main",
       "sha256": "b1b62318d5b4550c2a4ae6cad74330bbb9159dacdd8f0617759311d9d977dbbf",
       "size": 1602,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/0034-adduser-remove-preconfigured-GECOS-full-name-field.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0034-adduser-remove-preconfigured-GECOS-full-name-field.patch"
+    },
+    {
+      "cache_path": "recipes/busybox/main/0035-ash-fix-out-of-bounds-read-in-ifsbreakup.patch",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "41a21ea8e908f3861d22c78c5edcf0fb001dfd378f78e533b36dad4b6ac090c3af31232c882bad3d7c8a46bd1b78cecc2566725465840d2cbd33473e76de4b60",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "41a21ea8e908f3861d22c78c5edcf0fb001dfd378f78e533b36dad4b6ac090c3af31232c882bad3d7c8a46bd1b78cecc2566725465840d2cbd33473e76de4b60",
+      "origin": "busybox",
+      "path": "0035-ash-fix-out-of-bounds-read-in-ifsbreakup.patch",
+      "repository": "main",
+      "sha256": "2d21feeb85f455aa177bd3c0c1626c9872a1baca0cc7fca89401cf1e95cd5c5a",
+      "size": 5300,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0035-ash-fix-out-of-bounds-read-in-ifsbreakup.patch"
+    },
+    {
+      "cache_path": "recipes/busybox/main/0036-awk-fix-use-after-free-when-evaluating-args-changes-.patch",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "ef15d1a91c4bdfa18a6d450df558be44976769ec3a4e8fe1482b8298ed48da714a6c7653fd82199524d98d437cd511c24d76f83a67ce55fcf5d904282acb402f",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "ef15d1a91c4bdfa18a6d450df558be44976769ec3a4e8fe1482b8298ed48da714a6c7653fd82199524d98d437cd511c24d76f83a67ce55fcf5d904282acb402f",
+      "origin": "busybox",
+      "path": "0036-awk-fix-use-after-free-when-evaluating-args-changes-.patch",
+      "repository": "main",
+      "sha256": "cb786c619c5fcbaae1966ca92c5a3ad4aac71d725954a2a462b8de43d7f20a4e",
+      "size": 9253,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0036-awk-fix-use-after-free-when-evaluating-args-changes-.patch"
+    },
+    {
+      "cache_path": "recipes/busybox/main/0044-wget-control-chars-or-spaces-in-url.patch",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "63a5c9072195a0279d7865becca228f79ca848aad5b19476edcbffd6da78f479e78f82c602a4706d9bae1bbb775c0adbedea2ee6deccd82b6c98d057db174bf0",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "63a5c9072195a0279d7865becca228f79ca848aad5b19476edcbffd6da78f479e78f82c602a4706d9bae1bbb775c0adbedea2ee6deccd82b6c98d057db174bf0",
+      "origin": "busybox",
+      "path": "0044-wget-control-chars-or-spaces-in-url.patch",
+      "repository": "main",
+      "sha256": "c56756143146da02eb576df3edc6910501761266748cc01a56acbcd912bcb301",
+      "size": 1501,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0044-wget-control-chars-or-spaces-in-url.patch"
+    },
+    {
+      "cache_path": "recipes/busybox/main/0045-wget-fix-heap-overflow-on-FTP-resume-past-reported-file-size.patch",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "4e275bc981a168e2d408d5bf04425ac43c403c285585cc8645dcfdc678fc2d43dad7d82e06a988ecd43a070395d1c61b82ffe5ab6be3c07054458a2b36e83c25",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "4e275bc981a168e2d408d5bf04425ac43c403c285585cc8645dcfdc678fc2d43dad7d82e06a988ecd43a070395d1c61b82ffe5ab6be3c07054458a2b36e83c25",
+      "origin": "busybox",
+      "path": "0045-wget-fix-heap-overflow-on-FTP-resume-past-reported-file-size.patch",
+      "repository": "main",
+      "sha256": "8a454b048ba4bb16617278ed44645e81bd47924eb16abf8df96d630f4b2fde0a",
+      "size": 2115,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0045-wget-fix-heap-overflow-on-FTP-resume-past-reported-file-size.patch"
+    },
+    {
+      "cache_path": "recipes/busybox/main/0046-ash-fix-stack-overflow-in-evalfun.patch",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "8ee48be07346f8c4a1641127d5b4e3634ba3cbb1cdb6d8e8aaf2b0888f8f90fbad1e6340100a124c69362373ba8a4929b4863711d8488f9fe5442f2fbe6a62d9",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "8ee48be07346f8c4a1641127d5b4e3634ba3cbb1cdb6d8e8aaf2b0888f8f90fbad1e6340100a124c69362373ba8a4929b4863711d8488f9fe5442f2fbe6a62d9",
+      "origin": "busybox",
+      "path": "0046-ash-fix-stack-overflow-in-evalfun.patch",
+      "repository": "main",
+      "sha256": "ab7162d5f2e8b75a32b344a7d229fe91200882eb1a5dc2e9fe46e9aa132f32a1",
+      "size": 2151,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/0046-ash-fix-stack-overflow-in-evalfun.patch"
     },
     {
       "cache_path": "recipes/busybox/main/APKBUILD",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
-      "observed_sha512": "443a73465dd05666cbda1aae3b5da7e6f3686670ca955634777b359598365250342c6818bb5dd8e901c18d889015964cad3902e44b6250329dbf5b229fba714b",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
+      "observed_sha512": "cfa06687fbb68b6d283a68b55384d696526b05c2a9bfd66f955950367ebb24896328b680ac7b13bdd40ea51a30c5a732177ebce8ef2c330e5e37f23820e71ef2",
       "origin": "busybox",
       "path": "APKBUILD",
       "repository": "main",
-      "sha256": "3bcc81f5784fbe2e72624fd58015c46df6ee8b8ea0cc731bfae53ffbf1cfca9f",
-      "size": 23761,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/APKBUILD"
+      "sha256": "fbe6a303caea29e6c6b8f88f417a78bd0c882a0ce9cce5c47071ab3eaa504356",
+      "size": 25334,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/APKBUILD"
     },
     {
       "cache_path": "recipes/busybox/main/acpid-poweroff.sh",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "95187d7f4f91a1be353d9c5922238da6ff1f688a1a7366678c10163c683ba7fd82b3fecc71e86e04197aa322322e0152a3cf86b4ceca19dd04e9a9c763fede2f",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "95187d7f4f91a1be353d9c5922238da6ff1f688a1a7366678c10163c683ba7fd82b3fecc71e86e04197aa322322e0152a3cf86b4ceca19dd04e9a9c763fede2f",
       "origin": "busybox",
       "path": "acpid-poweroff.sh",
       "repository": "main",
       "sha256": "745a5f25dd586f7574f5867fdb3d9b0f7cda97224cadc7a178fc72e26b51b7e7",
       "size": 19,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/acpid-poweroff.sh"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/acpid-poweroff.sh"
     },
     {
       "cache_path": "recipes/busybox/main/acpid.initd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "fcb532233fd7ba8cad302d037b88cff00ee8b96b37c90b34fc823479208cf7cdda48818c972ce2c4703b7283fd58e99ba8a724818f884f3b09eaa7e2d6ffad21",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "fcb532233fd7ba8cad302d037b88cff00ee8b96b37c90b34fc823479208cf7cdda48818c972ce2c4703b7283fd58e99ba8a724818f884f3b09eaa7e2d6ffad21",
       "origin": "busybox",
       "path": "acpid.initd",
       "repository": "main",
       "sha256": "e9a57d04084733e20b57c4f17e94e8d277ef42f2836f33d96be1250e9672b2a8",
       "size": 267,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/acpid.initd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/acpid.initd"
     },
     {
       "cache_path": "recipes/busybox/main/acpid.logrotate",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "aa93095e20de88730f526c6f463cef711b290b9582cdbd8c1ba2bd290019150cbeaa7007c2e15f0362d5b9315dd63f60511878f0ea05e893f4fdfb4a54af3fb1",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "aa93095e20de88730f526c6f463cef711b290b9582cdbd8c1ba2bd290019150cbeaa7007c2e15f0362d5b9315dd63f60511878f0ea05e893f4fdfb4a54af3fb1",
       "origin": "busybox",
       "path": "acpid.logrotate",
       "repository": "main",
       "sha256": "d608a3b7715886b5735def0cc50a6359fd364fac2e0e0a459c588c04be471031",
       "size": 140,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/acpid.logrotate"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/acpid.logrotate"
     },
     {
       "cache_path": "recipes/busybox/main/bbsuid.c",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "0becc2186d6c32fb0c401cf7bc0e46268b38ce8892db33be1daf40273024c1c02d518283f44086a313a2ccef34230a1d945ec148cc173f26e6aa9d88a7426e54",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "0becc2186d6c32fb0c401cf7bc0e46268b38ce8892db33be1daf40273024c1c02d518283f44086a313a2ccef34230a1d945ec148cc173f26e6aa9d88a7426e54",
       "origin": "busybox",
       "path": "bbsuid.c",
       "repository": "main",
       "sha256": "99f6275a53a4005d8f03d87e5361699419b33a52b2b2e2fe1c45e90ab6d51f58",
       "size": 2182,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/bbsuid.c"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/bbsuid.c"
     },
     {
       "cache_path": "recipes/busybox/main/busybox-extras.post-install",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
       "observed_sha512": "0e7176d7304ddd7c4dafd22686d7d9997740b3d54a132e793fdb47fee0059347a489ce161566b74993f4a2cf495ef8cf482d23df2a85a9cc9414d35fc6d59734",
       "origin": "busybox",
       "path": "busybox-extras.post-install",
       "repository": "main",
       "sha256": "d9fc2353305920237a46b75c8b184166e6a2f9b6aaba5c96ed80d5234534141c",
       "size": 79,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/busybox-extras.post-install"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/busybox-extras.post-install"
     },
     {
       "cache_path": "recipes/busybox/main/busybox-extras.pre-deinstall",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
       "observed_sha512": "fa3accc045f906fd8d710245bd3eab173c09998cafb885f046eb90cfecb3a83442579e007efd69ed583f85565c8590b7c6632e4b8e9d2fba9a96da414f5d9e2c",
       "origin": "busybox",
       "path": "busybox-extras.pre-deinstall",
       "repository": "main",
       "sha256": "921289ece87e6a645d15dcd7fea4cd96e3c1a3ad393f7a98f6cad03bb7266aea",
       "size": 195,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/busybox-extras.pre-deinstall"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/busybox-extras.pre-deinstall"
     },
     {
       "cache_path": "recipes/busybox/main/busybox.post-install",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
       "observed_sha512": "edabf7df2c44b4023aafcc292fe983f5cabf49cc63afbb38ea7bb72c5e44411e4f351fdff007d4ad292705ab940faf97c197f08b4d7cc39601b244dffa2b64ab",
       "origin": "busybox",
       "path": "busybox.post-install",
       "repository": "main",
       "sha256": "13c120a1c714ecafa7fe1fc748406a89dfffc549118ebce324b53d4bbb4ba75f",
       "size": 335,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/busybox.post-install"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/busybox.post-install"
     },
     {
       "cache_path": "recipes/busybox/main/busybox.post-upgrade",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
       "observed_sha512": "3cde13863045f450531895889b6258b47f3bd81f8fe540399140bfe7f72cc9ac16e2f0a476e7f71d1e12284094b27160571ed31531c427d53f6c63d26c4bded1",
       "origin": "busybox",
       "path": "busybox.post-upgrade",
       "repository": "main",
       "sha256": "7a889f45d8e221698c18e315e38ea243cab0cc12935aa10f5e6adce2e4f3f991",
       "size": 1432,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/busybox.post-upgrade"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/busybox.post-upgrade"
     },
     {
       "cache_path": "recipes/busybox/main/busybox.trigger",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
       "observed_sha512": "05a2d31940b1205140ee2e2c6a9b2d3f2bb705170c0207bff63dce689a6dd1b346391ac1a9785e39b8eaebb4d4388f80f566e03284faaebca12ed9f157ed61d7",
       "origin": "busybox",
       "path": "busybox.trigger",
       "repository": "main",
       "sha256": "56be2f4b9f99be9fc281314cda5c5e3b45a8123e37ba4938f1405584ce1af443",
       "size": 568,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/busybox.trigger"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/busybox.trigger"
     },
     {
       "cache_path": "recipes/busybox/main/busyboxconfig",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "93f0fa512a394a07f760b13bd70a28424d3ad1a6c283b77fd4894114c5b472cfbe65f3441afa28596771d75527aaa9794706a3b329b4898e5d83bce799169929",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "93f0fa512a394a07f760b13bd70a28424d3ad1a6c283b77fd4894114c5b472cfbe65f3441afa28596771d75527aaa9794706a3b329b4898e5d83bce799169929",
       "origin": "busybox",
       "path": "busyboxconfig",
       "repository": "main",
       "sha256": "e6ee234223d991e98662578499f38a36513a7f6d5ad67d970ef70105a78a04a7",
       "size": 31633,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/busyboxconfig"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/busyboxconfig"
     },
     {
       "cache_path": "recipes/busybox/main/busyboxconfig-extras",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "2f6efba02078647137f0518284c60004bf28d29a77146d488f813c4db6971ccf6ec5157734c521516e6f3aa570c804fe3ed2c69c46a3ef8636c5f88758948eb7",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "2f6efba02078647137f0518284c60004bf28d29a77146d488f813c4db6971ccf6ec5157734c521516e6f3aa570c804fe3ed2c69c46a3ef8636c5f88758948eb7",
       "origin": "busybox",
       "path": "busyboxconfig-extras",
       "repository": "main",
       "sha256": "1d539797a78b17e815acb6afb97e8883fe65d0c094801395c014ac5f7b3a7e98",
       "size": 37893,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/busyboxconfig-extras"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/busyboxconfig-extras"
     },
     {
       "cache_path": "recipes/busybox/main/crond.confd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "34c6f3197064bb91619b899b28a201bd4d920b18bded3845440b2cb36dc6f16cabf447c96878349b16e46c30184cbe48bac00a01c5f7cf1be038c0b7136064c5",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "34c6f3197064bb91619b899b28a201bd4d920b18bded3845440b2cb36dc6f16cabf447c96878349b16e46c30184cbe48bac00a01c5f7cf1be038c0b7136064c5",
       "origin": "busybox",
       "path": "crond.confd",
       "repository": "main",
       "sha256": "d058d9ed0824f877b4e88158fe25d71ad76fca4b71542c4c6d7991ee2ecd20f8",
       "size": 54,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/crond.confd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/crond.confd"
     },
     {
       "cache_path": "recipes/busybox/main/crond.initd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "0e8266b1bf1d533de7531f32b27c815db00378df6e9ee98232ba3b9cb4f3e1770db65290d338ac0745aca52dd99c3c128dde3fa81ed110dd02c4a298a2f62b1b",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "0e8266b1bf1d533de7531f32b27c815db00378df6e9ee98232ba3b9cb4f3e1770db65290d338ac0745aca52dd99c3c128dde3fa81ed110dd02c4a298a2f62b1b",
       "origin": "busybox",
       "path": "crond.initd",
       "repository": "main",
       "sha256": "9c7955d5227326ea4a1e55c225606e34d148a831cca3e05b23ad5c58f525c8e0",
       "size": 204,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/crond.initd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/crond.initd"
     },
     {
       "cache_path": "recipes/busybox/main/dad.if-up",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "afc27da5f95bec3e3ccb5b1fcb5bd80a8317d8753e6c70cc0750d0875313e44bf2e487472c8499d7bbe5afba3e583c75548ccdcff4dcadc94bb791f53fb77ba3",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "afc27da5f95bec3e3ccb5b1fcb5bd80a8317d8753e6c70cc0750d0875313e44bf2e487472c8499d7bbe5afba3e583c75548ccdcff4dcadc94bb791f53fb77ba3",
       "origin": "busybox",
       "path": "dad.if-up",
       "repository": "main",
       "sha256": "2fd20d1bc67d9ee711990002b24f156635a73f56b8935b2f76592938817fa4e7",
       "size": 285,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/dad.if-up"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/dad.if-up"
     },
     {
       "cache_path": "recipes/busybox/main/default.script",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "aa70f33eee30d9d8348104a009bb12c6853146343bdf01f7e119c0de892d379deb05be9a4aa6bf9fa67dbb3fda04f82c5c7a32cb886b3cf6ee9fbaf699789b26",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "aa70f33eee30d9d8348104a009bb12c6853146343bdf01f7e119c0de892d379deb05be9a4aa6bf9fa67dbb3fda04f82c5c7a32cb886b3cf6ee9fbaf699789b26",
       "origin": "busybox",
       "path": "default.script",
       "repository": "main",
       "sha256": "1cf94e3918ce389c722f4408490ae7334321a5ca2aec2c945b0c47662aa274a6",
       "size": 3811,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/default.script"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/default.script"
     },
     {
       "cache_path": "recipes/busybox/main/dnsd.initd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "8af4a5652c418274c3f9ea2698d5026ebea78cd6cbd78e7779125d039aa5807fe92a44e70062b53fe6b830c3fe479f0e6d6ee4a61f37cf4814e895cf1b6ea215",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "8af4a5652c418274c3f9ea2698d5026ebea78cd6cbd78e7779125d039aa5807fe92a44e70062b53fe6b830c3fe479f0e6d6ee4a61f37cf4814e895cf1b6ea215",
       "origin": "busybox",
       "path": "dnsd.initd",
       "repository": "main",
       "sha256": "4a2b86475c9a3e06729265093cfc71711575089472b68671fe59158999f829c3",
       "size": 198,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/dnsd.initd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/dnsd.initd"
+    },
+    {
+      "cache_path": "recipes/busybox/main/httpd.confd",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "814f7fd5bae85881f28c928c68d508abea863689c12b9a003ccd4b7e9994f0bea7744ae3bf84b5932e6d8bc8e9ad1325a56a484ce80e2ac451faf79a960228e1",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "814f7fd5bae85881f28c928c68d508abea863689c12b9a003ccd4b7e9994f0bea7744ae3bf84b5932e6d8bc8e9ad1325a56a484ce80e2ac451faf79a960228e1",
+      "origin": "busybox",
+      "path": "httpd.confd",
+      "repository": "main",
+      "sha256": "7dfc9491d4ce0c25aa12785932bd83fc4ceba8c9ed58a5b0f0c4579e84c676ea",
+      "size": 347,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/httpd.confd"
     },
     {
       "cache_path": "recipes/busybox/main/httpd.initd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
-      "observed_sha512": "b8ffad8394dee7c2613a047cc34d6b7d650b576c6c9c8427c1ecf9148ca57e4cb3ea9fbc13525f104dde8e30bc78fe3ad4747d534b55750f5c76e8f98368cd33",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "e1f7a53923858ff4ce0c2ef2cee7b2f48362c03cc4afb99f546d002ff92509c8dc61cb38a1a307394fdb8f4263ace6e0dc6d2a2acf11860301965d0c5f1b3b0d",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "e1f7a53923858ff4ce0c2ef2cee7b2f48362c03cc4afb99f546d002ff92509c8dc61cb38a1a307394fdb8f4263ace6e0dc6d2a2acf11860301965d0c5f1b3b0d",
       "origin": "busybox",
       "path": "httpd.initd",
       "repository": "main",
-      "sha256": "834284a025ef92049ffb6b67264591de2da0e61b85226eb48bd2eead52dce860",
-      "size": 210,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/httpd.initd"
+      "sha256": "d29cd14891556fb491481f0e95721573b2ae30b3390b8076540b163c437a1b20",
+      "size": 278,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/httpd.initd"
     },
     {
       "cache_path": "recipes/busybox/main/inetd.initd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "7b286eaba66a4c86366eec38cd94d8547a15bff72923456edf8c683d4e02bf55d85628adbdb7c1c44f3b16b545ea0ca238afa14a73fc1ade0c33ed7e9fcf2b49",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "7b286eaba66a4c86366eec38cd94d8547a15bff72923456edf8c683d4e02bf55d85628adbdb7c1c44f3b16b545ea0ca238afa14a73fc1ade0c33ed7e9fcf2b49",
       "origin": "busybox",
       "path": "inetd.initd",
       "repository": "main",
       "sha256": "bc35f55a9cb9930f5ffbde4cd93037b29a384b155a45a9bd1e1c7ea0a9139138",
       "size": 216,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/inetd.initd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/inetd.initd"
     },
     {
       "cache_path": "recipes/busybox/main/klogd.confd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "f9bf43b72142bbb4c0665c1268a3d91586ef8a057dfe64c53b6923815d2db1f669b8080a38311ad89cda0b783a8628700fc5414d834a21d8e48515760bb910f7",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "f9bf43b72142bbb4c0665c1268a3d91586ef8a057dfe64c53b6923815d2db1f669b8080a38311ad89cda0b783a8628700fc5414d834a21d8e48515760bb910f7",
       "origin": "busybox",
       "path": "klogd.confd",
       "repository": "main",
       "sha256": "f6cd63d6e5f384dcb01a4906c9a0b6c5923794380235dfe0d79b48a686b03c5d",
       "size": 14,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/klogd.confd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/klogd.confd"
     },
     {
       "cache_path": "recipes/busybox/main/klogd.initd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "50b975ac94722e8584249a73b7f36134cb954ad19716b7f3437a6e2cde2a81465ef153b04a0b8e734fc7971320df71cd8c75e669bb4da86233c1991bc516260f",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "50b975ac94722e8584249a73b7f36134cb954ad19716b7f3437a6e2cde2a81465ef153b04a0b8e734fc7971320df71cd8c75e669bb4da86233c1991bc516260f",
       "origin": "busybox",
       "path": "klogd.initd",
       "repository": "main",
       "sha256": "855bf399d4c689dcb8c67a1062e02f1f925297eb18e7ac6942219ab84330a547",
       "size": 280,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/klogd.initd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/klogd.initd"
     },
     {
       "cache_path": "recipes/busybox/main/loadkmap.confd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "acbba3385fb2c416362eb9176f24146b617a2e394ee0e00b9eff89350f82468a5ab8396f4f52b0aaf03d341ac6150c73182e808fa3f29a2dc71c69271cdfb811",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "acbba3385fb2c416362eb9176f24146b617a2e394ee0e00b9eff89350f82468a5ab8396f4f52b0aaf03d341ac6150c73182e808fa3f29a2dc71c69271cdfb811",
       "origin": "busybox",
       "path": "loadkmap.confd",
       "repository": "main",
       "sha256": "85de66e8a23c60061d8ddf20075ce89ae3cab368a4b995aa863a6e9ec552a0d0",
       "size": 111,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/loadkmap.confd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/loadkmap.confd"
     },
     {
       "cache_path": "recipes/busybox/main/loadkmap.initd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "1b61a0f1eb40f2ea14bf3ed3441996f343d70fd45858d443f21244f133dcdf1c64433c3deaef769eee4e3e698b405f25e1bbc185a25c351a88ce7d120d61cf00",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "1b61a0f1eb40f2ea14bf3ed3441996f343d70fd45858d443f21244f133dcdf1c64433c3deaef769eee4e3e698b405f25e1bbc185a25c351a88ce7d120d61cf00",
       "origin": "busybox",
       "path": "loadkmap.initd",
       "repository": "main",
       "sha256": "7778397c308a89ab2b49e22be498051808ee97c2918afca6563638c0d9d6aae3",
       "size": 289,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/loadkmap.initd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/loadkmap.initd"
     },
     {
       "cache_path": "recipes/busybox/main/mdev.initd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "6ce0b2a8fe69cc7ea657c5b9076aba51c8f0beeaafa4a887d8673bcc9f9cf8ee40f4b07d2d901ec7a1a1e4f29c150c496559559e803595d0bd487dec56b530a2",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "6ce0b2a8fe69cc7ea657c5b9076aba51c8f0beeaafa4a887d8673bcc9f9cf8ee40f4b07d2d901ec7a1a1e4f29c150c496559559e803595d0bd487dec56b530a2",
       "origin": "busybox",
       "path": "mdev.initd",
       "repository": "main",
       "sha256": "754d37775157f138ed8834e041765ee6aed3a14915a783be480d1f34a6d5783d",
       "size": 745,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/mdev.initd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/mdev.initd"
     },
     {
       "cache_path": "recipes/busybox/main/ntpd.confd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "b0ba67585f39d83320ed6de183d7463a0e163807b9f3dc6f0baa212236056f22aeb2c5399dfdcd54929eb5ae06a15714c2fed133b5888869ed9d9cf589cef843",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "b0ba67585f39d83320ed6de183d7463a0e163807b9f3dc6f0baa212236056f22aeb2c5399dfdcd54929eb5ae06a15714c2fed133b5888869ed9d9cf589cef843",
       "origin": "busybox",
       "path": "ntpd.confd",
       "repository": "main",
       "sha256": "4224e5c6b5ffeb815c15f3e9f17ddaa169d4e6b7da169dbd0939fe06dbe8914d",
       "size": 106,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/ntpd.confd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/ntpd.confd"
     },
     {
       "cache_path": "recipes/busybox/main/ntpd.initd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "49d3b84e7f3fde1fe4f8d38e74fa175c55e6edd1c82e3e41c5ea368abdeea359207c984c644550bc6f96949e09cd4a8da6a473c495287a163a0248a9bb452411",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "49d3b84e7f3fde1fe4f8d38e74fa175c55e6edd1c82e3e41c5ea368abdeea359207c984c644550bc6f96949e09cd4a8da6a473c495287a163a0248a9bb452411",
       "origin": "busybox",
       "path": "ntpd.initd",
       "repository": "main",
       "sha256": "7c64ee24b972bee7397407955198d3d336c71deb83a784c7e2656709802c0040",
       "size": 305,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/ntpd.initd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/ntpd.initd"
     },
     {
       "cache_path": "recipes/busybox/main/rdate.confd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "11b2a71c38c87d95cd19307481b5f05d9aa980f1ee8348a90b14d698a78b5d0109974fef782ae6538177bcf8bb9fc9cd6f8e4a368ff6b6266276745f1394c2e0",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "11b2a71c38c87d95cd19307481b5f05d9aa980f1ee8348a90b14d698a78b5d0109974fef782ae6538177bcf8bb9fc9cd6f8e4a368ff6b6266276745f1394c2e0",
       "origin": "busybox",
       "path": "rdate.confd",
       "repository": "main",
       "sha256": "521f5171e20a353e68155620ce7c847c53dcfb7c45ab02d7566efd99cff2dbf2",
       "size": 48,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/rdate.confd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/rdate.confd"
     },
     {
       "cache_path": "recipes/busybox/main/rdate.initd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "a95d03564712803fc58c48534f2fbbf23dd8418ffd3a6a06f840e969627892eea518b4fe17f059850665fc056cedf972c26aee52c309805987fb5c59a710bd30",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "a95d03564712803fc58c48534f2fbbf23dd8418ffd3a6a06f840e969627892eea518b4fe17f059850665fc056cedf972c26aee52c309805987fb5c59a710bd30",
       "origin": "busybox",
       "path": "rdate.initd",
       "repository": "main",
       "sha256": "0c6eb4dc269386472f475cf9c549ba53b73aa33f044fbfb3b6bc6dd2574bb341",
       "size": 253,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/rdate.initd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/rdate.initd"
     },
     {
       "cache_path": "recipes/busybox/main/securetty",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "38d6ce0dfff65ce7ec644f5d7aca70de943f4d5fb8820c772f5d945926b678de280f19831d3f3d0dc0dcda16812841748b57eaa745b784a5e216a59657afbd71",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "38d6ce0dfff65ce7ec644f5d7aca70de943f4d5fb8820c772f5d945926b678de280f19831d3f3d0dc0dcda16812841748b57eaa745b784a5e216a59657afbd71",
       "origin": "busybox",
       "path": "securetty",
       "repository": "main",
       "sha256": "713fcea5109728883b9147e822429133fcc8b5e253afd3c2a197b10cd0bc3b4d",
       "size": 156,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/securetty"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/securetty"
     },
     {
       "cache_path": "recipes/busybox/main/ssl_client.c",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "1c7c78afb274d1316725b22585452efd7de9a80ad326f099f25e34d0877c5d81ced579e2dc795314221e316f58071374f61ee22c6ffd34072266525f65d3614c",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "1c7c78afb274d1316725b22585452efd7de9a80ad326f099f25e34d0877c5d81ced579e2dc795314221e316f58071374f61ee22c6ffd34072266525f65d3614c",
       "origin": "busybox",
       "path": "ssl_client.c",
       "repository": "main",
       "sha256": "f36fb83637a12fe0706f828a3e9a4181ac6ed452b59d5d30fcf4dbe1884b8aed",
       "size": 3418,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/ssl_client.c"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/ssl_client.c"
     },
     {
       "cache_path": "recipes/busybox/main/syslog.confd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "bf8173ee33a5d2b61cbdbc1b070e599a17a21e5433a0d8aa9beef71e4ac831304076af8e7e58dc594cdee61562329793afdc57af91e5496bf5fffb9b734a3d9c",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "bf8173ee33a5d2b61cbdbc1b070e599a17a21e5433a0d8aa9beef71e4ac831304076af8e7e58dc594cdee61562329793afdc57af91e5496bf5fffb9b734a3d9c",
       "origin": "busybox",
       "path": "syslog.confd",
       "repository": "main",
       "sha256": "47b6e2ae625578903f8cf78410a981ab3103cb6de156a853034c57363bf39e0a",
       "size": 18,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/syslog.confd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/syslog.confd"
     },
     {
       "cache_path": "recipes/busybox/main/syslog.initd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "a13a6add6f7fb10a3a2563391b6f8b68161249147e9f50e6d857c5689123f6d974368ce4f13b8d93312fa38d05f604d67c4c976d8a7eef301af50a3a6ad50c23",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "a13a6add6f7fb10a3a2563391b6f8b68161249147e9f50e6d857c5689123f6d974368ce4f13b8d93312fa38d05f604d67c4c976d8a7eef301af50a3a6ad50c23",
       "origin": "busybox",
       "path": "syslog.initd",
       "repository": "main",
       "sha256": "f5e471c5bf96a706655b043516403f7aabe2c893f9597e345aa625b6a6375a7f",
       "size": 292,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/syslog.initd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/syslog.initd"
     },
     {
       "cache_path": "recipes/busybox/main/udhcpc.conf",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "5f9ff70f99a970e88460c0de81a6637d8a82252fba6715e259833f16ed8cbfc3440972b1fa454eb77dbbcd1e244774c96b4eef96f71a2b67a9039a0dd5e6fc1e",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "5f9ff70f99a970e88460c0de81a6637d8a82252fba6715e259833f16ed8cbfc3440972b1fa454eb77dbbcd1e244774c96b4eef96f71a2b67a9039a0dd5e6fc1e",
       "origin": "busybox",
       "path": "udhcpc.conf",
       "repository": "main",
       "sha256": "5b372209e01cda07c87b8afa6d1ab3d7e8daf18a1f2332d744203a6dc289eb1a",
       "size": 287,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/udhcpc.conf"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/udhcpc.conf"
     },
     {
       "cache_path": "recipes/busybox/main/udhcpd.initd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "4a8d1e924284fca730a262fedc3cb76b4f4689a6c650b0c5544b65eeab6cfd9e8eb91f448d9ebbba6efbb056695428c1b26e5eaeb7233bae090676d1789954cc",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "4a8d1e924284fca730a262fedc3cb76b4f4689a6c650b0c5544b65eeab6cfd9e8eb91f448d9ebbba6efbb056695428c1b26e5eaeb7233bae090676d1789954cc",
       "origin": "busybox",
       "path": "udhcpd.initd",
       "repository": "main",
       "sha256": "5c2d05f2cb2a47847c345881ea41de15afe7d1c10f76f8e3cbbadeb0cba4dc50",
       "size": 202,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/udhcpd.initd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/udhcpd.initd"
     },
     {
       "cache_path": "recipes/busybox/main/watchdog.confd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "359af0a4a1841dd6557eaf3e71d39f0d7a2687bad6a8fc6ef436eccf72a40f85c6400a3b7880c7f64d8e460b6af8a0ff3dd5ffc3a4b1aa8eb0d8f7eaf99ee3e4",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "359af0a4a1841dd6557eaf3e71d39f0d7a2687bad6a8fc6ef436eccf72a40f85c6400a3b7880c7f64d8e460b6af8a0ff3dd5ffc3a4b1aa8eb0d8f7eaf99ee3e4",
       "origin": "busybox",
       "path": "watchdog.confd",
       "repository": "main",
       "sha256": "77f6f9069afdbb477a7e822aa2c7265d64fd22fdd9338bb3beb0cee901d202ce",
       "size": 40,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/watchdog.confd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/watchdog.confd"
     },
     {
       "cache_path": "recipes/busybox/main/watchdog.initd",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
+      "declared_sha512": "53d19009e571dcd3920890c88da815709bfadfffc6946e2dec347d80291622475381a61e9b5cccc15f69f15c0778c192c0112a9f70f379205490b1924ad44a20",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "53d19009e571dcd3920890c88da815709bfadfffc6946e2dec347d80291622475381a61e9b5cccc15f69f15c0778c192c0112a9f70f379205490b1924ad44a20",
       "origin": "busybox",
       "path": "watchdog.initd",
       "repository": "main",
       "sha256": "8bf9f4caa14f2e0a1ded5f76130bfec07c325e89045e5ba6fc10f890270b5752",
       "size": 315,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2e97d754a30d558f15524b8e422303c8a96832df/main/busybox/watchdog.initd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e5808491252be4fa64843c0390813fd8d33edb40/main/busybox/watchdog.initd"
     },
     {
       "cache_path": "recipes/bzip2/main/APKBUILD",
@@ -15402,16 +15469,16 @@
     },
     {
       "cache_path": "recipes/expat/main/APKBUILD",
-      "commit": "e7473064be733caf6876525ecc41181e5137f399",
+      "commit": "e984628726a69f707a8fa20cfa26f40ac602b5de",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
-      "observed_sha512": "1350df352fa32f8e4cc366806756ff8329c71bcb08567ef0beb2495a3ccc891d84fea7e222f0b48815d095db37d9f1b18b0ab48396b51a4c8124b92f6a61ef99",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
+      "observed_sha512": "995cb3d8c1c92d9570bed93a56cf693dd252e076d98bf4e815130eacbf34618dd1f516c831716022e4fdc673904892cc004b4f99bb09c2c683b5d2b30268aef1",
       "origin": "expat",
       "path": "APKBUILD",
       "repository": "main",
-      "sha256": "9e0974bb11180083a26fed279750196b28c899dd4615e0a66d8fac07eddab042",
-      "size": 2649,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e7473064be733caf6876525ecc41181e5137f399/main/expat/APKBUILD"
+      "sha256": "3babb255638f1037c9017bb846b2782016699f76f9376c3d267882c7320198d6",
+      "size": 2736,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e984628726a69f707a8fa20cfa26f40ac602b5de/main/expat/APKBUILD"
     },
     {
       "cache_path": "recipes/fmt/main/APKBUILD",
@@ -16234,16 +16301,42 @@
     },
     {
       "cache_path": "recipes/libffi/main/APKBUILD",
-      "commit": "be5e49159a2ccca93a3290af3d8ab25443523363",
+      "commit": "8f614ad274e9bd2ea687a1b93ff2d5b3c9677111",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
-      "observed_sha512": "47bd1f62e0a4e2658b25e83e5810fff03a9bfe5b534a7392370691952f8493b069a17af0e405d0494c908efacb65891cfbf790ec4daa08df9bcbdabc483004cc",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
+      "observed_sha512": "90caf2778ad68275385af0ff2e9b23daf4a27e64dca98aa55c04804c71766a6600b91e0e470e5b30cf48880bcd527a14ba10ca16bacfd708800d5f49a42a0fcd",
       "origin": "libffi",
       "path": "APKBUILD",
       "repository": "main",
-      "sha256": "b34f83021fe98832562bf68a15c26dfd30b9c1886c67e6526cdc43a54854b371",
-      "size": 872,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/be5e49159a2ccca93a3290af3d8ab25443523363/main/libffi/APKBUILD"
+      "sha256": "65191ffc0078890e3ff2c3632f77338e77858b2fc0755431445b8649a5d5ebb3",
+      "size": 1252,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/8f614ad274e9bd2ea687a1b93ff2d5b3c9677111/main/libffi/APKBUILD"
+    },
+    {
+      "cache_path": "recipes/libffi/main/fix-tests-fortify.patch",
+      "commit": "8f614ad274e9bd2ea687a1b93ff2d5b3c9677111",
+      "declared_sha512": "8575b74cca8838a36e7a286d478de5d6c7887fde7a8aacc284ee2754e953122e4558bec1c0c833a448220d1dd1977ebc5991a1c289bbe221197b3f713a05bd2f",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "8575b74cca8838a36e7a286d478de5d6c7887fde7a8aacc284ee2754e953122e4558bec1c0c833a448220d1dd1977ebc5991a1c289bbe221197b3f713a05bd2f",
+      "origin": "libffi",
+      "path": "fix-tests-fortify.patch",
+      "repository": "main",
+      "sha256": "3b4481a269c79b8e8d89bb5b4c85db622691680d7230361e37f1ee842bbcbe8f",
+      "size": 783,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/8f614ad274e9bd2ea687a1b93ff2d5b3c9677111/main/libffi/fix-tests-fortify.patch"
+    },
+    {
+      "cache_path": "recipes/libffi/main/test-cls-struct-overaligned.patch",
+      "commit": "8f614ad274e9bd2ea687a1b93ff2d5b3c9677111",
+      "declared_sha512": "5813df66ee7b4f0e0b265821f41cd2fd8b3661054fd93214fc675b46518880cb541046cf0db55714b647b5a3fe534289f0f81be7ee9b5365c0396a4d58146684",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "5813df66ee7b4f0e0b265821f41cd2fd8b3661054fd93214fc675b46518880cb541046cf0db55714b647b5a3fe534289f0f81be7ee9b5365c0396a4d58146684",
+      "origin": "libffi",
+      "path": "test-cls-struct-overaligned.patch",
+      "repository": "main",
+      "sha256": "1e49289639318513a1af39a0d0aba9f2d88c8b9a086097131fa611bc410f0956",
+      "size": 1105,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/8f614ad274e9bd2ea687a1b93ff2d5b3c9677111/main/libffi/test-cls-struct-overaligned.patch"
     },
     {
       "cache_path": "recipes/libmnl/main/APKBUILD",
@@ -16286,172 +16379,185 @@
     },
     {
       "cache_path": "recipes/libseccomp/main/APKBUILD",
-      "commit": "e3356745807c5f5c6ea51d528dc8b2d5c1fa54bd",
+      "commit": "47ac10ea2d200484248714305bb6f3b56240548d",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
-      "observed_sha512": "f9d2fa8ac87a2663260b15f7eecff75ddd5d322f692f2731f43305fc4716b52cdcf071617eb6a655da66d5ba7a7a90825fa468bcfd0bd3bea17fd0e2c0e89d33",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
+      "observed_sha512": "9dcc24e91745491e9d18459e279981752499757560a7f16b0b7b7175ef0da32bb7afda1604f8ca54a0f7943b47664ec8d1a58b8d879e60f3ec06c4cbb18dafae",
       "origin": "libseccomp",
       "path": "APKBUILD",
       "repository": "main",
-      "sha256": "3b763b21511d44355baf16d37990cb30267425dd46aeef4f17abcf9d72f89b1c",
-      "size": 2319,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e3356745807c5f5c6ea51d528dc8b2d5c1fa54bd/main/libseccomp/APKBUILD"
+      "sha256": "7ccc15e651e31a4773fd8b148acb32641d30f097b03a1ea36f3c2033820106b4",
+      "size": 2570,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/47ac10ea2d200484248714305bb6f3b56240548d/main/libseccomp/APKBUILD"
     },
     {
       "cache_path": "recipes/libseccomp/main/busybox.patch",
-      "commit": "e3356745807c5f5c6ea51d528dc8b2d5c1fa54bd",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "47ac10ea2d200484248714305bb6f3b56240548d",
+      "declared_sha512": "90b1e4a38e058150cd6e483a490d49ca7c4066bbb61c8066ec809453abd8f2c3bf0a32346cb664b0faa5ea8d3311f7bff8e485b75248f25ff7252249afd6b15b",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "90b1e4a38e058150cd6e483a490d49ca7c4066bbb61c8066ec809453abd8f2c3bf0a32346cb664b0faa5ea8d3311f7bff8e485b75248f25ff7252249afd6b15b",
       "origin": "libseccomp",
       "path": "busybox.patch",
       "repository": "main",
       "sha256": "f065f3759f1f66c064edb8a6ff70778f28d36b63588d4435c6ccddd84b9d6f97",
       "size": 259,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e3356745807c5f5c6ea51d528dc8b2d5c1fa54bd/main/libseccomp/busybox.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/47ac10ea2d200484248714305bb6f3b56240548d/main/libseccomp/busybox.patch"
     },
     {
       "cache_path": "recipes/libseccomp/main/py-shared.patch",
-      "commit": "e3356745807c5f5c6ea51d528dc8b2d5c1fa54bd",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "47ac10ea2d200484248714305bb6f3b56240548d",
+      "declared_sha512": "1bc34d3df7be39e8eafd9d853fb2c58425892632f404c01286a75dba30d466912165dfa420b538402784a72734763269849bce9625f8b1b6641f4592e6a20359",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "1bc34d3df7be39e8eafd9d853fb2c58425892632f404c01286a75dba30d466912165dfa420b538402784a72734763269849bce9625f8b1b6641f4592e6a20359",
       "origin": "libseccomp",
       "path": "py-shared.patch",
       "repository": "main",
       "sha256": "24688c40e3bc33338a49f6ce4ff7038fb48848fc4f3be1cfe0cd574e1cab6ab3",
       "size": 337,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e3356745807c5f5c6ea51d528dc8b2d5c1fa54bd/main/libseccomp/py-shared.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/47ac10ea2d200484248714305bb6f3b56240548d/main/libseccomp/py-shared.patch"
     },
     {
       "cache_path": "recipes/libseccomp/main/remove-redefinition-prctl.patch",
-      "commit": "e3356745807c5f5c6ea51d528dc8b2d5c1fa54bd",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "47ac10ea2d200484248714305bb6f3b56240548d",
+      "declared_sha512": "f2c31dcafdc9a1ad78e32e76b75e1c1603071eaa3f979e1f2483b879a34ad07e0a4ef3642196a695415cdf81e1ed2bf325175872fb4e203ef9d0e668c287493f",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "f2c31dcafdc9a1ad78e32e76b75e1c1603071eaa3f979e1f2483b879a34ad07e0a4ef3642196a695415cdf81e1ed2bf325175872fb4e203ef9d0e668c287493f",
       "origin": "libseccomp",
       "path": "remove-redefinition-prctl.patch",
       "repository": "main",
       "sha256": "e133750447fcf0f84504d7dff4a915e357cfce9961576c57fe63df669f8dc58a",
       "size": 154,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/e3356745807c5f5c6ea51d528dc8b2d5c1fa54bd/main/libseccomp/remove-redefinition-prctl.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/47ac10ea2d200484248714305bb6f3b56240548d/main/libseccomp/remove-redefinition-prctl.patch"
+    },
+    {
+      "cache_path": "recipes/libseccomp/main/tests-remove_the_fuzzer_from_67-sim-arch_syscall_load.patch",
+      "commit": "47ac10ea2d200484248714305bb6f3b56240548d",
+      "declared_sha512": "458ff8163d5414c9d31a78b02cfe20c79668209f85811b856e1fc553c66e0773bc7c4c2e3d76d252024c02f80d24a39ce5041bd77b10771555f9f459631901dc",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "458ff8163d5414c9d31a78b02cfe20c79668209f85811b856e1fc553c66e0773bc7c4c2e3d76d252024c02f80d24a39ce5041bd77b10771555f9f459631901dc",
+      "origin": "libseccomp",
+      "path": "tests-remove_the_fuzzer_from_67-sim-arch_syscall_load.patch",
+      "repository": "main",
+      "sha256": "cecbe0813eabf8a0184687385f2afeb277c9f76ef1c8cba1a9480f860321522b",
+      "size": 1180,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/47ac10ea2d200484248714305bb6f3b56240548d/main/libseccomp/tests-remove_the_fuzzer_from_67-sim-arch_syscall_load.patch"
     },
     {
       "cache_path": "recipes/linux-pam/main/APKBUILD",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
-      "observed_sha512": "25bf1c19830d2ed831e58a1573518326e0e8d7343680d36e8c7752f20b4c8fd31ad21319f1d701b6aa5663eaecda41fd11dc0d1dda014d29e01e4da3cda6dd49",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
+      "observed_sha512": "0147ca9095479a64a024f4f9a9cc9e81fe24141950782e30891c19a9f1bb70a92a5e9b2ed0b49e663010de26e2d971f4a794079cf57f5c1ebc2d3827cc4d732c",
       "origin": "linux-pam",
       "path": "APKBUILD",
       "repository": "main",
-      "sha256": "0c094a390d005c4ffb72eaf9e47c8dd8e3f413d6e6ab0fd12b2d04628e91a5b7",
-      "size": 3420,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/072d73e00ef00a23919c2a7620056670b04cda2a/main/linux-pam/APKBUILD"
+      "sha256": "fd3d19fa68986fee34e3e1ede5b682c90e7eb83243e93169c56c0b2248b5da45",
+      "size": 3497,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2999dc18dd4a2dd0fd19355b4131a3440d7951e3/main/linux-pam/APKBUILD"
     },
     {
       "cache_path": "recipes/linux-pam/main/base-account.pamd",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "declared_sha512": "5d3e960ead44dcb2b3f732825482eefab9a9ffa4d4d5fc1d30cbf2fe8c5c896f1114a0ad3a6c606fa9fbf5c43400388f4ee8d7fca8110721eabfc9691004756b",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "5d3e960ead44dcb2b3f732825482eefab9a9ffa4d4d5fc1d30cbf2fe8c5c896f1114a0ad3a6c606fa9fbf5c43400388f4ee8d7fca8110721eabfc9691004756b",
       "origin": "linux-pam",
       "path": "base-account.pamd",
       "repository": "main",
       "sha256": "9c3b69241ea352447f0e2d2820a96b8f9c2c36ffa9a12b186669d190287f75fc",
       "size": 100,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/072d73e00ef00a23919c2a7620056670b04cda2a/main/linux-pam/base-account.pamd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2999dc18dd4a2dd0fd19355b4131a3440d7951e3/main/linux-pam/base-account.pamd"
     },
     {
       "cache_path": "recipes/linux-pam/main/base-auth.pamd",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
-      "observed_sha512": "988e4ba32fe6b7adeb4898c784eb40d6f88f3fca78ead82b61686f0e1597f306abb3ee338aa2e4cf2db0191b8c1a7e319332e7f6d6aed3ab381f71c0a3355de9",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "declared_sha512": "3c10eb9c55a2af68ba53be35ae61c9059856a383454cf4b2c97c961937ce2fe631bd2423be94653f523e977c9556b9f82c7ef63599e4382c8086d1af0fa54656",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "3c10eb9c55a2af68ba53be35ae61c9059856a383454cf4b2c97c961937ce2fe631bd2423be94653f523e977c9556b9f82c7ef63599e4382c8086d1af0fa54656",
       "origin": "linux-pam",
       "path": "base-auth.pamd",
       "repository": "main",
-      "sha256": "e031c6977e75cc338428ad7cf652984345364e8741b8995a4c6be5db254e680c",
-      "size": 194,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/072d73e00ef00a23919c2a7620056670b04cda2a/main/linux-pam/base-auth.pamd"
+      "sha256": "97e1fe87a76c8f7dee4712f41759a505f8f344a803c8154bae2e7968fb3999f7",
+      "size": 205,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2999dc18dd4a2dd0fd19355b4131a3440d7951e3/main/linux-pam/base-auth.pamd"
     },
     {
       "cache_path": "recipes/linux-pam/main/base-password.pamd",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "declared_sha512": "b3a900d6067ba04faa8016d9408da75917e8c0502020a4048bba1de2ca54c705c4d5f8307e759080fd5a9d5f3522f52a708803f1f01627eac56d9d7c6d363d13",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "b3a900d6067ba04faa8016d9408da75917e8c0502020a4048bba1de2ca54c705c4d5f8307e759080fd5a9d5f3522f52a708803f1f01627eac56d9d7c6d363d13",
       "origin": "linux-pam",
       "path": "base-password.pamd",
       "repository": "main",
       "sha256": "8306564a8f98836b3ae0efce6d8d6e3f91b3eef20afb2f8f83896702365dd90a",
       "size": 197,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/072d73e00ef00a23919c2a7620056670b04cda2a/main/linux-pam/base-password.pamd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2999dc18dd4a2dd0fd19355b4131a3440d7951e3/main/linux-pam/base-password.pamd"
     },
     {
       "cache_path": "recipes/linux-pam/main/base-session-noninteractive.pamd",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "declared_sha512": "2f18114b8a6a78ed798646962526876f3536b4759c00dce339e21f0695ea71d0917c048dc852c3d1c79bd17cd19dc513a3c6463abaffcff3f792b906cec98ede",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "2f18114b8a6a78ed798646962526876f3536b4759c00dce339e21f0695ea71d0917c048dc852c3d1c79bd17cd19dc513a3c6463abaffcff3f792b906cec98ede",
       "origin": "linux-pam",
       "path": "base-session-noninteractive.pamd",
       "repository": "main",
       "sha256": "9649faa6b8ca4b55d5b8ff8b307c81d41c3bd11eb37e2f204926d30782cd4d72",
       "size": 127,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/072d73e00ef00a23919c2a7620056670b04cda2a/main/linux-pam/base-session-noninteractive.pamd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2999dc18dd4a2dd0fd19355b4131a3440d7951e3/main/linux-pam/base-session-noninteractive.pamd"
     },
     {
       "cache_path": "recipes/linux-pam/main/base-session.pamd",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
-      "observed_sha512": "fcf6d2413b658a158436d1b9db9d8255ce5f12f0a3151268c49702333dbbf4e6429a72a36ce74c48f346dc2b44ac16898fae79f49756d5b89a386fdcdce0186a",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "declared_sha512": "c9203b42f8dd737552d7b81c77ba01d215a96a475a4fa283c80e817d44dbdcb2ec1b2e7fc8aa80ecfd04aff2064306ed80c5b7006c48bea0917d83faba73f350",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "c9203b42f8dd737552d7b81c77ba01d215a96a475a4fa283c80e817d44dbdcb2ec1b2e7fc8aa80ecfd04aff2064306ed80c5b7006c48bea0917d83faba73f350",
       "origin": "linux-pam",
       "path": "base-session.pamd",
       "repository": "main",
-      "sha256": "c59c0c8b87bfbbc2968add237d3cd423f420486ae18499e555a990db06a0343d",
-      "size": 594,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/072d73e00ef00a23919c2a7620056670b04cda2a/main/linux-pam/base-session.pamd"
+      "sha256": "334aa92af9e95ba9bd0e094938987eed3f9a07e361c5fef23b7d6df9349eac62",
+      "size": 583,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2999dc18dd4a2dd0fd19355b4131a3440d7951e3/main/linux-pam/base-session.pamd"
     },
     {
       "cache_path": "recipes/linux-pam/main/login.pamd",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "declared_sha512": "ae3a807bc121eb59b54f5e53ff8efdde972610cf7463b6a38bccbc89b49954aa2e0a8693919b01f8bc7a956ba58c97de34a28963bc14f526b70b3073d64427b5",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "ae3a807bc121eb59b54f5e53ff8efdde972610cf7463b6a38bccbc89b49954aa2e0a8693919b01f8bc7a956ba58c97de34a28963bc14f526b70b3073d64427b5",
       "origin": "linux-pam",
       "path": "login.pamd",
       "repository": "main",
       "sha256": "1ac51bd78a2222b45628977f04ebe6cee218fed92749f382f2697bbd55867008",
       "size": 207,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/072d73e00ef00a23919c2a7620056670b04cda2a/main/linux-pam/login.pamd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2999dc18dd4a2dd0fd19355b4131a3440d7951e3/main/linux-pam/login.pamd"
     },
     {
       "cache_path": "recipes/linux-pam/main/other.pamd",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "declared_sha512": "299bb3791652174a4d836d60f146200bb692ad80c20c18e6e872543ac8885156ff1a7ca00acaf55b89672fa98f00b8df53879c9ab1913a9cc91f620163dd50be",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "299bb3791652174a4d836d60f146200bb692ad80c20c18e6e872543ac8885156ff1a7ca00acaf55b89672fa98f00b8df53879c9ab1913a9cc91f620163dd50be",
       "origin": "linux-pam",
       "path": "other.pamd",
       "repository": "main",
       "sha256": "33e5d1c0c2ff92b26c1df115526fb868e233ee4d1fb3bde8947c589f47e9a892",
       "size": 204,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/072d73e00ef00a23919c2a7620056670b04cda2a/main/linux-pam/other.pamd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2999dc18dd4a2dd0fd19355b4131a3440d7951e3/main/linux-pam/other.pamd"
     },
     {
       "cache_path": "recipes/linux-pam/main/su.pamd",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "declared_sha512": "a71ac72a21a5d18612365b2b0a4a0da1f9d1101a30d3f5d97f479f6378c3a0fbc219617000448c8b5a0ab2597f2e4944202b13a69624dbe849bf9ea39d00ca22",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "a71ac72a21a5d18612365b2b0a4a0da1f9d1101a30d3f5d97f479f6378c3a0fbc219617000448c8b5a0ab2597f2e4944202b13a69624dbe849bf9ea39d00ca22",
       "origin": "linux-pam",
       "path": "su.pamd",
       "repository": "main",
       "sha256": "9916219a5aaf3f52592378da7ca88010e1d031871a7baa7260ff13be8e837f9b",
       "size": 252,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/072d73e00ef00a23919c2a7620056670b04cda2a/main/linux-pam/su.pamd"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/2999dc18dd4a2dd0fd19355b4131a3440d7951e3/main/linux-pam/su.pamd"
     },
     {
       "cache_path": "recipes/lz4/main/APKBUILD",
@@ -16741,29 +16847,29 @@
     },
     {
       "cache_path": "recipes/openssl/main/APKBUILD",
-      "commit": "b6d0d5c5639c0034e9073c39e9ff139e28e71818",
+      "commit": "f8fa79965fd31253ef78cd8b81743935fb50ff5a",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
-      "observed_sha512": "5bba4a02ff868bf7f88b42787febe0365d6ea9de04c5ce3ff8ca6304cc245af1311f4eea4f24755682d2e2b5959b2d032c2b6984eded6992f58efe2b8bdc1ca0",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
+      "observed_sha512": "bdf713bd6d2c6599698a47b2b46b58325ee4538adf8b7d7ff2b3b7777f1a120bbaa4d577ee5452bf32e305875a6e1dd5f042b5d7260d4199fdb0923b90814195",
       "origin": "openssl",
       "path": "APKBUILD",
       "repository": "main",
-      "sha256": "043006cc083576fd4c2869af6b3bce0de19f1509bab35c0b31e14fc9accda090",
-      "size": 6597,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/b6d0d5c5639c0034e9073c39e9ff139e28e71818/main/openssl/APKBUILD"
+      "sha256": "dc2f8593593405e05dc8d7cf628506a1aaab02dc8eb9b0eed9e86040d77a2af7",
+      "size": 6924,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/f8fa79965fd31253ef78cd8b81743935fb50ff5a/main/openssl/APKBUILD"
     },
     {
       "cache_path": "recipes/openssl/main/auxv.patch",
-      "commit": "b6d0d5c5639c0034e9073c39e9ff139e28e71818",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "f8fa79965fd31253ef78cd8b81743935fb50ff5a",
+      "declared_sha512": "b2541075148fd5af4552d34158deb1a325f5adced90626dc03fd126f47323cde949b15b2657523c34b26530b322312a43bd42ada7295b4f2dd1d3b5d11892c62",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "b2541075148fd5af4552d34158deb1a325f5adced90626dc03fd126f47323cde949b15b2657523c34b26530b322312a43bd42ada7295b4f2dd1d3b5d11892c62",
       "origin": "openssl",
       "path": "auxv.patch",
       "repository": "main",
       "sha256": "0b3a36c0f1b3d8e0adcf02c251374ce4d2578b0c9f4b88207bf85c5c1b58c7d8",
       "size": 2013,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/b6d0d5c5639c0034e9073c39e9ff139e28e71818/main/openssl/auxv.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/f8fa79965fd31253ef78cd8b81743935fb50ff5a/main/openssl/auxv.patch"
     },
     {
       "cache_path": "recipes/pax-utils/main/APKBUILD",
@@ -17183,29 +17289,224 @@
     },
     {
       "cache_path": "recipes/sqlite/main/APKBUILD",
-      "commit": "dac9cea7503a4e9b84d647aab2492d733ac4ac8c",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
-      "observed_sha512": "306c0634d9468a489ae8a6dc064938b45be969c9a7891e4bf0fe95219d5df5e5f87b85f5ae3b0f9588b9a459a55f901e6f210312d56dcaf0a52ee9c252fa7cef",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
+      "observed_sha512": "bdfa334823aa77a9505dfe031b0f48cd0448f5519e266aeeecd4a28430a54421bb22ca9edcdd47f9d42332781eccced9a64256a547226fd79a41f7392b60a3b5",
       "origin": "sqlite",
       "path": "APKBUILD",
       "repository": "main",
-      "sha256": "57cfdb51c2701a757028e1e521d2c09fa2ffdbf6063c0137f5b1975de8f294e1",
-      "size": 3153,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/dac9cea7503a4e9b84d647aab2492d733ac4ac8c/main/sqlite/APKBUILD"
+      "sha256": "630741c4800a6c7721055c15d3f371fd6a6332b4599281753db948ae19399c28",
+      "size": 6165,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/APKBUILD"
     },
     {
       "cache_path": "recipes/sqlite/main/CVE-2025-6965.patch",
-      "commit": "dac9cea7503a4e9b84d647aab2492d733ac4ac8c",
-      "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "f576fb56cae0376efbf9e86fdd1869ae3a4f4320ca2f1d51a9ba45d64c0a5c0dd93b26fd6589ede172051f39d021e59a0c9aed26d8c002bded590817a56b4d90",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
       "observed_sha512": "f576fb56cae0376efbf9e86fdd1869ae3a4f4320ca2f1d51a9ba45d64c0a5c0dd93b26fd6589ede172051f39d021e59a0c9aed26d8c002bded590817a56b4d90",
       "origin": "sqlite",
       "path": "CVE-2025-6965.patch",
       "repository": "main",
       "sha256": "9d7b933716e86c599325d60d1a6467bdb2e2bc28098825450023226b07604280",
       "size": 4013,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/dac9cea7503a4e9b84d647aab2492d733ac4ac8c/main/sqlite/CVE-2025-6965.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2025-6965.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2025-7709.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "e14f5f52dcfc4395de03301727a23eb8137627fdab06cc0fe4a0a7187ec0f3775950defb505f5bb74670da0c68d7742092fc157185dd7995bd9fb2a8fa5c2d20",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "e14f5f52dcfc4395de03301727a23eb8137627fdab06cc0fe4a0a7187ec0f3775950defb505f5bb74670da0c68d7742092fc157185dd7995bd9fb2a8fa5c2d20",
+      "origin": "sqlite",
+      "path": "CVE-2025-7709.patch",
+      "repository": "main",
+      "sha256": "567da55919cb0ef59cf64352af21692247fbfc234e29caf7e1ea2ecc99c488d3",
+      "size": 665,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2025-7709.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2026-11822.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "225c5985e47b2c4cfcf051569c7547a914fcb10ec4f8a37929821f7063459b3d3506d3161d531f7887493c2a8cf31e0e11ba86e01604837fe1f04e2d1a8fbe37",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "225c5985e47b2c4cfcf051569c7547a914fcb10ec4f8a37929821f7063459b3d3506d3161d531f7887493c2a8cf31e0e11ba86e01604837fe1f04e2d1a8fbe37",
+      "origin": "sqlite",
+      "path": "CVE-2026-11822.patch",
+      "repository": "main",
+      "sha256": "122929330dda4915f55daa3dbfa68a554e749c8cb6f1d8d7c190f69d0a0e1397",
+      "size": 479,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2026-11822.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2026-119371.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "e44d17c60352214f62eabfd8a970d1180f8d6b3b3c4dd4bf8a7ebb2875191ffef0ff17a3fc7842da99528facbc05025420746b10ff03e27a2e849abf2f24586b",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "e44d17c60352214f62eabfd8a970d1180f8d6b3b3c4dd4bf8a7ebb2875191ffef0ff17a3fc7842da99528facbc05025420746b10ff03e27a2e849abf2f24586b",
+      "origin": "sqlite",
+      "path": "CVE-2026-119371.patch",
+      "repository": "main",
+      "sha256": "bc759380117dbb4c784861df4ffb8cbad75daeccc575fdb87cd0b5230f73c29c",
+      "size": 2236,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2026-119371.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2026-119372.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "6d2768f04b373c3180c0c0ec799acf7f71389b90d89b82f73a4e0dff25d274a1ca8131904beb966d202e8198231522e9b14fe936d4a63d6670b33aff8f366900",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "6d2768f04b373c3180c0c0ec799acf7f71389b90d89b82f73a4e0dff25d274a1ca8131904beb966d202e8198231522e9b14fe936d4a63d6670b33aff8f366900",
+      "origin": "sqlite",
+      "path": "CVE-2026-119372.patch",
+      "repository": "main",
+      "sha256": "56a549d77e90ac4506feedd28eade7eb629a72ed8bda459ddf0ba057184644e6",
+      "size": 1063,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2026-119372.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2026-119373.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "80ee7a1209a00764add4bb9e736a7d12c0c8229909538498307d4d9d70613219f159d50fcd2fbb95816d5ee5d85ae345e1373382f879c1fc4e5b72a52004cda6",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "80ee7a1209a00764add4bb9e736a7d12c0c8229909538498307d4d9d70613219f159d50fcd2fbb95816d5ee5d85ae345e1373382f879c1fc4e5b72a52004cda6",
+      "origin": "sqlite",
+      "path": "CVE-2026-119373.patch",
+      "repository": "main",
+      "sha256": "e76cdd49a3cf44c8885e7471ee72a58ef0fab90762705e769c4416cc5626b660",
+      "size": 1022,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2026-119373.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2026-119374.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "bbddfb4d43f8715e24fdb07008522c608332d1b3cdf8492d99e79553c27353f102dc9c0a8487fe5c15c16c1544cb8c6279b14969c55a8043ec9355003ac2ea22",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "bbddfb4d43f8715e24fdb07008522c608332d1b3cdf8492d99e79553c27353f102dc9c0a8487fe5c15c16c1544cb8c6279b14969c55a8043ec9355003ac2ea22",
+      "origin": "sqlite",
+      "path": "CVE-2026-119374.patch",
+      "repository": "main",
+      "sha256": "4d7d0c08d490cf7701844387572e5a093e3e7a57b43c5a2865fccce42aef9ee3",
+      "size": 1712,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2026-119374.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2026-119375.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "2f41f27f1b879242b08ad6ae19d437b21ceacadff5cb233aff275695e176c7b3d89ff4e3f1fc6d12077657bcc1465205ec062ffbc81c54fe6c8565761234e5ca",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "2f41f27f1b879242b08ad6ae19d437b21ceacadff5cb233aff275695e176c7b3d89ff4e3f1fc6d12077657bcc1465205ec062ffbc81c54fe6c8565761234e5ca",
+      "origin": "sqlite",
+      "path": "CVE-2026-119375.patch",
+      "repository": "main",
+      "sha256": "1927f20dfac1d126c5ae714fef136c0845a15c57f6785dd0958563932cec0e88",
+      "size": 638,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2026-119375.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2026-119376.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "2afb7b8c095ed39611400806da49f5b3ed7e7c2c6b1cf678ee3bcec4b9a7d5f98634513593de9477c1eb8a613ab44e921d45c3698eb09eeeac25c00793138b45",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "2afb7b8c095ed39611400806da49f5b3ed7e7c2c6b1cf678ee3bcec4b9a7d5f98634513593de9477c1eb8a613ab44e921d45c3698eb09eeeac25c00793138b45",
+      "origin": "sqlite",
+      "path": "CVE-2026-119376.patch",
+      "repository": "main",
+      "sha256": "bbcad07772576c4836061488dbfa73076b822677fa496281eac891983534ffba",
+      "size": 2118,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2026-119376.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2026-119377.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "9f2a519f100fc2fa0d9bb1a6b6f9b15554c10baf586e0fcbee60abc876b18af72786a188519c37215d4e934b43b1b9dd4f3c9ba28189d744b2179ae8a360e94f",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "9f2a519f100fc2fa0d9bb1a6b6f9b15554c10baf586e0fcbee60abc876b18af72786a188519c37215d4e934b43b1b9dd4f3c9ba28189d744b2179ae8a360e94f",
+      "origin": "sqlite",
+      "path": "CVE-2026-119377.patch",
+      "repository": "main",
+      "sha256": "cb16a44e54690515032801b91e68df4ecca5b9355d5decb90637ebd5f0398666",
+      "size": 1239,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2026-119377.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2026-119378.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "649cdba5ddb092ab902166ee2016c9fbab970887672fc74e32527e0e988a373b739bd91531fef6e83c279b677459bf371ddbbd83c6fa4e5cc7db049492e7172f",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "649cdba5ddb092ab902166ee2016c9fbab970887672fc74e32527e0e988a373b739bd91531fef6e83c279b677459bf371ddbbd83c6fa4e5cc7db049492e7172f",
+      "origin": "sqlite",
+      "path": "CVE-2026-119378.patch",
+      "repository": "main",
+      "sha256": "837905e27222b719519b83dc205efcff02fbfdfc551e6646d1dbbaacf5cb0bd5",
+      "size": 913,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2026-119378.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2026-119379.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "6ce348fd88757bfeea70e4bad984776887f6ff403763d0a1c71b1c33308889ff8bc1edb0b0ad991442be013488c87b85223e542153d87aec4f7c267ac05ba7b4",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "6ce348fd88757bfeea70e4bad984776887f6ff403763d0a1c71b1c33308889ff8bc1edb0b0ad991442be013488c87b85223e542153d87aec4f7c267ac05ba7b4",
+      "origin": "sqlite",
+      "path": "CVE-2026-119379.patch",
+      "repository": "main",
+      "sha256": "e3ba70092ed028e2215587c36b5d2d95a87290fca3795ae97c8c9f6613cd5178",
+      "size": 1573,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2026-119379.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2026-119591.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "7f517ec9ef8207b4d54382e1fb659e4f1fa5f05922b3200eb1b2be23146dcbbb6aa00a28ab0fe64d7343bfa201f376e7ea46372108a57f5407c61ba2849f3fbb",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "7f517ec9ef8207b4d54382e1fb659e4f1fa5f05922b3200eb1b2be23146dcbbb6aa00a28ab0fe64d7343bfa201f376e7ea46372108a57f5407c61ba2849f3fbb",
+      "origin": "sqlite",
+      "path": "CVE-2026-119591.patch",
+      "repository": "main",
+      "sha256": "67521b92321c76e5d278227c14b0a4fda6b4daf99832e9dc7a48a062bd9b2bb8",
+      "size": 373,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2026-119591.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2026-145576.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "c9290ccc3e5ffc08b34e4cad4e9ec3cd3da50f53a1ecaf991d98566ba9aebf5ceb5edeff1fcbcb4a8045cc61b806b13911b6c1d3c102d8122394e00e3eb282d6",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "c9290ccc3e5ffc08b34e4cad4e9ec3cd3da50f53a1ecaf991d98566ba9aebf5ceb5edeff1fcbcb4a8045cc61b806b13911b6c1d3c102d8122394e00e3eb282d6",
+      "origin": "sqlite",
+      "path": "CVE-2026-145576.patch",
+      "repository": "main",
+      "sha256": "eeb311419626563675c45281aa81219d8a9c24d6942ffe4106a8c086a4ae55e8",
+      "size": 692,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2026-145576.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/CVE-2026-145577.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "19b4c72428425f9fb9b1184258361d96a31e84a9efb7385378c1eed6587765ee612c6eab6e690c709a24077609c2dae7fe4856a2896ecfb0444117bbbd495661",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "19b4c72428425f9fb9b1184258361d96a31e84a9efb7385378c1eed6587765ee612c6eab6e690c709a24077609c2dae7fe4856a2896ecfb0444117bbbd495661",
+      "origin": "sqlite",
+      "path": "CVE-2026-145577.patch",
+      "repository": "main",
+      "sha256": "84a228b1855d9d3fd1c39a00f0f8b3d4ecb7cac13eb179f0ba784c0cc9a5bd9f",
+      "size": 808,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/CVE-2026-145577.patch"
+    },
+    {
+      "cache_path": "recipes/sqlite/main/wal-reset-race.patch",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
+      "declared_sha512": "422e59884f6700a9fbcf84cca7dc083130662fe00cdf55eaf7c937633f89c441026cc55e8cbaa0a69a0bffcbded2b986547061f446d068eee1cb4919372e8e8b",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "422e59884f6700a9fbcf84cca7dc083130662fe00cdf55eaf7c937633f89c441026cc55e8cbaa0a69a0bffcbded2b986547061f446d068eee1cb4919372e8e8b",
+      "origin": "sqlite",
+      "path": "wal-reset-race.patch",
+      "repository": "main",
+      "sha256": "3e085ed5b4ee7c071a0b339fb6e3e0adecee03de096ef8276c00605df68b88a5",
+      "size": 6857,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/a0750ee6eaf38eba083ffc21867b1a4c487db663/main/sqlite/wal-reset-race.patch"
     },
     {
       "cache_path": "recipes/tini/community/APKBUILD",
@@ -17482,16 +17783,16 @@
     },
     {
       "cache_path": "recipes/xz/main/APKBUILD",
-      "commit": "4ad8da6dc8e2b7ed46653b9844835babc3a166ae",
+      "commit": "289357ec7195af033bf305dd199f2a414d8d264a",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
-      "observed_sha512": "353aa32c5720c283b34c1a3fe0823ee822b47e8e44f1de785ae34652e365e0362d5f52ba39c187e4e7adeea725113cd5d9fd27ebb03e71788f1e45a8fbca92d3",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
+      "observed_sha512": "48eabae10d115fc3aac588873fb2e7738713b3b21d5ef62d87dafbdebac51549704ecdd75070f71e3c785b00b706005517ea08e7f9a837a4e6a2f338e0b84fe3",
       "origin": "xz",
       "path": "APKBUILD",
       "repository": "main",
-      "sha256": "e66901db8f5fe99356c3ccda131290c2639a940238c998fec2ce30d7c06982c3",
+      "sha256": "2328ffc23e31def6a60606085e95e09512de755399147ad6215d56a475816147",
       "size": 1571,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/4ad8da6dc8e2b7ed46653b9844835babc3a166ae/main/xz/APKBUILD"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/289357ec7195af033bf305dd199f2a414d8d264a/main/xz/APKBUILD"
     },
     {
       "cache_path": "recipes/zlib/main/APKBUILD",
@@ -17508,16 +17809,29 @@
     },
     {
       "cache_path": "recipes/zstd/main/APKBUILD",
-      "commit": "fc7fd35c7bf99156ae31962877c074f679f45b73",
+      "commit": "6976715f48fa7f64eff750fa550f4047844b521a",
       "declared_sha512": null,
-      "declared_sha512_status": "not present in retained authenticated recipe metadata",
-      "observed_sha512": "2d5fe3146200c8a1b65c235db60e49de00081e03cb6f5eb8526405075db7503f55c6b985857e1ad1483bc5f7f48cdb1152547058758343d75c0251378e88d5ec",
+      "declared_sha512_status": "not declared in the pinned APKBUILD",
+      "observed_sha512": "68c2416d611b9d3901f8fb9e2e292c7e97ee31c1c1732e3e4d757371ea151352558aef145ba53a675fed685f7a632b8b15cea9bf5f69ba71571f15149d4443bf",
       "origin": "zstd",
       "path": "APKBUILD",
       "repository": "main",
-      "sha256": "05757f9817041d8aa30f9678afcb8b1908e3bb77c3c5b668735e143f4a4cf8c0",
-      "size": 2407,
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/fc7fd35c7bf99156ae31962877c074f679f45b73/main/zstd/APKBUILD"
+      "sha256": "418873670324cb2f912852991888a3b834d2cd3717050d9a861b1ce3ec9e28b4",
+      "size": 2820,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/6976715f48fa7f64eff750fa550f4047844b521a/main/zstd/APKBUILD"
+    },
+    {
+      "cache_path": "recipes/zstd/main/fix-32bit-multithread-tests_patch",
+      "commit": "6976715f48fa7f64eff750fa550f4047844b521a",
+      "declared_sha512": "0dd23197fb6a4b4b64473e5a550e99dd4524117816cb084576c0e799d3dc947697e1966064c49c37e570c74b04691ac8c425610f087370ec0fca4db997dea97b",
+      "declared_sha512_status": "declared in the pinned APKBUILD",
+      "observed_sha512": "0dd23197fb6a4b4b64473e5a550e99dd4524117816cb084576c0e799d3dc947697e1966064c49c37e570c74b04691ac8c425610f087370ec0fca4db997dea97b",
+      "origin": "zstd",
+      "path": "fix-32bit-multithread-tests_patch",
+      "repository": "main",
+      "sha256": "8811df81d040f18c4e38622932327804e2268890d47ff7d95dc365a21dcde54c",
+      "size": 658,
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/6976715f48fa7f64eff750fa550f4047844b521a/main/zstd/fix-32bit-multithread-tests_patch"
     }
   ],
   "schema_version": 1,
@@ -17596,7 +17910,7 @@
     },
     {
       "cache_path": "sources/busybox/busybox-1.37.0.tar.bz2",
-      "commit": "2e97d754a30d558f15524b8e422303c8a96832df",
+      "commit": "e5808491252be4fa64843c0390813fd8d33edb40",
       "declared_sha512": "ad8fd06f082699774f990a53d7a73b189ed404fe0a2166aff13eae4d9d8ee5c9239493befe949c98801fe7897520dbff3ed0224faa7205854ce4fa975e18467e",
       "filename": "busybox-1.37.0.tar.bz2",
       "initial_url": "https://busybox.net/downloads/busybox-1.37.0.tar.bz2",
@@ -17691,16 +18005,16 @@
       "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/elfutils-0.193.tar.bz2"
     },
     {
-      "cache_path": "sources/expat/expat-2.10.0.tar.xz",
-      "commit": "e7473064be733caf6876525ecc41181e5137f399",
-      "declared_sha512": "bd61f361d823f67586dad246fa4d4abbe3d22f5a0f9a28401e7a2fc96753d5bae33fbe4068fae72f016998d0da9d8c92edc4abd2fe8a8e4aafc775a8ab547c44",
-      "filename": "expat-2.10.0.tar.xz",
-      "initial_url": "https://github.com/libexpat/libexpat/releases/download/R_2_10_0/expat-2.10.0.tar.xz",
+      "cache_path": "sources/expat/expat-2.11.0.tar.xz",
+      "commit": "e984628726a69f707a8fa20cfa26f40ac602b5de",
+      "declared_sha512": "9a820eba2d2fc966d891e60e38c832a1477e16aa2f35c2f0e9cec36b10a70cccbf6b94dd2750b74925b74210543c57acb22b344ce522b7d03bfdadeeacbcca03",
+      "filename": "expat-2.11.0.tar.xz",
+      "initial_url": "https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.xz",
       "initial_url_status": null,
       "origin": "expat",
-      "sha256": "c624ba2998fc65df1163a49641ff3f9ab73138b11641d92c86bee0fb01b1bc7f",
-      "size": 543404,
-      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/expat-2.10.0.tar.xz"
+      "sha256": "61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa",
+      "size": 559812,
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/expat-2.11.0.tar.xz"
     },
     {
       "cache_path": "sources/fmt/fmt-11.2.0.zip",
@@ -17799,16 +18113,16 @@
       "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/libeconf-0.6.3.tar.gz"
     },
     {
-      "cache_path": "sources/libffi/libffi-3.4.8.tar.gz",
-      "commit": "be5e49159a2ccca93a3290af3d8ab25443523363",
-      "declared_sha512": "05344c6c1a1a5b44704f6cf99277098d1ea3ac1dc11c2a691c501786a214f76184ec0637135588630db609ce79e49df3dbd00282dd61e7f21137afba70e24ffe",
-      "filename": "libffi-3.4.8.tar.gz",
-      "initial_url": "https://github.com/libffi/libffi/releases/download/v3.4.8/libffi-3.4.8.tar.gz",
+      "cache_path": "sources/libffi/libffi-3.8.3.tar.gz",
+      "commit": "8f614ad274e9bd2ea687a1b93ff2d5b3c9677111",
+      "declared_sha512": "893b89cb647e2b7384fd75261513124b594637e7c9e228e9797cb9dda70f35516b8797e7240ab4d4c27c9dc64243b76bcf2287f34174572a8a9d738f1f4f0cc4",
+      "filename": "libffi-3.8.3.tar.gz",
+      "initial_url": "https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz",
       "initial_url_status": null,
       "origin": "libffi",
-      "sha256": "bc9842a18898bfacb0ed1252c4febcc7e78fa139fd27fdc7a3e30d9d9356119b",
-      "size": 1397992,
-      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/libffi-3.4.8.tar.gz"
+      "sha256": "ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2",
+      "size": 1773474,
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/libffi-3.8.3.tar.gz"
     },
     {
       "cache_path": "sources/libmnl/libmnl-1.0.5.tar.bz2",
@@ -17835,28 +18149,28 @@
       "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/libnftnl-1.2.9.tar.xz"
     },
     {
-      "cache_path": "sources/libseccomp/libseccomp-2.6.1.tar.gz",
-      "commit": "e3356745807c5f5c6ea51d528dc8b2d5c1fa54bd",
-      "declared_sha512": "468404874ee013177f048611a4fefef87f4ee01b83d991f8bf9026c8fdb8506badd613e0355ad8222c5a7f51162b6829de6d72fc53222a56e0e123d5e85f73c4",
-      "filename": "libseccomp-2.6.1.tar.gz",
-      "initial_url": "https://github.com/seccomp/libseccomp/releases/download/v2.6.1/libseccomp-2.6.1.tar.gz",
+      "cache_path": "sources/libseccomp/libseccomp-2.6.2.tar.gz",
+      "commit": "47ac10ea2d200484248714305bb6f3b56240548d",
+      "declared_sha512": "fffad60003ba2e098d0a3e7df6bf194eaf38fd597b0711c02c9c52e5263f680a1effbc34e11d9b200691b60784e911fc08c21f0b478f964cc185e8a1c86f9bd8",
+      "filename": "libseccomp-2.6.2.tar.gz",
+      "initial_url": "https://github.com/seccomp/libseccomp/releases/download/v2.6.2/libseccomp-2.6.2.tar.gz",
       "initial_url_status": null,
       "origin": "libseccomp",
-      "sha256": "501f66c667225d53791b97e1d7cf85ab764c297d04881f60f38f451c4b0ee1be",
-      "size": 656231,
-      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/libseccomp-2.6.1.tar.gz"
+      "sha256": "6b845d352c6d7887d8d134c43d86850d40f5dcee11ad1675c18197ae4d869d42",
+      "size": 660276,
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/libseccomp-2.6.2.tar.gz"
     },
     {
-      "cache_path": "sources/linux-pam/Linux-PAM-1.7.0.tar.xz",
-      "commit": "072d73e00ef00a23919c2a7620056670b04cda2a",
-      "declared_sha512": "ab5cadb0eb5e95e36146fdbbc77eef4e5e0f38aeee4e819b080a1316f69969c3c33e4a2daf3246ded4c2e58ce517d7f1acb0d8de02a4898ff753f4c3aeec51cf",
-      "filename": "Linux-PAM-1.7.0.tar.xz",
-      "initial_url": "https://github.com/linux-pam/linux-pam/releases/download/v1.7.0/Linux-PAM-1.7.0.tar.xz",
+      "cache_path": "sources/linux-pam/Linux-PAM-1.7.1.tar.xz",
+      "commit": "2999dc18dd4a2dd0fd19355b4131a3440d7951e3",
+      "declared_sha512": "0724c3636c10e2c7d98c9325bb9c20eb3e59b7cbc2f8fa7636b77af497524afe595b895386d7e6723fdb89247b94f6db6f179d552015ac78469beaa33e0413f0",
+      "filename": "Linux-PAM-1.7.1.tar.xz",
+      "initial_url": "https://github.com/linux-pam/linux-pam/releases/download/v1.7.1/Linux-PAM-1.7.1.tar.xz",
       "initial_url_status": null,
       "origin": "linux-pam",
-      "sha256": "57dcd7a6b966ecd5bbd95e1d11173734691e16b68692fa59661cdae9b13b1697",
-      "size": 507824,
-      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/Linux-PAM-1.7.0.tar.xz"
+      "sha256": "21dbcec6e01dd578f14789eac9024a18941e6f2702a05cf91b28c232eeb26ab0",
+      "size": 510828,
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/Linux-PAM-1.7.1.tar.xz"
     },
     {
       "cache_path": "sources/lz4/lz4-1.10.0.tar.gz",
@@ -17907,16 +18221,16 @@
       "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/ncurses-6.5-20250503.tgz"
     },
     {
-      "cache_path": "sources/openssl/openssl-3.5.9.tar.gz",
-      "commit": "b6d0d5c5639c0034e9073c39e9ff139e28e71818",
-      "declared_sha512": "c4c8136fd2c98d13bb85a57bfb0def25c906f47f1fe97675cd114594944eab957b5b81a3e0f48826e1a0f093afff5e83766b539d49768f6db68310fd678d7de6",
-      "filename": "openssl-3.5.9.tar.gz",
-      "initial_url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz",
+      "cache_path": "sources/openssl/openssl-3.5.10.tar.gz",
+      "commit": "f8fa79965fd31253ef78cd8b81743935fb50ff5a",
+      "declared_sha512": "49493c3a39e46275140dba404d6f0130a5c9a55523284ac2982954fb4797eeb04ae5bccd01efc86f97444cff2416b3a1f684a664be8d7ca098455d9a741987dd",
+      "filename": "openssl-3.5.10.tar.gz",
+      "initial_url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
       "initial_url_status": null,
       "origin": "openssl",
-      "sha256": "603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a",
-      "size": 53279637,
-      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/openssl-3.5.9.tar.gz"
+      "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+      "size": 53337293,
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/openssl-3.5.10.tar.gz"
     },
     {
       "cache_path": "sources/pax-utils/pax-utils-1.3.8.tar.xz",
@@ -18160,7 +18474,7 @@
     },
     {
       "cache_path": "sources/sqlite/sqlite-3490200-LICENSE.md",
-      "commit": "dac9cea7503a4e9b84d647aab2492d733ac4ac8c",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
       "declared_sha512": "38844727b09d11ded660c069d19a5289100405b0b243e75338060d237e3190fd99f0270611d214862beeb54a67993c2a337f917fdc452084f812d1371ce9869b",
       "filename": "sqlite-3490200-LICENSE.md",
       "initial_url": "https://www.sqlite.org/src/raw",
@@ -18172,7 +18486,7 @@
     },
     {
       "cache_path": "sources/sqlite/sqlite-autoconf-3490200.tar.gz",
-      "commit": "dac9cea7503a4e9b84d647aab2492d733ac4ac8c",
+      "commit": "a0750ee6eaf38eba083ffc21867b1a4c487db663",
       "declared_sha512": "59bbed0f49bcc17abcc3ba180858c7a7128038e43fd0b24a786505f0223340f85eb956e64a2b66e245d0b8d0769daa5e4688ae4686c64fc8ff91c546acce0070",
       "filename": "sqlite-autoconf-3490200.tar.gz",
       "initial_url": "https://www.sqlite.org/2025/sqlite-autoconf-3490200.tar.gz",
@@ -18219,16 +18533,16 @@
       "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/utmps-0.1.3.1.tar.gz"
     },
     {
-      "cache_path": "sources/xz/xz-5.8.4.tar.gz",
-      "commit": "4ad8da6dc8e2b7ed46653b9844835babc3a166ae",
-      "declared_sha512": "6a0e9c3b05f9c20255c5e35c06fdcd44b9e201f4ed566d1dec052b6cfda6cdfb42f73ffd258eaad2d8b7737c66b78ae353aebd44502e24a3d89d8765d698dcae",
-      "filename": "xz-5.8.4.tar.gz",
-      "initial_url": "https://github.com/tukaani-project/xz/archive/refs/tags/v5.8.4/xz-5.8.4.tar.gz",
+      "cache_path": "sources/xz/xz-5.8.5.tar.gz",
+      "commit": "289357ec7195af033bf305dd199f2a414d8d264a",
+      "declared_sha512": "7b1f6439cf69fac45cc5a70e038a6794eb0cbcbe00717e33da93ba20d01d01339d237dd3a8a6d683ffe111566a4d3d977ba2099ca4c76e7e861651b860252481",
+      "filename": "xz-5.8.5.tar.gz",
+      "initial_url": "https://github.com/tukaani-project/xz/archive/refs/tags/v5.8.5/xz-5.8.5.tar.gz",
       "initial_url_status": null,
       "origin": "xz",
-      "sha256": "b6b34c52e672e810d339db14e0c10b5b6f5f67a30d8d05cdac5d8cb4d82f78d5",
-      "size": 1670561,
-      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/xz-5.8.4.tar.gz"
+      "sha256": "bb8cd43164df8cc54ed3359a66a78e8805a1fed0d40c7bac04ba89fac837c4f1",
+      "size": 1859135,
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/xz-5.8.5.tar.gz"
     },
     {
       "cache_path": "sources/zlib/zlib-1.4.tar.gz",
@@ -18243,16 +18557,16 @@
       "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/zlib-1.4.tar.gz"
     },
     {
-      "cache_path": "sources/zstd/zstd-1.5.7.tar.gz",
-      "commit": "fc7fd35c7bf99156ae31962877c074f679f45b73",
-      "declared_sha512": "26e441267305f6e58080460f96ab98645219a90d290a533410b1b0b1d2f870721c95f8384e342ee647c5e968385a5b7e30c2d04340c37f59b3e6d86762c3260c",
-      "filename": "zstd-1.5.7.tar.gz",
-      "initial_url": "https://github.com/facebook/zstd/archive/v1.5.7.tar.gz",
+      "cache_path": "sources/zstd/zstd-1.6.0.tar.gz",
+      "commit": "6976715f48fa7f64eff750fa550f4047844b521a",
+      "declared_sha512": "da2c039eae103c6c4d1be89601af5a097b46d1598d4b749fe10903b78c5eb797c820869eaa2ef4f4694e70d5f01a44621cd2a0a12050ef69b3e0e4b7e3fcc309",
+      "filename": "zstd-1.6.0.tar.gz",
+      "initial_url": "https://github.com/facebook/zstd/archive/v1.6.0.tar.gz",
       "initial_url_status": null,
       "origin": "zstd",
-      "sha256": "37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3",
-      "size": 2451884,
-      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/zstd-1.5.7.tar.gz"
+      "sha256": "289bb207935e5b4f241239f9832e665fa6b9636c3f87f479e125371e13842b8e",
+      "size": 2583537,
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.22/zstd-1.6.0.tar.gz"
     }
   ],
   "supplements": [

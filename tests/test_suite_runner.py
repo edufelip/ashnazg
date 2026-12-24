@@ -226,23 +226,28 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.shared["calls"], [0, 1])
 
     def test_stalled_worker_does_not_migrate_or_duplicate_dispatch(self):
-        started = {}
-        finished = {}
+        started = set()
+        case2_started = threading.Event()
+        overlapped = []
 
         class Stall(Worker):
             def perform(self, case, cancelled):
-                started[case["flow"]["case_id"]] = time.monotonic_ns()
-                time.sleep(.03 if case["flow"]["case_id"] == "case0" else .001)
-                finished[case["flow"]["case_id"]] = time.monotonic_ns()
+                case_id = case["flow"]["case_id"]
+                started.add(case_id)
+                if case_id == "case2":
+                    case2_started.set()
+                elif case_id == "case0":
+                    # Stay stalled until case2 starts. A slow disk gets up to 10 s.
+                    overlapped.append(case2_started.wait(10))
                 return super().perform(case, cancelled)
 
         result = run_suite(suite(3), self.out, [Stall(self.shared), Stall(self.shared)])
         self.assertEqual(result["status"], "passed")
         self.assertEqual(sorted(self.shared["calls"]), [0, 1, 2])
-        self.assertEqual(set(started), {"case0", "case1", "case2"})
-        # case0 holds the account lock and is deliberately slow; case2 has no
+        self.assertEqual(started, {"case0", "case1", "case2"})
+        # case0 holds the account lock and is deliberately stalled; case2 has no
         # lock and must use the other worker without waiting for that stall.
-        self.assertTrue(started["case2"] < finished["case0"])
+        self.assertEqual(overlapped, [True])
 
     def test_worker_process_crash_recovers_journal_without_retry_or_sidecar_loss(self):
         class CrashesAfterJournal(Worker):
