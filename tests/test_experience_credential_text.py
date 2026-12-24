@@ -15,13 +15,14 @@ class CredentialTextTests(unittest.TestCase):
                      "sshpass -p '{0}'", "docker login -u me -p {0}", "curl -u me:{0} x", "auth: {0}", "password:\n  {0}",
                      "{{\"apiKey\": \"{0}\"}}",
                      "PASSWORD_PROD={0}", "tokenValue: {0}", "--pwd {0}", "--proxy-user me:{0}", "encryptionKey={0}",
-                     "KEY_PASSPHRASE={0}", "passcode: {0}", "credentials={0}", "sshpass -p {0} ssh me", "Unexpected token = {0}", "Unexpected token -{0}",
+                     "KEY_PASSPHRASE={0}", "passcode: {0}", "credentials={0}", "sshpass -p {0} ssh me", "--session-token {0}", "authToken {0}", "secrettoken={0}", "['x', '-storepass', '{0}']",
+                     '["--password", "{0}"]', "['--api-key', '{0}']", "Unexpected token = {0}", "Unexpected token 'hunter', '{0}' password: x", "Unexpected token -{0}",
                      "Unexpected token '}}' token: {0}"):
             with self.subTest(text=text):
                 self.assertTrue(shows_credential("line\n" + text.format(VALUE) + "\nline"))
         self.assertTrue(shows_credential("x gh" + "p_0123456789abcdef"))
         # A password can start with digits, or be nothing else.
-        for text in ("MYSQL_PWD=2024-Summer! node x", "DB_PASS=42.x node x", "DB_PASS=1234 node x", "DB_PASS: 1234", "pass: 2024-Summer!"):
+        for text in ("MYSQL_PWD=" + "2024-Summer! node x", "DB_PASS=42.x node x", "DB_PASS=1234 node x", "DB_PASS: 1234", "Unexpected token 'hunter'", "pass: " + "2024-Summer!"):
             with self.subTest(text=text):
                 self.assertTrue(shows_credential(text))
 
@@ -31,6 +32,8 @@ class CredentialTextTests(unittest.TestCase):
                      "jest --passWithNoTests src", "npm run pass through", "npm run auth server", "author.js: x", "tsc -u a",
                      "maestro test flows/login.yaml -p android", "npm run login:dev -- -p 80", "auth: 3 passed",
                      "SyntaxError: Unexpected token '}'", "Unexpected token } in JSON at position 3", "app.js: Unexpected token (3:10)",
+                     "SyntaxError: Unexpected token 'export'", "the secretary called", "Tokenizer x", '["password", "username"]',
+                     "['--no-auth', '--watch']",
                      "BUILD FAILED in 3s", "pwd && ls", "npm run login && serve -s -l 80", "http://localhost:8081/x@2x.png"):
             with self.subTest(text=text):
                 self.assertFalse(shows_credential(text))
@@ -43,6 +46,8 @@ class CredentialTextTests(unittest.TestCase):
                                  ["first", *[WITHHELD] * hidden, "last", ""])
         self.assertEqual(withhold_lines("password:\n\n" + VALUE + "\nlast"), f"{WITHHELD}\n\n{WITHHELD}\nlast")
         self.assertEqual(withhold_lines("first\ntoken: " + VALUE), f"first\n{WITHHELD}")
+        self.assertEqual(withhold_lines("DB_PASS:\n" + " " * 20 + VALUE + "\nlast"), f"{WITHHELD}\n{WITHHELD}\nlast")
+        self.assertTrue(shows_credential("DB_PASS:\n" + " " * 20 + VALUE) and shows_credential("dbPassword:\n" + " " * 20 + VALUE))
         for text in ("", "\n\n", "one\n"):
             self.assertEqual(withhold_lines(text), text)
         begin, end = ("-----" + mark + " RSA PRIVATE KEY-----" for mark in ("BEGIN", "END"))

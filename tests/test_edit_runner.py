@@ -629,11 +629,12 @@ class LiveRunTests(unittest.TestCase):
                 self.assertLessEqual(len(child.output()), edit_runner.MAX_OUTPUT_TAIL)
                 self.assertNotIn("hunter" + "2", child.output())
 
-    def test_one_long_line_is_not_lost(self):
-        child = edit_runner._Child([sys.executable, "-c", "print('x' * 9_000, end='')"], ".", {})
-        child.process.wait(30)
-        child.reader.join(30)
-        self.assertEqual(child.output(), "x" * edit_runner.MAX_OUTPUT_TAIL)
+    def test_one_line_that_is_too_long_to_check_is_withheld(self):
+        for end in ("", "\\n"):
+            child = edit_runner._Child([sys.executable, "-c", f"print('DB_PASSWORD=' + 'x' * 9_000, end='{end}')"], ".", {})
+            child.process.wait(30)
+            child.reader.join(30)
+            self.assertEqual(child.output(), "[withheld: one line that is too long to check]")
 
     def test_a_syntax_error_keeps_its_place_and_message(self):
         text = "/work/src/save.js:3\n  return note }\n              ^\n\nSyntaxError: Unexpected token '}'\n    at token (loader.js:1)"

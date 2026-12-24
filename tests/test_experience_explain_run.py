@@ -10,7 +10,7 @@ from unittest.mock import patch
 from scripts.experience.__main__ import main
 from scripts.experience.durable_result import evaluate as evaluate_outcome
 from scripts.experience.explain_run import evaluate, load_native_explanation_request, render_text
-from scripts.experience.external_results import evaluate as evaluate_external
+from scripts.experience.external_results import evaluate as evaluate_external, load_request as load_external
 from scripts.experience.failure_timeline import evaluate as evaluate_timeline
 from scripts.suite_evidence import verify
 from scripts.suite_io import decode, encode, read
@@ -353,6 +353,44 @@ class ExplainRunTests(unittest.TestCase):
         imported = {**evaluate_external({**lost, "executions": 1}), "omissions": ["other_gap"]}
         self.assertEqual(evaluate_timeline({"schema": 1, "imported_results": imported, "identity": identity})["outcome"], "incomplete")
 
+    def test_the_exit_code_of_a_run_does_not_fail_a_case_that_passed(self):
+        examples = Path(__file__).resolve().parents[1] / "examples/external"
+
+        def timeline(imported, case, attempt=1):
+            identity = {"run_id": imported["origin"]["run_id"], "case_id": case, "replica": 0, "attempt": attempt, "generation": 1}
+            return evaluate_timeline({"schema": 1, "imported_results": imported, "identity": identity, "cleanup": "verified"})
+
+        # Two real runs that exited 1, because another planned test failed.
+        for name in ("import-maestro.json", "import-detox.json"):
+            imported = evaluate_external(load_external(examples / name))
+            self.assertEqual((imported["runner_exit_code"], imported["outcome"]), (1, "failed"))
+            self.assertEqual(evaluate({"schema": 1, "imported_results": imported})["runner"], "failed")
+            for row in imported["cases"]:
+                with self.subTest(name=name, case=row["case"]):
+                    report = timeline(imported, row["case"])
+                    self.assertEqual((report["outcome"], report["runner"]),
+                                     (row["outcome"], "failed" if row["outcome"] == "failed" else "passed"))
+        base = {"schema": 1, "runner": "detox", "run_id": "ext", "expected_cases": ["a", "b"], "exit_code": 1, "cleanup": "verified"}
+        passed = [{"id": "a", "status": "passed"}, {"id": "b", "status": "passed"}]
+        # Nothing explains this exit code, so it can be about any case.
+        report = timeline(evaluate_external({**base, "report_records": passed}), "a")
+        self.assertEqual((report["outcome"], report["first_discrepancy"]), ("failed", "runner.exit_code"))
+        # A failure that nobody planned explains it, but it is not known what it belongs to.
+        unplanned = evaluate_external({**base, "report_records": [*passed, {"id": "x", "status": "failed"}]})
+        self.assertEqual(evaluate({"schema": 1, "imported_results": unplanned})["runner"], "failed")
+        report = timeline(unplanned, "a")
+        self.assertEqual((report["outcome"], report["first_discrepancy"]), ("inconclusive", "imported.unexpected_failures"))
+        # The second attempt belongs to b only.
+        retried = evaluate_external({**base, "exit_code": 0, "report_records": [
+            passed[0], {"id": "b", "status": "failed", "attempt": 1}, {"id": "b", "status": "passed", "attempt": 2}]})
+        self.assertEqual([row["attempt"] for row in retried["attempts"] if row["case"] == "b"], [1, 2])
+        for imported in (evaluate_external({**base, "report_records": passed}), retried):
+            for attempt in (2, 5):
+                with self.assertRaisesRegex(ValueError, "mixed attempt identity on attempt"):
+                    timeline(imported, "a", attempt)
+        # A case without any result has no attempt to compare with. It is incomplete, not an invalid request.
+        self.assertEqual(timeline(evaluate_external({**base, "exit_code": 0, "report_records": passed[:1]}), "b")["outcome"], "incomplete")
+
     def test_a_request_cannot_undo_the_failed_cleanup_of_an_import(self):
         identity = {"run_id": "ext", "case_id": "login", "replica": 0, "attempt": 1, "generation": 1}
         base = {"schema": 1, "runner": "detox", "run_id": "ext", "expected_cases": ["login"], "exit_code": 0,
@@ -363,6 +401,8 @@ class ExplainRunTests(unittest.TestCase):
             self.assertEqual((report["outcome"], report["cleanup"], report["first_discrepancy"]), ("failed", "failed", "cleanup.verify"))
         # A cleanup that the import did not check can still be supplied for one case.
         unknown = evaluate_external(base)
+        report = evaluate({"schema": 1, "imported_results": unknown, "cleanup": "verified"})
+        self.assertEqual((report["outcome"], report["first_discrepancy"]), ("inconclusive", "imported.cleanup"))
         self.assertEqual(evaluate_timeline({"schema": 1, "imported_results": unknown, "cleanup": "verified", "identity": identity})[
             "outcome"], "passed")
 

@@ -387,6 +387,10 @@ def _extract_imported_candidates(
             )
             seq += 1
 
+    # A runner has one exit code for all tests. Another test that failed explains it, and says nothing about this case.
+    if only_case is not None and (unplanned or any(
+            row.get("outcome") == "failed" for row in rows if not _matches_scope(row.get("case"), row.get("replica", 0)))):
+        exit_code, runner_status = 0, "passed"
     if exit_code != 0 and not any(c["category"] == "assertion_failed" for c in candidates):
         candidates.append(
             build_candidate(
@@ -566,6 +570,10 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
     else:
         cleanup = "unknown"
 
+    if imported_cleanup == "unknown" and cleanup == "verified":  # The import itself still did not pass.
+        candidates.append(
+            build_candidate("imported.cleanup", "missing_proof", "imported", "inconclusive", sequence=seq, reason_code="cleanup"))
+        seq += 1
     if cleanup == "failed":
         candidates.append(
             build_candidate(

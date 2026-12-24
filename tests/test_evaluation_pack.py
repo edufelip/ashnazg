@@ -572,7 +572,8 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual((evidence["outcome"], evidence["trials"][0]["final"]["count"], evidence["trials"][0]["final"]["login"]),
                          ("complete", 3, evaluation_pack.WITHHELD))
         wanted = expectations("role-change")
-        for key, expected, passes in (("count", 3, 1), ("gone", None, 1), ("tags", ["a"], 1), ("count", 4, 0), ("missing", None, 0)):
+        for key, expected, passes in (("count", 3, 1), ("gone", None, 1), ("tags", ["a"], 1), ("count", 4, 0), ("missing", None, 0),
+                                      ("open", True, 1), ("open", 1, 0)):
             changed = json.loads(json.dumps(wanted))
             changed["tasks"]["role-change"]["final"][key] = expected
             with self.subTest(key=key, expected=expected):
@@ -591,6 +592,16 @@ class ScoringTests(unittest.TestCase):
                 task[place]["note"] = text
             with self.subTest(place=place), self.assertRaisesRegex(ValueError, "credential-like text.*stale-save"):
                 run(value, LocalAdapter())
+
+    def test_a_name_the_expectations_could_not_use_is_refused_before_the_run(self):
+        value = manifest("careful", tasks=["role-change"])
+        text = json.dumps(value).replace('"role-change"', '"token"')
+        with self.assertRaisesRegex(ValueError, "task needs another name"):
+            run(json.loads(text), LocalAdapter())
+        text = json.dumps(value).replace('"rota"', '"cookie"')
+        self.assertNotEqual(text, json.dumps(value))
+        with self.assertRaisesRegex(ValueError, "record needs another key"):
+            run(json.loads(text), LocalAdapter())
 
     def test_an_expected_text_the_evidence_would_withhold_is_an_input_error(self):
         evidence = run(manifest("careful", tasks=["role-change"], seeds=[1], repeats=1), LocalAdapter())

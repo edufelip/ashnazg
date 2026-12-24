@@ -81,6 +81,7 @@ Append dated entries here as work proceeds. Include the next unfinished step or 
   - `python3 -B -m unittest tests.test_experience_flow_import` → 30 tests OK in 0.04 s. 11 more deliberate defects are each caught by a test. Three went unnoticed at first, so tests were added.
   - The comparison with PyYAML 6.0.3 was repeated with those characters: 2,573,089 random sources, 577,183 of them with a rare line break. The importer accepted 102,690 and read each of them the same way. PyYAML is not the parser that Maestro uses.
 - **2026-12-24** · A second review found that a field named `pwd` was not treated as a password field, so the text typed into it was shown. It is redacted now and blocks like `password`.
+- **2026-12-24** · A fourth review found that the preview still showed text typed into fields such as `E2E_PASS` and `login_pass`, and commands such as `--password x` in a script step. The importer now also uses the credential check that the project profile, the edit runner and the agent pack share. A step that is redacted always blocks. The check can still miss a credential, and the guide says so. 12 deliberate defects in the changed parts are each caught by a test.
 - **Not covered** · Neither Maestro nor agent-device was run, and no imported flow ran on a device (`live_execution: "not_performed"`). Their behavior was taken from the documentation and source of the pinned versions. The `import-flow` command is covered by `tests/test_experience_cli.py`.
 
 ## References

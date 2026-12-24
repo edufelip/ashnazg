@@ -487,14 +487,21 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
             elif at > 1 and _is(statement[at - 2], "plugins", "pluginManager"):
                 add(item, rest)
             elif rest and isinstance(rest[0], Block) and (not script.kotlin or _on_a_project(statement[:at])):
+                if _mentions(rest, "from"):
+                    script.note(item, "included_script", FIELDS)
                 for inner in rest[0]:
-                    if _is(inner[0], "from"):
-                        script.note(inner[0], "included_script", FIELDS)
-                    elif _is(inner[0], "plugin"):
+                    if _is(inner[0], "plugin"):
                         add(inner[0], inner[1:])
             elif rest and (at == 0 or (at > 1 and _is(statement[at - 2], "project", "rootProject"))):
-                found.append((item, None, False))
+                if _mentions(rest, "from"):  # apply(mapOf("from" to "x.gradle")) or apply to: project, from: 'x.gradle'
+                    script.note(item, "included_script", FIELDS)
+                else:
+                    found.append((item, None, False))
     return found
+
+
+def _mentions(items: list, word: str) -> bool:
+    return any(item.value == word if isinstance(item, Token) else _mentions(item, word) for item in items)
 
 
 def _on_a_project(before: list) -> bool:

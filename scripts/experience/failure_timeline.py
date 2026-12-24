@@ -203,6 +203,10 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("invalid imported_results")
         if imported_results["origin"].get("run_id") != identity["run_id"]:
             raise ValueError("mixed attempt identity on run_id")
+        held = {row.get("attempt") for row in imported_results.get("attempts", []) if isinstance(row, dict)
+                and (row.get("case"), row.get("replica", 0)) == (identity["case_id"], identity["replica"])}
+        if held and identity["attempt"] not in held:
+            raise ValueError("mixed attempt identity on attempt")
         prev_len = len(candidates)
         _, imp_runner, imported_cleanup, seq = _extract_imported_candidates(
             imported_results,

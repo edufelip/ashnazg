@@ -167,6 +167,12 @@ A third review found two problems with that last change. Each got a failing test
   refused before the run now, also when the text appears only after the seed's values are filled in.
 - A world that reports a number, a list or `null` made every trial invalid. Such values are kept and compared now.
 
+A fourth review found two smaller problems, both fixed with a failing test first.
+
+- A task ID or a record key that reads like a credential, such as `cookie`, passed the check before the run and made
+  the evidence unusable afterwards. It is refused before the run now.
+- `1` was accepted where `true` was expected, because Python treats them as equal. Types must match now.
+
 ```sh
 python3 -B -m unittest -v tests.test_evaluation_pack
 python3 -B -m unittest -v tests.test_suite_plan
