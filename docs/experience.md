@@ -884,3 +884,43 @@ stale sampled geometry on generation/frame/keyboard changes, distinguishes
 geometry advice from permitted `action_probe` touchability proof. All three
 tools run offline (`live_execution: "not_performed"`) and return exit code 0
 for `passed`, 1 for `failed` or `inconclusive`, and 2 for invalid input.
+
+## Group repeated failures, clarify ambiguous targets and detect localization clipping
+
+From a source checkout, group repeated failures across locales using
+[failure-groups.json](../examples/debugging/failure-groups.json), evaluate
+bounded non-sensitive target clarification using
+[clarify-target.json](../examples/agents/clarify-target.json), or detect
+localization clipping across font scales and viewport widths using
+[clipping.json](../examples/accessibility/clipping.json):
+
+```sh
+python3 -B -m scripts.experience failure-groups examples/debugging/failure-groups.json
+python3 -B -m scripts.experience failure-groups examples/debugging/failure-groups.json --text
+python3 -B -m scripts.experience clarify-target examples/agents/clarify-target.json
+python3 -B -m scripts.clipping --request examples/accessibility/clipping.json
+```
+
+`failure-groups` normalizes build paths, request-ID digits, and UUIDs while
+preserving exception classes, app stack symbols, endpoint templates, stages,
+and assertion IDs, collapses localized text only when a stable typed key is
+present, keeps unknown signatures separate, separates incompatible build
+families, and preserves every attempt with separate first-attempt and recovery
+counts plus attempt references. It exits 0 on valid input and 2 on invalid
+input.
+
+`clarify-target` applies task constraints before counting candidates, resolves
+unique stable IDs with zero questions, asks one bounded non-sensitive question
+bound to `(snapshot_id, generation)` when multiple valid targets remain or a
+required slot is missing, discards stale replies, and re-reads candidates after
+a reply so removed or replaced rows cannot authorize a tap. It exits 0 when all
+targets resolve, 1 when clarification or refusal occurs, and 2 on invalid input.
+
+`scripts.clipping.run(request, adapter, *, live=False)` normalizes parent and
+child bounds into shared units, intersects visible text extent with clipping
+ancestors, evaluates rendered text and ellipsis flags independently of
+`accessibility_label` (failing ellipsized primary actions even when their
+accessibility label is complete), marks only `allowed_truncation: true`
+controls as `exempt`, requires a second settled render pass per configuration,
+and releases only acquired handles in `finally:`. All three tools run offline
+(`live_execution: "not_performed"`) without touching devices or the network.

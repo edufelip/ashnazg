@@ -245,6 +245,13 @@ def _parser() -> argparse.ArgumentParser:
     command = sub.add_parser("reachable-target", help="check whether a UI target is unobstructed and reachable under overlays and IME")
     command.add_argument("request", type=Path)
 
+    command = sub.add_parser("failure-groups", help="group repeated failures by stable cause while preserving each attempt")
+    command.add_argument("request", type=Path)
+    command.add_argument("--text", action="store_true", help="render a plain text summary instead of JSON")
+
+    command = sub.add_parser("clarify-target", help="resolve unambiguous targets or ask one bounded non-sensitive clarification question")
+    command.add_argument("request", type=Path)
+
     command = sub.add_parser("media-preview", help="project local media bounds onto platform safe areas and optional SVG")
     command.add_argument("request", type=Path)
     command.add_argument("--svg", type=Path, help="write an escaped, zero-network SVG safe-area overlay")
@@ -419,6 +426,27 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(f"invalid {args.command} request") from exc
             _json_output(report)
             return 0 if report["outcome"] == "passed" else 1
+        elif args.command == "failure-groups":
+            from .failure_groups import evaluate, load_request, render_summary
+            try:
+                report = evaluate(load_request(args.request))
+            except (ValueError, TypeError, RecursionError) as exc:
+                raise ValueError("invalid failure-groups request") from exc
+            if args.text:
+                print(render_summary(report))
+            else:
+                _json_output(report)
+            return 0
+        elif args.command == "clarify-target":
+            from .clarify_target import evaluate, load_request
+            try:
+                report = evaluate(load_request(args.request))
+            except (ValueError, TypeError, RecursionError) as exc:
+                raise ValueError("invalid clarify-target request") from exc
+            _json_output(report)
+            if "results" in report:
+                return 0 if all(item["result"].get("decision") == "resolve" for item in report["results"]) else 1
+            return 0 if report.get("decision") == "resolve" else 1
         elif args.command == "static-review":
             from scripts.suite_io import decode, read
             from .static_review import evaluate, render_html, write_html_atomic

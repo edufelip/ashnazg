@@ -6,12 +6,12 @@ Evaluate clarification on tasks with duplicate targets, missing dates and fully 
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Later |
 | Effort | S · 1–3 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-23 |
+| Evidence | tests/test_experience_clarify_target.py |
 
 **Required when implementing F02.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -48,19 +48,19 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/experience/clarify_target.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
-2. [ ] In `tests/test_experience_clarify_target.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Apply task constraints before counting visible candidates. Return a unique stable ID directly. Ask only for a missing discriminating field when two or more valid targets remain. Do not disclose sensitive values.
-4. [ ] Bind the question to a snapshot and generation. Re-read candidates after the answer and discard stale replies. Use handoff acknowledgment only for non-secret choices.
-5. [ ] Build a fixture with two customers named Ana, a unique account reference and an unavailable account. Assert one question, zero questions and refusal respectively.
-6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+1. [x] Create `scripts/experience/clarify_target.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
+2. [x] In `tests/test_experience_clarify_target.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [x] Apply task constraints before counting visible candidates. Return a unique stable ID directly. Ask only for a missing discriminating field when two or more valid targets remain. Do not disclose sensitive values.
+4. [x] Bind the question to a snapshot and generation. Re-read candidates after the answer and discard stale replies. Use handoff acknowledgment only for non-secret choices.
+5. [x] Build a fixture with two customers named Ana, a unique account reference and an unavailable account. Assert one question, zero questions and refusal respectively.
+6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [ ] **Acceptance** · Ask for the intended customer when two names match. A unique stable ID proceeds without a question.
-- [ ] **Failure case** · A reply selecting a row removed during the handoff cannot authorize a tap on a replacement row.
-- [ ] **[Project independence](../README.md#project-independence)** · Replace the duplicate names and identity keys. Ask for clarification only when the supplied candidates remain ambiguous.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · Ask for the intended customer when two names match. A unique stable ID proceeds without a question.
+- [x] **Failure case** · A reply selecting a row removed during the handoff cannot authorize a tap on a replacement row.
+- [x] **[Project independence](../README.md#project-independence)** · Replace the duplicate names and identity keys. Ask for clarification only when the supplied candidates remain ambiguous.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_handoff.py).
 
@@ -72,6 +72,8 @@ python3 -B -m unittest -v tests.test_experience_handoff
 ## Progress log
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+- **2026-12-23** · Implemented offline pure-core evaluator in `scripts/experience/clarify_target.py` with symlink/ancestor/size-safe `load_request` and `write_report_atomic`, synthetic fixture `examples/agents/clarify-target.json`, and `tests/test_experience_clarify_target.py`. Confirmed fail-then-pass TDD (`ModuleNotFoundError` before implementation). Verified `timeout 60s python3 -B -m unittest -v tests.test_experience_clarify_target` (13/13 OK) and `timeout 60s python3 -B -m unittest -v tests.test_experience_handoff` (13/13 OK). Live device execution is not performed (`live_execution: "not_performed"`). Status set to `In review` (`Unreleased`).
 
 ## References
 
