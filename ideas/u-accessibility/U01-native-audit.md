@@ -138,6 +138,13 @@ jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("acce
 - `cleanup` said `verified` as soon as the stop command returned. It now checks
   that neither the test nor the audited app is still running.
 - A recording with Windows line endings gives the same result.
+- A second review found that a missing `pidof` also counted as "nothing is running".
+  The device must now say that it found no process, and the integration step fails
+  without that.
+- A rule that names no element and still reports a finding counts as evaluated. The
+  audit used to be unreadable as a whole then. Neither fixture screen triggers this,
+  so only the build and the unchanged result of a new live run cover it.
+- A control named `password` can have an alias.
 
 No person has reviewed either fixture with a screen reader, and the report always
 says so. No physical device was used.

@@ -155,7 +155,8 @@ class InstrumentationAuditAdapter:
         packages = [self._package, handle["target"]]
         for package in packages:
             self._adb("shell", "am", "force-stop", package)
-        return self._adb("shell", f"pidof {' '.join(packages)} || true").strip() == ""
+        # pidof exits 1 when it finds nothing. Any other answer, such as a missing command, proves nothing.
+        return self._adb("shell", f"pidof {' '.join(packages)}; echo exit=$?").split() == ["exit=1"]
 
 
 def _object(value: Any, allowed: set[str], required: set[str], name: str) -> dict[str, Any]:
@@ -172,7 +173,8 @@ def _parse_request(request: Any) -> dict[str, Any]:
     spec = _object(request, _REQUEST_KEYS, {"schema", "run_id", "platforms", "audits"}, "native-audit request")
     if type(spec["schema"]) is not int or spec["schema"] != SCHEMA_VERSION:
         raise ValueError("native-audit request requires schema 1")
-    if contains_credential_literal(spec):
+    # An alias is keyed by the name of a control, and a control may well be named "password".
+    if contains_credential_literal({key: value for key, value in spec.items() if key != "aliases"}):
         raise ValueError("credential-like value in native-audit request")
     platforms, audits = spec["platforms"], spec["audits"]
     if (not isinstance(platforms, list) or not platforms or any(item not in SOURCES for item in platforms)
@@ -196,6 +198,8 @@ def _parse_request(request: Any) -> dict[str, Any]:
         if not isinstance(names, dict):
             raise ValueError("aliases must map a native target to an alias")
         aliases[platform] = {identifier(target): identifier(alias) for target, alias in names.items()}
+        if contains_credential_literal([*names, *names.values()]):
+            raise ValueError("credential-like value in native-audit aliases")
     return {"run_id": identifier(spec["run_id"]), "platforms": platforms, "planned": planned,
             "required": required, "aliases": aliases}
 

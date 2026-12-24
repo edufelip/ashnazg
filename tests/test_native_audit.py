@@ -186,6 +186,13 @@ class NativeAuditTests(unittest.TestCase):
                 run(spec, adapter, live=flag)
         self.assertEqual(offline.calls + live.calls, [])
 
+    def test_an_alias_may_name_a_password_field_and_may_not_hold_a_password(self):
+        aliases = {"android": {"password": "login.password"}}
+        self.assertEqual(run(request(aliases=aliases), RecordingAdapter({}))["outcome"], "incomplete")
+        for names in ({"password": "token:hunter" + "2"}, {"token:hunter" + "2": "login"}):
+            with self.subTest(names=names), self.assertRaisesRegex(ValueError, "credential"):
+                run(request(aliases={"android": names}), RecordingAdapter({}))
+
     def test_rejects_invalid_requests(self):
         for changes in ({"schema": True}, {"run_id": "a b"}, {"platforms": []}, {"platforms": ["web"]},
                         {"platforms": ["android", "android"]}, {"audits": []}, {"extra": 1},
@@ -295,7 +302,7 @@ class InstrumentationAdapterTests(unittest.TestCase):
                        for line in (finding("android"), scan("android", 1)))
         done = f"{body}INSTRUMENTATION_RESULT: stream=\n\nOK (1 test)\n\nINSTRUMENTATION_CODE: -1\n".encode()
         listed = f"instrumentation:{self.component} (target=org.example)\n".encode()
-        report = self.run_live(self.adapter([b"device\n", listed, done, b"", b"", b""]))
+        report = self.run_live(self.adapter([b"device\n", listed, done, b"", b"", b"exit=1\n"]))
         self.assertEqual((report["issues"], report["live_execution"]), (1, "performed"))
         prefix = ["adb", "-s", "emulator-5590"]
         self.assertEqual(self.commands, [
@@ -303,11 +310,12 @@ class InstrumentationAdapterTests(unittest.TestCase):
             [*prefix, "shell", "am", "instrument", "-w", "-r", "-e", "class", "org.example.AuditTest", self.component],
             [*prefix, "shell", "am", "force-stop", "org.example.test"],
             [*prefix, "shell", "am", "force-stop", "org.example"],
-            [*prefix, "shell", "pidof org.example.test org.example || true"]])
+            [*prefix, "shell", "pidof org.example.test org.example; echo exit=$?"]])
 
     def test_a_process_that_is_still_running_is_not_a_verified_cleanup(self):
         listed = f"instrumentation:{self.component} (target=org.example)\r\n".encode()
-        for left, cleanup in ((b"\n", "verified"), (b"4242\n", "failed"),
+        for left, cleanup in ((b"exit=1\r\n", "verified"), (b"4242\nexit=0\n", "failed"), (b"", "failed"),
+                              (b"sh: pidof: inaccessible or not found\nexit=127\n", "failed"),
                               (subprocess.CalledProcessError(1, "adb"), "failed")):
             report = self.run_live(self.adapter([b"device\n", listed, b"", b"", b"", left]))
             self.assertEqual(report["platforms"][0]["cleanup"], cleanup)
@@ -322,7 +330,7 @@ class InstrumentationAdapterTests(unittest.TestCase):
 
     def test_timeout_fails_and_still_stops_the_test_package(self):
         listed = f"instrumentation:{self.component} (target=org.example)\n".encode()
-        report = self.run_live(self.adapter([b"device\n", listed, subprocess.TimeoutExpired("adb", 1), b"", b"", b""]))
+        report = self.run_live(self.adapter([b"device\n", listed, subprocess.TimeoutExpired("adb", 1), b"", b"", b"exit=1\n"]))
         self.assertEqual((report["platforms"][0]["status"], report["platforms"][0]["cleanup"]), ("failed", "verified"))
         self.assertEqual([command[-2:] for command in self.commands[-3:-1]],
                          [["force-stop", "org.example.test"], ["force-stop", "org.example"]])

@@ -122,6 +122,11 @@ in-memory app that saves other text, forgets the note on restart or shows
 nothing after it. All three fail. The live run was repeated on the same emulator
 and gave the expected result in all four cases.
 
+A second review found no false pass. On a slow phone the copy of the database might
+never have settled, so one device command now reads it twice. The report also lists
+the checks that did not run (`not_run`) and what adb said when a command failed. The
+live run was repeated after that, with the same result.
+
 ## References
 
 - [AndroidWorld](https://arxiv.org/abs/2405.14573) — Parameterized tasks and programmatic rewards.

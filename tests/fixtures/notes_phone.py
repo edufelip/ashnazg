@@ -34,9 +34,11 @@ class Clock:
 
 
 class NotesPhone:
-    def __init__(self, directory, bug="none"):
+    def __init__(self, directory, bug="none", clock=None):
         self.path = Path(directory) / "phone.db"
         self.bug = bug
+        self.clock = clock or Clock()
+        self.retry_at = 0.0  # with the bug "slow-retry", a lost connection is tried again only after six seconds
         self.launched_fixtures = set()
         self.forwards = {"localabstract:someone-else": "tcp:9"}  # another tool's, never ours to remove
         self.commands = []
@@ -54,8 +56,9 @@ class NotesPhone:
             if command[:len(words)] == words:
                 raise error
         if command[0] == "exec-out":
-            assert command[1:3] == ("run-as", PACKAGE)
-            return SimpleNamespace(stdout=self.path.read_bytes() if command[3] == "cat" else b"notes.db\n")
+            assert command[1].startswith(f"run-as {PACKAGE} sh -c 'cat databases/notes.db; echo; ls databases; cat "), command
+            data = self.path.read_bytes()
+            return SimpleNamespace(stdout=data + b"\nnotes.db\n" + data)
         if command[0] == "reverse":
             return SimpleNamespace(stdout=self._reverse(*command[1:]))
         return SimpleNamespace(stdout=self._shell(*command[1:]) or "")
@@ -195,7 +198,7 @@ class NotesPhone:
 
     def _sync(self):
         app = self.app
-        if not app["service"]:
+        if not app["service"] or self.clock.now < self.retry_at:
             return
         try:
             if not app["pulled"]:
@@ -219,8 +222,8 @@ class NotesPhone:
                 self._sql("UPDATE outbox SET uncertain=1 WHERE operation=?", operation)
                 self._request(op="put", operation=operation, actor=actor, note=note, body=body)
                 self._sql("DELETE FROM outbox WHERE operation=?", operation)
-        except OSError:
-            pass  # still in the outbox
+        except OSError:  # still in the outbox
+            self.retry_at = self.clock.now + (6 if self.bug == "slow-retry" else 0)
 
     # the agent
 
