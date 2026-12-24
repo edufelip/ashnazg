@@ -786,6 +786,105 @@ class TestClipping(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertTrue(dangling.is_symlink())
 
+    def test_token_prefix_allows_ordinary_hyphenated_words(self) -> None:
+        request = _base_request(
+            run_id="task-check",
+            controls=[
+                {
+                    "control_id": "disk-btn",
+                    "expected_text": "Open task-list",
+                    "allowed_truncation": False,
+                }
+            ],
+        )
+        adapter = RecordingClippingAdapter(
+            {
+                "en-US-1.0-320x640": [
+                    {
+                        "control_id": "disk-btn",
+                        "rendered_text": "Open task-list",
+                        "label_width": 100,
+                        "available_width": 150,
+                    }
+                ]
+            }
+        )
+        report = clipping.run(request, adapter)
+        self.assertEqual(report["outcome"], "passed")
+        with self.assertRaises(ValueError):
+            clipping.run(
+                _base_request(
+                    run_id="secret-check",
+                    controls=[
+                        {
+                            "control_id": "btn",
+                            "expected_text": "sk-1234567890abcdef",
+                            "allowed_truncation": False,
+                        }
+                    ],
+                ),
+                adapter,
+            )
+
+    def test_measurement_cannot_override_control_spec_allowed_truncation_false(self) -> None:
+        request = _base_request(
+            run_id="override-test",
+            controls=[
+                {
+                    "control_id": "primary_cta",
+                    "expected_text": "Save changes",
+                    "allowed_truncation": False,
+                }
+            ],
+        )
+        adapter = RecordingClippingAdapter(
+            {
+                "en-US-1.0-320x640": [
+                    {
+                        "control_id": "primary_cta",
+                        "rendered_text": "Save...",
+                        "ellipsized": True,
+                        "allowed_truncation": True,
+                        "label_width": 180,
+                        "available_width": 150,
+                    }
+                ]
+            }
+        )
+        report = clipping.run(request, adapter)
+        self.assertEqual(report["outcome"], "failed")
+        self.assertEqual(report["reason"], "clipping_detected")
+        self.assertEqual(report["summary"]["exempt"], 0)
+        self.assertEqual(report["summary"]["failed"], 1)
+        self.assertEqual(report["findings"][0]["status"], "failed")
+
+    def test_write_json_atomic_fsyncs_and_closes_fd_on_fchmod_error(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "out.json"
+            with mock.patch("scripts.clipping.os.fsync", wraps=os.fsync) as fsync_spy:
+                clipping._write_json_atomic(target, {"schema": 1})
+            self.assertEqual(fsync_spy.call_count, 1)
+
+            leaked_fds: list[int] = []
+            real_mkstemp = clipping.tempfile.mkstemp
+
+            def track_mkstemp(*args, **kwargs):
+                fd, name = real_mkstemp(*args, **kwargs)
+                leaked_fds.append(fd)
+                return fd, name
+
+            target2 = Path(tmp) / "out2.json"
+            with mock.patch("scripts.clipping.tempfile.mkstemp", side_effect=track_mkstemp), mock.patch(
+                "scripts.clipping.os.fchmod", side_effect=OSError("chmod failed")
+            ):
+                with self.assertRaises(OSError):
+                    clipping._write_json_atomic(target2, {"schema": 1})
+            self.assertEqual(len(leaked_fds), 1)
+            with self.assertRaises(OSError):
+                os.fstat(leaked_fds[0])
+
 
 if __name__ == "__main__":
     unittest.main()

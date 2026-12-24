@@ -41,7 +41,9 @@ _SECRET_KEY_SUBSTRINGS = (
 )
 
 _TOKEN_PREFIX_RE = re.compile(
-    r"(?:ghp_|gho_|github_pat_|sk-|xox[baprs]-|AIza|AKIA)[A-Za-z0-9_-]*"
+    r"(?<![A-Za-z0-9])(?:ghp_[A-Za-z0-9]{8,}|gho_[A-Za-z0-9]{8,}|ghs_[A-Za-z0-9]{8,}|"
+    r"ghu_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|sk-[A-Za-z0-9_-]{12,}|"
+    r"xox[baprs]-[A-Za-z0-9-]{8,}|AIza[0-9A-Za-z_-]{8,}|AKIA[0-9A-Z]{8,})"
 )
 _LOCALE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _SAFE_REF_RE = re.compile(r"^[A-Za-z0-9_./:-]{1,256}$")
@@ -663,11 +665,12 @@ def _evaluate_control(
     elif not isinstance(accessibility_label, str):
         raise ValueError("measurement.accessibility_label must be a string")
 
-    allowed_truncation = (
-        _strict_bool(measurement["allowed_truncation"], "measurement.allowed_truncation")
-        if "allowed_truncation" in measurement
-        else bool(control_spec["allowed_truncation"])
-    )
+    spec_allowed = bool(control_spec["allowed_truncation"])
+    if "allowed_truncation" in measurement:
+        measured_allowed = _strict_bool(measurement["allowed_truncation"], "measurement.allowed_truncation")
+        allowed_truncation = spec_allowed and measured_allowed
+    else:
+        allowed_truncation = spec_allowed
     wrap = (
         _strict_bool(measurement["wrap"], "measurement.wrap")
         if "wrap" in measurement
@@ -1131,12 +1134,21 @@ def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
         raise ValueError("output parent directory does not exist")
     encoded = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
     fd, tmp_name = tempfile.mkstemp(prefix=".clipping-", suffix=".tmp", dir=str(parent))
+    fd_open = True
     try:
-        os.fchmod(fd, 0o600)
         with os.fdopen(fd, "wb") as handle:
+            fd_open = False
+            os.fchmod(handle.fileno(), 0o600)
             handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(tmp_name, path)
-    except Exception:
+    except BaseException:
+        if fd_open:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
         try:
             os.unlink(tmp_name)
         except OSError:

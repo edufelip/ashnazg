@@ -375,6 +375,30 @@ class FailureGroupsTests(unittest.TestCase):
         )
         self.assertEqual(with_stack["group_sizes"], [1, 1])
 
+    def test_token_prefix_allows_ordinary_hyphenated_words(self) -> None:
+        result = failure_groups.evaluate(
+            {
+                "schema": 1,
+                "failures": [
+                    {
+                        "case_id": "task-1",
+                        "assertion_id": "disk-full",
+                        "stage": "risk-check",
+                        "stack": ["MaskBox.render"],
+                        "message": "ask-user retry mask-value",
+                    }
+                ],
+            }
+        )
+        self.assertEqual(result["group_sizes"], [1])
+        with self.assertRaises(ValueError):
+            failure_groups.evaluate(
+                {
+                    "schema": 1,
+                    "failures": [{"case_id": "x", "message": "sk-1234567890abcdef"}],
+                }
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

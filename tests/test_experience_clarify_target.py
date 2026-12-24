@@ -604,6 +604,58 @@ class ClarifyTargetTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 write_report_atomic(real_dir, {"schema": 1})
 
+    def test_token_prefix_allows_ordinary_hyphenated_words(self) -> None:
+        result = evaluate(
+            {
+                "schema": 1,
+                "goal": {"label": "task-completed"},
+                "candidates": [{"id": 1, "label": "task-completed"}],
+            }
+        )
+        self.assertEqual(result["decision"], "resolve")
+        self.assertEqual(result["resolved_id"], 1)
+        with self.assertRaises(ValueError):
+            evaluate(
+                {
+                    "schema": 1,
+                    "candidates": [{"id": 1, "label": "sk-1234567890abcdef"}],
+                }
+            )
+
+    def test_missing_slot_followup_to_ambiguous_target_includes_handoff_binding(self) -> None:
+        result = evaluate(
+            {
+                "schema": 1,
+                "snapshot_id": "snap-10",
+                "generation": 2,
+                "goal": {"label": "Ana", "required_slots": ["date"], "slots": {}},
+                "candidates": [
+                    {"id": 3, "label": "Ana", "attributes": {"city": "Lisbon"}},
+                    {"id": 8, "label": "Ana", "attributes": {"city": "Porto"}},
+                ],
+                "post_reply_snapshot_id": "snap-11",
+                "post_reply_generation": 3,
+                "reply": {
+                    "snapshot_id": "snap-10",
+                    "generation": 2,
+                    "slot": "date",
+                    "slot_value": "2026-12-25",
+                },
+            }
+        )
+        self.assertEqual(result["decision"], "clarify")
+        self.assertEqual(result["reason"], "ambiguous_target")
+        self.assertIn("handoff_binding", result)
+        self.assertEqual(
+            result["handoff_binding"],
+            {
+                "question_id": result["question_id"],
+                "snapshot_id": "snap-11",
+                "generation": 3,
+                "choice_kind": "non_secret",
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

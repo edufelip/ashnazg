@@ -43,9 +43,9 @@ _SECRET_KEY_SUBSTRINGS = (
     "cookie",
 )
 _TOKEN_PREFIX_RE = re.compile(
-    r"(?:ghp_[A-Za-z0-9]{8,}|gho_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|"
-    r"sk-[A-Za-z0-9_-]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|AIza[0-9A-Za-z_-]{8,}|"
-    r"AKIA[0-9A-Z]{8,})"
+    r"(?<![A-Za-z0-9])(?:ghp_[A-Za-z0-9]{8,}|gho_[A-Za-z0-9]{8,}|ghs_[A-Za-z0-9]{8,}|"
+    r"ghu_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|sk-[A-Za-z0-9_-]{12,}|"
+    r"xox[baprs]-[A-Za-z0-9-]{8,}|AIza[0-9A-Za-z_-]{8,}|AKIA[0-9A-Z]{8,})"
 )
 _SAFE_FIELD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,63}\Z")
 _SAFE_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@+-]{0,127}\Z")
@@ -911,6 +911,9 @@ def _evaluate_single(request: dict[str, Any]) -> dict[str, Any]:
         # Multiple candidates remain after supplying the missing slot.
         next_disc = _choose_discriminator(valid_post, id_field)
         next_ids = [c["id"] for c in valid_post]
+        next_question_id = _build_question_id(
+            post_reply_snapshot_id, post_reply_generation, "discriminator", next_disc, next_ids
+        )
         return base_result(
             decision="clarify",
             questions=1,
@@ -922,9 +925,13 @@ def _evaluate_single(request: dict[str, Any]) -> dict[str, Any]:
                 "discriminator_field": next_disc,
                 "options": _safe_options(valid_post, next_disc, id_field),
                 "question": f"Multiple targets match. Which {next_disc} do you mean?",
-                "question_id": _build_question_id(
-                    post_reply_snapshot_id, post_reply_generation, "discriminator", next_disc, next_ids
-                ),
+                "question_id": next_question_id,
+                "handoff_binding": {
+                    "question_id": next_question_id,
+                    "snapshot_id": post_reply_snapshot_id,
+                    "generation": post_reply_generation,
+                    "choice_kind": "non_secret",
+                },
             },
         )
 
