@@ -176,11 +176,28 @@ class RuntimeSourcesTests(unittest.TestCase):
                         self.assertEqual(_download(current, remaining=5000,
                                          deadline=time.monotonic() + 10), payload)
 
+    def test_checked_source_lock_describes_the_checked_package_lock(self):
+        lock = json.loads(Path("runtime/microvm/sources.lock.json").read_text())
+        raw = Path("runtime/microvm/packages.lock.json").read_bytes()
+        packages = json.loads(raw)
+        advice = "collect the package sources again: docs/guest-packages.md"
+        # The base image adds packages of its own. Checking versions as well as the
+        # digest catches a lock where only the digest was updated.
+        fields = ("name", "version", "architecture")
+        locked = {tuple(package[key] for key in fields) for package in packages["packages"]}
+        collected = {tuple(package[key] for key in fields)
+                     for group in lock["groups"] for package in group["packages"]}
+        self.assertEqual(locked - collected, set(), advice)
+        self.assertEqual(lock["package_inputs"], {
+            "base_archive_sha256": packages["base"]["sha256"],
+            "package_lock_sha256": _sha(raw),
+        }, advice)
+
     def test_checked_lock_retains_expected_actual_guest_evidence(self):
         lock = json.loads(Path("runtime/microvm/sources.lock.json").read_text())
         self.assertEqual(lock["expected"], {"packages": 142, "groups": 47,
-                                            "source_inputs": 61, "recipe_files": 308})
-        self.assertEqual(len(lock["notice_candidates"]), 1119)
+                                            "source_inputs": 61, "recipe_files": 333})
+        self.assertEqual(len(lock["notice_candidates"]), 1118)
         self.assertEqual(len(lock["notice_empty_groups"]), 4)
         ncurses = next(record for record in lock["source_inputs"] if record["origin"] == "ncurses")
         self.assertEqual(ncurses["initial_url_status"], 404)
