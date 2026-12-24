@@ -96,9 +96,10 @@ python3 -B -m scripts.native_audit examples/accessibility/native-audit-live.json
 - Mutation check: with the missing-label variant given a label, both
   missing-label tests failed with "the seeded missing label was not found", and
   the command reported `audit_process_failed` instead of a clean result.
-- `TextContrastCheck`, `ImageContrastCheck` and `EditableContentDescCheck` ran on
-  no element. They are listed under `not_run_rules`, so "clean" does not cover
-  contrast. `RedundantDescriptionCheck` did not run on the missing-label screens.
+- `ClickableSpanCheck`, `TextContrastCheck`, `ImageContrastCheck` and
+  `EditableContentDescCheck` ran on no element. They are listed under
+  `not_run_rules`, so "clean" does not cover contrast. `RedundantDescriptionCheck`
+  did not run on the missing-label screens.
 - The audit libraries are only in the test APK. The fixture APK has no audit,
   AndroidX or Guava classes. `test lint assembleDebug` passes without the flag.
 
@@ -127,6 +128,16 @@ jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("acce
   | .exportedFileName' attachments/manifest.json |
   while read -r name; do cat "attachments/$name"; done > native-audit-ios.txt
 ```
+
+### 2026-12-24 · Review corrections · Unreleased
+
+- A rule can skip a whole screen without naming an element. `ClickableSpanCheck`
+  does so on current Android versions, and was wrongly listed as evaluated. The
+  Android recording was made again and lists it under `not_run_rules`. The two
+  findings are the same.
+- `cleanup` said `verified` as soon as the stop command returned. It now checks
+  that neither the test nor the audited app is still running.
+- A recording with Windows line endings gives the same result.
 
 No person has reviewed either fixture with a screen reader, and the report always
 says so. No physical device was used.
