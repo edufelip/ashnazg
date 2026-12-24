@@ -543,11 +543,16 @@ class ReviewTests(unittest.TestCase):
                 self.assertEqual((kotlin(tail)["outcome"], kotlin(tail)["review"]), ("passed", []))
         for tail in ('apply { from("more.gradle") }', 'project.apply { from("more.gradle") }', 'rootProject.apply { from("more.gradle") }',
                      'project(":mobile").apply { from("more.gradle") }', 'getProject().apply { from("more.gradle") }',
-                     'val p = project.apply { from("more.gradle") }', 'project?.apply { from("more.gradle") }'):
+                     'val p = project.apply { from("more.gradle") }', 'project?.apply { from("more.gradle") }',
+                     'this.project.apply { from("more.gradle") }', 'apply(mapOf("from" to "more.gradle"))',
+                     'apply { this.from("more.gradle") }', 'project.apply(mapOf("from" to "more.gradle"))'):
             with self.subTest(tail=tail):
                 self.assertIn("included_script", reasons(kotlin(tail)))
         # Groovy has no apply { } of its own.
-        self.assertIn("included_script", reasons(android(BASE, tail="project.owner.apply { from 'more.gradle' }", variant="debug")))
+        for tail in ("project.owner.apply { from 'more.gradle' }", "apply to: project, from: 'more.gradle'",
+                     "apply { ['a.gradle'].each { from it } }"):
+            with self.subTest(tail=tail):
+                self.assertWithheld(android(BASE, tail=tail, variant="debug"), "included_script", ("variants",))
 
     def test_plugins_applied_through_the_project(self):
         for tail in ("project.apply { plugin 'team.flavors' }", "project.apply plugin: 'team.flavors'"):

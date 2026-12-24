@@ -316,6 +316,12 @@ class MaestroSemanticsTests(unittest.TestCase):
                  '- runScript:\n    file: a.js\n    env:\n      MY_PRIVATE_KEY: hunter2\n',
                  '- launchApp:\n    arguments:\n      authToken: hunter2\n',
                  '- tapOn: Password\n- repeat:\n    commands:\n      - inputText: hunter2\n',
+                 '- runFlow:\n    file: login.yaml\n    env:\n      E2E_PASS: hunter2\n',
+                 '- runFlow:\n    file: login.yaml\n    env:\n      BASIC_AUTH: hunter2\n',
+                 '- runFlow:\n    file: login.yaml\n    env:\n      E2E_PASS:\n        hunter2\n',
+                 '- runScript:\n    env:\n      ENCRYPTION_KEY: hunter2\n', '- evalScript: keytool -storepass hunter2\n',
+                 '- tapOn:\n    id: user_pass\n- inputText: hunter2\n', '- tapOn:\n    id: userPass\n- inputText: hunter2\n',
+                 '- tapOn: Note\n- inputText: E2E_PASS=hunter2\n',
                  '- openLink: https://example.org/?access_token=hunter2\n', '- openLink: https://me:hunter2@example.org/\n')
         for step in steps:
             with self.subTest(step=step):
@@ -333,14 +339,19 @@ class MaestroSemanticsTests(unittest.TestCase):
     def test_a_credential_blocks_a_step_that_is_otherwise_supported(self):
         for step, line in (('- tapOn:\n    id: "password"\n- inputText: hunter2\n', 5),
                            ('- tapOn: Note\n- inputText: "my token"\n', 4),
+                           ('- tapOn: userPass\n- inputText: hunter2\n', 4), ('- tapOn: AUTH\n- inputText: hunter2\n', 4),
+                           ('- tapOn: Note\n- inputText: E2E_PASS=hunter2\n', 4),
                            ('- assertVisible: "ghp_0123456789abcdef"\n', 3)):
             with self.subTest(step=step):
                 self.assertEqual(reasons(body(step)), [(line, "credential_like_value")])
 
     def test_ordinary_words_are_not_credentials(self):
-        for text in ("Secretary problem", "Tokenizer", "Opinion"):
+        for text in ("Secretary problem", "Tokenizer", "Opinion", "Buy a bus pass", "Passenger list", "Author name"):
             with self.subTest(text=text):
                 self.assertTrue(body(f"- tapOn: Note\n- inputText: {text}\n")["runnable"])
+        for field in ("Passenger", "passenger", "Compass", "bypass", "Author", "AUTHOR"):
+            with self.subTest(field=field):
+                self.assertTrue(body(f"- tapOn: {field}\n- inputText: Ann\n")["runnable"])
         self.assertEqual(reasons(body("- tapOn:\n    id: secretKeyField\n- inputText: abc\n")), [(5, "credential_like_value")])
 
     def test_flow_limits_still_apply(self):
@@ -397,7 +408,7 @@ class AgentDeviceTests(unittest.TestCase):
                 self.assertIn(line.split()[0], render_text(report))
 
     def test_secrets_are_not_echoed(self):
-        for script in ("press id=password\ntype hunter2\n", "fill id=pin hunter2\n", "fill id=pwd hunter2\n",
+        for script in ("press id=user_pass\ntype hunter2\n", "fill id=pass hunter2\n", "press id=password\ntype hunter2\n", "fill id=pin hunter2\n", "fill id=pwd hunter2\n",
                        "press id=loginPwd\ntype hunter2\n", "env PASSWORD=hunter2\npress id=a\n",
                        "find label \"Password\" fill \"hunter2\"\n", "open https://me:hunter2@example.org\n"):
             report = agent_device(script)

@@ -23,6 +23,7 @@ from scripts.suite_io import encode, persist, read, sha
 
 from .contracts import SCHEMA_VERSION, identifier
 from .duplicate_fetch import _TOKEN_PREFIX_RE
+from .credential_text import shows_credential
 from .replay import contains_credential_literal
 
 SOURCE_VERSIONS = {"maestro-yaml": "2.14.0", "agent-device-ad": "0.22.13"}
@@ -106,7 +107,8 @@ _SCRIPT_TOKEN = re.compile(r"""'([^'\\]*)'|([^\s"'\\]+(?:"[^\s"'\\]*")?)""")
 _CREDENTIAL_WORD = re.compile(
     r"(?i)pass(?:word|wd|code|phrase)|pwd|(?:secret|token)(?:s|(?-i:(?![a-z])))|authoriz|credential"
     r"|(?:access|api|private|signing)[-_ ]?key|(?<![a-z])(?:pin|otp|cvv)(?![a-z])")
-_USER_INFO = re.compile(r"://[^/\s:@]{1,256}:[^/\s@]{1,256}@")
+# As the name of a field these are clear. In a typed text such as "Buy a bus pass" they are not.
+_SECRET_FIELD = re.compile(r"(?:(?<![a-z])(?:pass|auth)|Pass|Auth)(?![a-z])|(?:PASS|AUTH)(?![A-Z])")
 _TYPING = {"inputText", "pasteText", "setClipboard", "type", "fill"}
 _TYPED = re.compile(rf"(?<![A-Za-z])(?:{'|'.join(sorted(_TYPING))})(?![A-Za-z])")
 # These commands name a control or a text on the screen. Every other command can carry a value.
@@ -450,12 +452,13 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         naming = row["command"] in _NAMING
         typing = row["command"] in _TYPING or (not naming and _TYPED.search(raw) is not None)
         words = _CREDENTIAL_WORD.search(raw) is not None
+        names_a_secret = words or _SECRET_FIELD.search(raw) is not None
         # Text typed after a tap on a password field is a secret even when nothing else says so.
         if not typing and re.search(r"(?i)tap|press|click|focus|find", row["command"] or ""):
-            secret_focus = words
-        secret = (words and not naming) or (typing and secret_focus) or any(
-            contains_credential_literal(text) or _TOKEN_PREFIX_RE.search(text) or _USER_INFO.search(text)
-            for _, text in row["raw"])
+            secret_focus = names_a_secret
+        only_types = row["command"] in _TYPING - {"fill"}  # Unlike "fill", it does not name the field itself.
+        secret = (words and not naming) or (typing and (secret_focus or (names_a_secret and not only_types))) or any(
+            map(shows_credential, [text for _, text in row["raw"]] if naming else [raw]))
         shown = {"index": index, "line": row["raw"][0][0], "end_line": row["raw"][-1][0], "command": row["command"],
                  "status": "supported", "step_ids": [], "differences": [], "lines": _shown_lines(row, secret=secret)}
         preview.append(shown)
@@ -464,6 +467,8 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
             merged = step["op"] == "text"
             step = {"id": tapped["id"] if merged else f"step-{index + 1:03d}", **{k: v for k, v in step.items() if k != "id"}}
             _check_step(step)
+            if secret:  # The flow would show what the preview hides.
+                raise _Loss("credential_like_value")
             shown["differences"] = differences
             if ABSENCE in differences and ABSENCE not in accept:
                 raise _Loss(ABSENCE)

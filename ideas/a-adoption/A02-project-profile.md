@@ -101,6 +101,7 @@ Append dated entries here as work proceeds. Include the next unfinished step or 
   - A second module with a plugin that is not known could be an app without any note. It is `unknown` if its plugin or script mentions Android, and its plugin is always listed.
   - Passwords that start with one to four digits, such as `DB_PASS=1234`, were visible again after the second review's fix. `maestro test login.yaml -p android` was hidden without a reason.
   - 69 tests OK in this module and the credential check. 39 deliberate defects in the changed parts are each caught by a test.
+- **2026-12-24** · A fourth review found less common ways to include a script, such as `apply(mapOf("from" to "a.gradle"))` and `apply { ['a.gradle'].each { from it } }`. They were not noticed, so values from the module's own file were proposed as certain. They are withheld as `included_script` now.
 - **Not covered** · No proposed command was run and no app was started (`live_execution: "not_performed"`). Manifests inside dependencies, variants added by published plugins, `buildSrc` helpers and init scripts are not read. An included script or a plugin of one module is not assumed to change another module. The `project-profile` command is covered by `tests/test_experience_cli.py`.
 
 ## References

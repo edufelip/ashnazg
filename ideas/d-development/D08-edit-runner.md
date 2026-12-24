@@ -115,6 +115,10 @@ A third review found that this hid the whole output for a common syntax error, b
 a private key. A line that is cut off at the start of the kept output is dropped, because it can be the end of a
 password. The check still hides some ordinary lines, such as `Variable 'token' is never used`.
 
+A fourth review found that one very long line, such as minified output, left the output empty without a word about
+it. The report now says that the line was withheld. A password in a printed list of arguments, such as
+`['--password', 'x']`, is withheld too, and `Unexpected token 'export'` stays readable.
+
 **Remaining gap** · With any `ignore_names`, or in a folder that can hold a file from `ignore_paths`, changes undone
 between two checks are missed: a file added and deleted, or a folder swapped out and back.
 

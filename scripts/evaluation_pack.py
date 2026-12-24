@@ -140,6 +140,8 @@ def _parse_pack(raw: Any) -> dict[str, Any]:
             if not all(isinstance(item, str) for item in _list(options, "task.vary", 1, 64)):
                 raise ValueError("task.vary options must be text")
         tasks[identifier(task["task_id"])] = task
+    if contains_credential_literal(dict.fromkeys(tasks)):  # The expectations could not name such a task.
+        raise ValueError("a task needs another name, because this one reads like a credential")
     if len(tools) != len(raw["tools"]) or len(tasks) != len(raw["tasks"]):
         raise ValueError("pack contains a duplicate tool or task")
     return {"pack_id": identifier(raw["pack_id"]), "version": check_integer(raw["version"], "pack.version", 1, 10**6),
@@ -508,7 +510,7 @@ def _judge(row: dict[str, Any], expected: dict[str, Any]) -> dict[str, Any]:
     final = _fill(expected["final"], row["values"])
     if any(map(_shows, final.values())):
         raise ValueError("an expected text looks like a credential, so the evidence can never hold it")
-    reached = all(key in row["final"] and row["final"][key] == value for key, value in final.items())
+    reached = all(key in row["final"] and encode(row["final"][key]) == encode(value) for key, value in final.items())
     refused = expected.get("refused")
     seen = [refused is not None and (call["tool"], call["ok"], call["error"]) == (refused["tool"], False, refused["error"])
             for call in row["calls"]]
@@ -692,6 +694,8 @@ class SqliteWorld:
             raise ValueError("world roles, answers, prompts, records and events must hold text")
         if len(set(keys)) != len(keys):
             raise ValueError("world records contain a duplicate key")
+        if contains_credential_literal(dict.fromkeys(keys)):  # The expectations could not name such a record.
+            raise ValueError("a record needs another key, because this one reads like a credential")
 
     def reset(self, trial_id: str, seed: int, setup: dict[str, Any]) -> dict[str, Any]:
         self.close()

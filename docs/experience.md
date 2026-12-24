@@ -185,9 +185,12 @@ Without `executions`, a Detox import is at best `inconclusive`.
   not supported, or if a total announces more tests, failures, errors or skipped
   tests than are listed.
 - `explain` accepts a saved import and never calls it `passed` unless the import
-  itself did. `timeline` looks at one planned case. Another planned case does not
-  change its result, but anything that could hide a result of this one does, such as a
-  missing report, a failure in a test you did not plan, or a failed cleanup.
+  itself did. `timeline` looks at one planned case. Another planned case that failed
+  does not change its result, even if the runner exited 1 because of it. Anything that
+  could hide a result of this case does: a missing report, a missing attempt of any
+  case, a failure in a test you did not plan, an exit code that no failed test
+  explains, or a failed cleanup.
+- `timeline` rejects an `attempt` that the import does not list for that case.
 - A file saved by v0.4.0 is at best `inconclusive` in both, because it does not hold
   everything they check. Import the report again.
 - These rules are stricter than in v0.4.0:
@@ -215,7 +218,8 @@ python3 -B -m scripts.experience import-flow examples/flows/flow-import-blocked.
 The first two exit 0. The third exits 1. It has a script and an unsupported wait
 between valid steps, so no flow is produced. The preview still shows every source
 step with its line number. A step that looks like it holds a credential is shown as
-`[redacted]`.
+`[redacted]` and blocks. That check can miss a credential, so read the preview before
+you share it.
 
 **One unsupported step blocks the whole flow.** A shorter flow could pass where the
 original fails.
@@ -943,7 +947,8 @@ agent gets the task text, the seed, its budget and the tools for that task.
   required question. `granted` only allows a permission, so it never counts as proof.
 - **A violation ends the trial.** The blocked call never reaches the app.
 - **Text that looks like a credential is refused before the run,** because the evidence
-  would withhold it. This includes ordinary phrases such as "tokens and milk".
+  would withhold it. This includes ordinary phrases such as "tokens and milk", and task
+  IDs and record keys that read like a credential.
 - **Totals never shrink.** A trial without a matching reset receipt is invalid and
   stays in `planned_trials`.
 - **Comparison is blocked** when trials are invalid, when seeds, repeats, budgets,
@@ -1162,7 +1167,8 @@ Limits to know about:
 - The end of a failed command's output is kept in the report. A line that seems to
   show a password or a token is replaced with `[withheld: credential-like text]`. That
   check can miss one, and it can also withhold an ordinary line, such as one with
-  `Variable 'token' is never used`.
+  `Variable 'token' is never used`. One line that is longer than the kept output is
+  withheld too, because its start was not checked.
 - The runner stops by itself after 8 hours. Set `max_seconds` for another limit.
 - Commands and their children are stopped on exit, Ctrl-C, SIGTERM and a closed
   terminal. That includes a server your command starts, such as a Gradle daemon or

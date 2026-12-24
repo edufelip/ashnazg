@@ -210,13 +210,26 @@ its last result is written. A file that cannot load is listed only with
   failed first run in the real recovered example. It also accepted a request that
   replaced a failed cleanup. Any gap that is not another planned case now blocks a pass.
   40,000 random imports gave 2,930 passes, and the import supported each one.
-- `explain` gave no reason for such a gap. It now names every one.
-- A planned name with an `@` or seven digits did not match in structured records, in
-  the XCTest summary, or directly in `expected_cases`. All formats now use the same
-  fixed ID.
+- `explain` gave no reason for such a gap. It now names it.
+- A planned name with an `@` or seven digits did not match in structured records or in
+  the XCTest summary. All formats now use the same fixed ID. Seven digits also work
+  directly in `expected_cases`. A name with an `@` still needs `case_map` or its fixed ID.
 - An unplanned test with an unknown result, such as a canceled Maestro flow, was only
   named. It is listed in `unconfirmed` now, and the import is at best `inconclusive`.
 - A file saved by v0.4.0 was still explained as `passed`. It is `inconclusive` now.
+
+### 2026-12-24 · Fourth review · Unreleased
+
+- `timeline` said `failed` for a case that passed when another planned test failed,
+  because the runner has one exit code for the whole run. The real Maestro and Detox
+  examples showed it. The exit code still counts when no failed test explains it.
+- `timeline` accepted an attempt that the import does not hold. It rejects it now.
+- `explain` gave no reason when a request supplied a cleanup that the import did not
+  check. The result was `inconclusive` already, and `imported.cleanup` now says why.
+
+A missing attempt of another case still makes `timeline` `incomplete`, because it is not
+known what else that attempt held. 40,000 random imports gave 2,999 passes, and the
+import supported each one.
 
 ## References
 
