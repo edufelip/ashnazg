@@ -48,14 +48,14 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [x] Create `scripts/native_audit.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
 2. [x] In `tests/test_native_audit.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Add small native audit adapters to controlled fixtures using Android accessibility checks and supported XCTest audits. Export only rule identifier, target alias, severity, source and screen key.
+3. [x] Add small native audit adapters to controlled fixtures using Android accessibility checks and supported XCTest audits. Export only rule identifier, target alias, severity, source and screen key.
 4. [x] Normalize records into a common envelope. Preserve platform rule IDs, scan scope and unavailable checks. Deduplicate only identical issue, target, platform and state combinations.
-5. [ ] Run a missing-label fixture and corrected build on each supported host. Keep automated results separate from a human assistive-technology review. Verify that one skipped platform is visible.
+5. [x] Run a missing-label fixture and corrected build on each supported host. Keep automated results separate from a human assistive-technology review. Verify that one skipped platform is visible.
 6. [x] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
 
 ## Verification
 
-- [ ] **Acceptance** · Seed a missing label on each platform. Report one source-specific finding per build and mark an unavailable audit untested.
+- [x] **Acceptance** · Seed a missing label on each platform. Report one source-specific finding per build and mark an unavailable audit untested.
 - [x] **Failure case** · The same missing label on both platforms remains two findings. A failed audit process cannot become an empty clean result.
 - [x] **[Project independence](../README.md#project-independence)** · Audit a second fixture with different control labels and IDs. Retain the same native rule identifiers.
 - [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
@@ -71,7 +71,7 @@ python3 -B -m unittest -v tests.test_android_profiles
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
 
-### 2026-12-24 · Android audited on an emulator, iOS written but not run · Unreleased
+### 2026-12-24 · Android audited on an emulator · Unreleased
 
 Ran on an API 35 google_apis x86_64 emulator with Accessibility Test Framework
 4.1.1, preset `VERSION_4_0_CHECKS`:
@@ -91,7 +91,6 @@ python3 -B -m scripts.native_audit examples/accessibility/native-audit-live.json
   `audit_notes_save` and on `audit_queue_retry`, both with severity `error`. Both
   corrected screens were clean. The iOS row said `untested`.
 - The second screen has other labels and IDs and kept the same rule identifier.
-  This was checked on Android only.
 - The saved [`am instrument` output](../../examples/accessibility/native-audit-android.txt)
   is real. Nothing had to be removed from it.
 - Mutation check: with the missing-label variant given a label, both
@@ -103,12 +102,24 @@ python3 -B -m scripts.native_audit examples/accessibility/native-audit-live.json
 - The audit libraries are only in the test APK. The fixture APK has no audit,
   AndroidX or Guava classes. `test lint assembleDebug` passes without the flag.
 
-Steps 3 and 5 and the acceptance check stay open for iOS.
-[`AccessibilityAuditTests.swift`](../../platform/ios/UITests/AccessibilityAuditTests.swift)
-and the two audit screens in the iOS fixture are written, but they were never
-compiled or run: there was no Mac. Only a Swift syntax parser checked them.
+### 2026-12-24 · iOS audited on a simulator in hosted CI · Unreleased
 
-Next: run them in hosted CI, then export the attached results.
+[Hosted CI](https://github.com/edufelip/ashnazg/actions/runs/51676381362) ran
+[`AccessibilityAuditTests.swift`](../../platform/ios/UITests/AccessibilityAuditTests.swift)
+at commit `9e428ce` with Xcode 26.6 on an iPhone 17 simulator with iOS 26.5. All four
+tests passed. The audit reported `sufficientElementDescription` on `audit-notes-save`
+and on `audit-queue-retry`, and nothing on the corrected screens. This closes steps 3
+and 5 and the acceptance check.
+
+- The saved [output](../../examples/accessibility/native-audit-ios.txt) is complete.
+  Nothing had to be removed from it.
+- `python3 -B -m scripts.native_audit examples/accessibility/native-audit.json` now
+  exits 1 with four findings, two per platform, and no uncovered platform.
+- Apple reports no severity, so it stays `not_reported`.
+- Apple does not say which elements a rule looked at. A rule counts as run because it
+  was requested and the audit finished, unlike the Android checks in `not_run_rules`.
+
+The workflow exports the attached results with:
 
 ```sh
 xcrun xcresulttool export attachments --path Probe.xcresult --output-path attachments
@@ -117,10 +128,8 @@ jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("acce
   while read -r name; do cat "attachments/$name"; done > native-audit-ios.txt
 ```
 
-Save that file beside `native-audit.json`, set `recordings.ios` to its name, and
-run `python3 -B -m scripts.native_audit examples/accessibility/native-audit.json`.
-It should then report four findings and no uncovered platform. No person has
-reviewed either fixture with a screen reader, and the report always says so.
+No person has reviewed either fixture with a screen reader, and the report always
+says so. No physical device was used.
 
 ## References
 

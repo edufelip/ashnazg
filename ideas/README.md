@@ -41,7 +41,7 @@ Start with [A01](a-adoption/A01-capability-help.md) to identify available comman
 | Plan | Effort | Status | Checklist | Version added | Date added |
 | --- | --- | --- | --- | --- | --- |
 | [A01 · Show what this binary can do](a-adoption/A01-capability-help.md) | S | Implemented | 10/10 | v0.4.0 | 2026-12-22 |
-| [N01 · Normalize external test evidence](n-ci/N01-external-results.md) | M | In review | 9/11 | v0.4.0 | 2026-12-22 |
+| [N01 · Normalize external test evidence](n-ci/N01-external-results.md) | M | In review | 11/11 | v0.4.0 | 2026-12-22 |
 | [B01 · Require a durable result](b-outcomes/B01-durable-result.md) | M | In review | 11/11 | v0.4.0 | 2026-12-22 |
 | [B02 · Declare forbidden changes](b-outcomes/B02-forbidden-changes.md) | M | Implemented | 10/10 | v0.4.0 | 2026-12-22 |
 | [F01 · Give tools an explicit action scope](f-agents/F01-action-scope.md) | S | Implemented | 10/10 | v0.4.0 | 2026-12-22 |
@@ -164,7 +164,7 @@ Start with [A01](a-adoption/A01-capability-help.md) to identify available comman
 | [P06 · Diagnose real universal link associations](p-ios/P06-link-association.md) | M | Proposed | 0/10 | — | — |
 | [P07 · Exercise real text composition](p-ios/P07-composition.md) | M | Proposed | 0/10 | — | — |
 | [P08 · Check hardware keyboard command routing](p-ios/P08-key-routing.md) | M | Proposed | 0/10 | — | — |
-| [U01 · Collect native accessibility findings](u-accessibility/U01-native-audit.md) | M | In review | 7/10 | Unreleased | 2026-12-24 |
+| [U01 · Collect native accessibility findings](u-accessibility/U01-native-audit.md) | M | In review | 10/10 | Unreleased | 2026-12-24 |
 | [U03 · Record reading and focus journeys](u-accessibility/U03-focus-path.md) | M | Proposed | 0/10 | — | — |
 | [U04 · Detect localization clipping](u-accessibility/U04-clipping.md) | S | Implemented | 10/10 | v0.4.0 | 2026-12-23 |
 | [U05 · Find the first broken screen width](u-accessibility/U05-width-search.md) | M | Proposed | 0/10 | — | — |

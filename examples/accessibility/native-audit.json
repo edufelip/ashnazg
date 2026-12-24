@@ -43,6 +43,6 @@
   },
   "recordings": {
     "android": "native-audit-android.txt",
-    "ios": null
+    "ios": "native-audit-ios.txt"
   }
 }

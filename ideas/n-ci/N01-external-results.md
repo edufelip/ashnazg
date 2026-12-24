@@ -53,9 +53,9 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [x] Create `scripts/experience/external_results.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
 2. [x] In `tests/test_experience_external_results.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Check in small synthetic Detox and Maestro JUnit samples plus an XCTest summary generated from the iOS fixture. Keep the common result model independent of the parser. Select parsers explicitly. Preserve runner-specific test identifiers, skipped cases, retries, parser version and raw result digest.
+3. [x] Check in small synthetic Detox and Maestro JUnit samples plus an XCTest summary generated from the iOS fixture. Keep the common result model independent of the parser. Select parsers explicitly. Preserve runner-specific test identifiers, skipped cases, retries, parser version and raw result digest.
 4. [x] Join by stable case identity and planned replica. Flag collisions, empty selections, missing attempts and unsupported report formats. Retain runner exit and first outcome even when a later retry passes. Bound parser size and reject external XML entities.
-5. [ ] Write a new imported-result sidecar with origin, per-case rows, omissions and cleanup. Keep native verify inputs and return semantics unchanged. For each supported parser, compare one sanitized report produced by an Ashnazg fixture with the planned counts. The importer must also work offline with just that report and the test plan.
+5. [x] Write a new imported-result sidecar with origin, per-case rows, omissions and cleanup. Keep native verify inputs and return semantics unchanged. For each supported parser, compare one sanitized report produced by an Ashnazg fixture with the planned counts. The importer must also work offline with just that report and the test plan.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
@@ -140,17 +140,25 @@ The parser also read real exports from seven public repositories. They belong to
 other projects, so they are not saved here. Unknown node types and results are
 rejected, and so are results from more than one destination.
 
-Steps 3 and 5 stay open for XCTest only. The checked-in Apple sample is synthetic
-and labelled so. The old sample is now `xctest-summary.synthetic.json`, and its
-target is named `ExampleUITests` so it no longer looks like the iOS fixture.
-Next, on a Mac or in hosted CI after the iOS fixture tests:
+The old XCTest sample is now `xctest-summary.synthetic.json`, and its target is
+named `ExampleUITests` so it no longer looks like the iOS fixture.
+
+### 2026-12-24 · Real Apple report from the iOS fixture · Unreleased
+
+[Hosted CI](https://github.com/edufelip/ashnazg/actions/runs/51676381362) ran the
+iOS fixture tests at commit `9e428ce` with Xcode 26.6 on an iPhone 17 simulator with
+iOS 26.5, and exported them with `xcresulttool`. Only the device list was removed.
 
 ```sh
-xcrun xcresulttool get test-results tests --path Probe.xcresult --compact > xcresult-tests.json
+python3 -B -m scripts.experience import-results examples/external/import-xcresult.json
 ```
 
-Set `devices` to `[]`, save the file under `examples/external/real/`,
-add it to `provenance.json` and compare it with the planned counts.
+It exits 1 with `outcome: incomplete`. All 10 planned tests were found: 8 passed and
+2 were skipped, because they need a session that another command starts. The parser
+needed no change. This closes steps 3 and 5.
+
+**Still synthetic** · Retries, expected failures, arguments, several configurations
+and several destinations in an Apple report. The real one contains none of them.
 
 ## References
 

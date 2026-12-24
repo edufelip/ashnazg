@@ -476,6 +476,22 @@ class RealReportTests(unittest.TestCase):
         self.assertEqual(cases["counter-increments"]["outcome"], "passed")
         self.assertEqual(cases["counter-wrong-total"]["outcome"], "failed")
 
+    def test_apple_counts_match_the_plan(self):
+        report, cases = self.rows("import-xcresult.json")
+        # Both skipped tests need a session that only another command starts.
+        skipped = ["testBridgeSession", "testPinnedJourneyThroughVisibleControls"]
+        self.assertEqual((report["coverage"], report["outcome"], report["skipped"]), ("incomplete", "incomplete", skipped))
+        self.assertEqual((report["missing"], report["unexpected"]), ([], []))
+        self.assertEqual([name for name, row in cases.items() if row["outcome"] != "passed"], skipped)
+        self.assertEqual((len(cases), {row["attempts"] for row in cases.values()}), (10, {1}))
+        self.assertNotIn("bridge session not selected", json.dumps(report))
+        # The same report is complete for a plan that names only the tests that ran, but then two tests are unplanned.
+        request = load_request(EXAMPLES / "import-xcresult.json")
+        ran = [name for name in request["expected_cases"] if name not in skipped]
+        self.assertEqual(evaluate({**request, "expected_cases": ran, "cleanup": "verified"})["unexpected"],
+                         ["FixtureUITests/McpBridgeTests/testBridgeSession()",
+                          "FixtureUITests/MeerJourneyBenchmarkTests/testPinnedJourneyThroughVisibleControls()"])
+
     def test_maestro_green_report_still_needs_cleanup_evidence(self):
         raw = (EXAMPLES / "real/maestro-one-flow.xml").read_bytes()
         request = {"schema": 1, "runner": "maestro", "run_id": "one", "exit_code": 0,
@@ -565,7 +581,7 @@ class XcresultTests(unittest.TestCase):
             evaluate(without)
 
     def test_example_keeps_retries_skips_and_expected_failures_apart(self):
-        report = evaluate(load_request(EXAMPLES / "import-xcresult.json"))
+        report = evaluate(load_request(EXAMPLES / "import-xcresult-synthetic.json"))
         self.assertEqual([row["outcome"] for row in report["cases"]],
                          ["passed", "recovered", "skipped", "expected_failure"])
         self.assertEqual(report["skipped"], ["testOnlyOnPad"])
