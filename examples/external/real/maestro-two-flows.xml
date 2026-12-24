@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<testsuites>
+  <testsuite name="Test Suite" device="removed" tests="2" failures="1" time="25.955" timestamp="2026-12-24T18:50:17">
+    <testcase id="counter-increments" name="counter-increments" classname="counter-increments" file="maestro/counter-increments.yaml" time="4.993" timestamp="2026-12-24T18:50:17" status="SUCCESS"/>
+    <testcase id="counter-wrong-total" name="counter-wrong-total" classname="counter-wrong-total" file="maestro/counter-wrong-total.yaml" time="20.947" timestamp="2026-12-24T18:50:22" status="ERROR">
+      <failure>Assertion is false: "Count: 2", id: dev.ashnazg.fixture:id/increment is visible</failure>
+    </testcase>
+  </testsuite>
+</testsuites>

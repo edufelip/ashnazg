@@ -96,6 +96,62 @@ Writing an imported sidecar inside a sealed native bundle was rejected, leaving
 
 Reopened steps 3 and 5. All the sample reports are synthetic. The XCTest sample names a test target that does not exist in this repository, so it was not generated from the iOS fixture. Next: generate that summary from the fixture, then compare one sanitized fixture report per parser with the planned counts.
 
+### 2026-12-24 · Real Maestro and Detox reports · Unreleased
+
+Both tools ran on an API 35 google_apis x86_64 emulator.
+[`provenance.json`](../../examples/external/provenance.json) lists the version,
+command, exit code, removed values and digest of every saved report.
+
+| Tool | App | Result | Import |
+| --- | --- | --- | --- |
+| Maestro CLI 2.14.0 | Android fixture | 1 of 2 flows passed, exit 1 | `failed`, 2 of 2 planned cases found |
+| Detox 20.51.4, Jest 29.7.0, jest-junit 17.0.0 | Copy of the React Native 0.81.5 fixture | 1 passed, 1 failed, 1 passed on retry, exit 1 | `failed`, 3 of 3 planned cases found with both attempts |
+| Same, recovering test only | Same | failed, then passed, exit 0 | `recovered` |
+
+```sh
+maestro --device emulator-5590 test --no-ansi --format junit --output report.xml fixtures/maestro
+detox test -c attached --cleanup --retries 1
+python3 -B -m scripts.experience import-results examples/external/import-maestro.json
+python3 -B -m scripts.experience import-results examples/external/import-detox.json
+python3 -B -m scripts.experience import-results examples/external/import-detox-recovered.json
+```
+
+The setup steps are in [`fixtures/detox`](../../fixtures/detox/README.md) and
+[`fixtures/maestro`](../../fixtures/maestro/README.md). The Detox steps were
+repeated from an empty directory and gave the same results.
+
+The real reports showed two parser errors, now fixed:
+
+- A Maestro case with `status="ERROR"` and no `<failure>` element was read as passed.
+- Detox starts Jest again for a retry, and jest-junit replaces the first report
+  by default. The first failure disappeared and the run looked clean. Set
+  `executions` and list one report per execution. A Detox import without
+  `executions` now has `retry_history: unknown` and is at best `inconclusive`,
+  which is stricter than v0.4.0.
+
+Added `report_format: "xcresult-tests"` for Apple's own JSON. Apple publishes no
+schema outside `xcresulttool help get test-results tests`. The names come from
+copies of that schema in public repositories
+([trunk-io/analytics-cli](https://github.com/trunk-io/analytics-cli/blob/main/xcresult/xcrun-xcresulttool-get-test-results-tests-json-schema.json),
+`marvin-kolja/capstone-public`, `nehcuh/cmspark`), the
+[xcresulttool manual](https://keith.github.io/xcode-man-pages/xcresulttool.1.html)
+and [fastlane's reader](https://github.com/fastlane/fastlane/tree/master/trainer/lib/trainer/xcresult).
+The parser also read real exports from seven public repositories. They belong to
+other projects, so they are not saved here. Unknown node types and results are
+rejected, and so are results from more than one destination.
+
+Steps 3 and 5 stay open for XCTest only. The checked-in Apple sample is synthetic
+and labelled so. The old sample is now `xctest-summary.synthetic.json`, and its
+target is named `ExampleUITests` so it no longer looks like the iOS fixture.
+Next, on a Mac or in hosted CI after the iOS fixture tests:
+
+```sh
+xcrun xcresulttool get test-results tests --path Probe.xcresult --compact > xcresult-tests.json
+```
+
+Set `devices` to `[]`, save the file under `examples/external/real/`,
+add it to `provenance.json` and compare it with the planned counts.
+
 ## References
 
 - [Maestro · output](https://docs.maestro.dev/maestro-flows/workspace-management/test-reports-and-artifacts) — Reports, screenshots and recordings.

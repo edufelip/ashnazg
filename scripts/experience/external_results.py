@@ -12,16 +12,34 @@ from .contracts import identifier, is_relative_path, write_json_atomic
 from .replay import contains_credential_literal
 
 MAX_REPORT_BYTES = MIB
-PARSER_VERSION = "1"
+PARSER_VERSION = "2"
 SUPPORTED_RUNNERS = {"detox", "maestro", "xctest"}
+# The first format is the default. Any other must be named in `report_format`; nothing is guessed.
 RUNNER_FORMATS = {
-    "detox": "junit-xml",
-    "maestro": "junit-xml",
-    "xctest": "xctest-summary",
+    "detox": ("junit-xml",),
+    "maestro": ("junit-xml",),
+    # `xctest-summary` is Ashnazg's own small format. `xcresult-tests` is Apple's output of
+    # `xcrun xcresulttool get test-results tests`.
+    "xctest": ("xctest-summary", "xcresult-tests"),
 }
+MAX_EXECUTIONS = 16
 RECORD_STATUSES = {"passed", "failed", "skipped", "error"}
+_FAILED = {"failed", "error"}
+# Every maestro.cli.model.FlowStatus value in Maestro 2.14.0. Only SUCCESS is a pass.
+_MAESTRO_STATUSES = {"SUCCESS": "passed", "ERROR": "error"} | dict.fromkeys(
+    ("PENDING", "PREPARING", "INSTALLING", "RUNNING", "CANCELED", "STOPPED", "WARNING"), "unknown")
+# TestResult and TestNodeType from `xcrun xcresulttool help get test-results tests`.
+_XCRESULT_STATUSES = {"Passed": "passed", "Failed": "failed", "Skipped": "skipped",
+                      "Expected Failure": "expected_failure", "unknown": "unknown"}
+_XCRESULT_CONTAINERS = {"Test Plan", "Unit test bundle", "UI test bundle", "Test Suite"}
+_XCRESULT_ATTEMPTS = {"Repetition", "Test Case Run"}
+_XCRESULT_DETAILS = {"Failure Message", "Source Code Reference", "Attachment", "Expression", "Test Value",
+                     "Runtime Warning", "Skip Message", "Expected Failure"}
+_XCRESULT_WORST_FIRST = ("failed", "unknown", "skipped", "expected_failure", "passed")
+MAX_XCRESULT_DEPTH = 32
+MAX_XCRESULT_NODES = 20_000
 _XML_FORBIDDEN = re.compile(r"<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)\b", re.IGNORECASE)
-_RUNNER_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@+/ -]{0,255}\Z")
+_RUNNER_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@+/() -]{0,255}\Z")
 _SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
 _REQUEST_KEYS = {
     "schema",
@@ -29,7 +47,10 @@ _REQUEST_KEYS = {
     "run_id",
     "expected_cases",
     "exit_code",
+    "executions",
     "report",
+    "reports",
+    "report_format",
     "report_records",
     "replicas",
     "case_map",
@@ -85,6 +106,9 @@ def _parse_junit(raw_bytes: bytes, *, runner: str) -> list[dict[str, Any]]:
 
     records: list[dict[str, Any]] = []
     for suite in suites:
+        if suite.find("testsuite") is not None:
+            raise ValueError("nested JUnit test suites are not supported")
+        before = len(records)
         for case in suite.findall("testcase"):
             name = (case.get("name") or "").strip()
             classname = (case.get("classname") or "").strip()
@@ -112,6 +136,15 @@ def _parse_junit(raw_bytes: bytes, *, runner: str) -> list[dict[str, Any]]:
             else:
                 status = "passed"
                 failure_type = None
+            native_status = case.get("status") if runner == "maestro" else None
+            if native_status is not None:
+                if native_status not in _MAESTRO_STATUSES:
+                    raise ValueError("unsupported Maestro flow status")
+                expected = _MAESTRO_STATUSES[native_status]
+                if status == "passed":
+                    status = expected
+                elif expected == "passed":
+                    raise ValueError("Maestro flow status contradicts its result element")
             records.append(
                 {
                     "runner_case_id": runner_case_id,
@@ -122,7 +155,32 @@ def _parse_junit(raw_bytes: bytes, *, runner: str) -> list[dict[str, Any]]:
                     "failure_type": failure_type,
                 }
             )
+        _check_declared_counts(suite, records[before:])
     return records
+
+
+def _check_declared_counts(suite: ET.Element, records: list[dict[str, Any]]) -> None:
+    """A suite that announces more cases or failures than it lists is cut off or misread."""
+
+    def declared(name: str) -> int | None:
+        raw = suite.get(name)
+        if raw is None:
+            return None
+        if re.fullmatch(r"[0-9]{1,9}", raw) is None:
+            raise ValueError("JUnit suite counts must be non-negative integers")
+        return int(raw)
+
+    tests, failures = declared("tests"), declared("failures")
+    if tests is not None and tests != len(records):
+        raise ValueError("JUnit suite test count does not match its listed cases")
+    if failures is not None and failures > sum(record["status"] in _FAILED for record in records):
+        raise ValueError("JUnit suite declares failures it does not list")
+
+
+def _started_at(raw_bytes: bytes) -> str | None:
+    """Earliest suite timestamp of an already parsed JUnit report."""
+    stamps = [suite.get("timestamp") or "" for suite in ET.fromstring(raw_bytes).iter("testsuite")]
+    return min((stamp for stamp in stamps if re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", stamp)), default=None)
 
 
 def _parse_xctest(raw_bytes: bytes) -> list[dict[str, Any]]:
@@ -165,11 +223,138 @@ def _parse_xctest(raw_bytes: bytes) -> list[dict[str, Any]]:
     return records
 
 
-def parse_report(runner: str, raw: bytes | str | dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
+def _xcresult_node(value: Any, depth: int, budget: list[int]) -> tuple[str, str, str, list[Any]]:
+    budget[0] -= 1
+    if depth > MAX_XCRESULT_DEPTH or budget[0] < 0:
+        raise ValueError("xcresult test tree exceeds its depth or node limit")
+    if not isinstance(value, dict):
+        raise ValueError("xcresult test node must be an object")
+    kind, name, children = value.get("nodeType"), value.get("name"), value.get("children", [])
+    if not isinstance(kind, str) or not isinstance(name, str) or not isinstance(children, list):
+        raise ValueError("xcresult test node requires nodeType, name and a children array")
+    result = value.get("result", "unknown")
+    if not isinstance(result, str) or result not in _XCRESULT_STATUSES:
+        raise ValueError("unsupported xcresult test result")
+    return kind, name, _XCRESULT_STATUSES[result], children
+
+
+def _xcresult_attempts(value: dict[str, Any], depth: int, budget: list[int]) -> list[tuple[int, str]]:
+    """Return (attempt, status) pairs. Several arguments share one attempt and the worst result wins."""
+
+    _, _, status, children = _xcresult_node(value, depth, budget)
+    nested = []
+    for child in children:
+        kind = _xcresult_node(child, depth + 1, budget)[0]
+        if kind in _XCRESULT_ATTEMPTS or kind == "Arguments":
+            nested.append((kind, child))
+        elif kind not in _XCRESULT_DETAILS:
+            raise ValueError("unsupported xcresult node inside a test case")
+    if not nested:
+        return [(1, status)]
+    if len({kind for kind, _ in nested}) != 1:
+        raise ValueError("xcresult test case mixes attempts and arguments")
+    runs = [_xcresult_attempts(child, depth + 1, budget) for _, child in nested]
+    if nested[0][0] == "Arguments":
+        merged: dict[int, list[str]] = {}
+        for attempt, result in (pair for run in runs for pair in run):
+            merged.setdefault(attempt, []).append(result)
+        return [(attempt, min(results, key=_XCRESULT_WORST_FIRST.index))
+                for attempt, results in sorted(merged.items())]
+    pairs = []
+    for (_, child), run in zip(nested, runs):
+        number = child.get("nodeIdentifier")
+        if not isinstance(number, str) or re.fullmatch(r"[1-9][0-9]{0,5}", number) is None or len(run) != 1:
+            raise ValueError("xcresult repetition requires a numeric identifier and one result")
+        pairs.append((int(number), run[0][1]))
+    return sorted(pairs)
+
+
+def _parse_xcresult(raw_bytes: bytes) -> list[dict[str, Any]]:
+    """Parse Apple's test tree. Message, argument and attachment text is never copied."""
+
+    if len(raw_bytes) > MAX_REPORT_BYTES:
+        raise ValueError("external report exceeds size limit")
+    payload = decode(raw_bytes)
+    if not isinstance(payload, dict) or not all(
+            isinstance(payload.get(key), list) for key in ("testNodes", "devices", "testPlanConfigurations")):
+        raise ValueError("expected xcresulttool test-results JSON")
+    configurations = [item.get("configurationId") if isinstance(item, dict) else None
+                      for item in payload["testPlanConfigurations"]]
+    if any(not isinstance(item, str) for item in configurations) or len(set(configurations)) != len(configurations):
+        raise ValueError("xcresult configurations require unique identifiers")
+    # Apple does not list them in a fixed order, so replica numbers follow the identifier.
+    configurations.sort(key=lambda item: (len(item), item))
+    budget = [MAX_XCRESULT_NODES]
+    records: list[dict[str, Any]] = []
+
+    def add_case(value: dict[str, Any], bundle: str, depth: int) -> bool:
+        _, _, _, children = _xcresult_node(value, depth, budget)
+        native_id = value.get("nodeIdentifier")
+        if not isinstance(native_id, str) or not bundle:
+            raise ValueError("xcresult test case requires an identifier inside a test bundle")
+        runner_case_id = _safe_runner_id(f"{bundle}/{native_id}")
+        bare = native_id.removesuffix("()")
+        kinds = {_xcresult_node(child, depth + 1, budget)[0] for child in children}
+        if "Device" in kinds:
+            raise ValueError("multi-destination xcresult reports are not supported; export one per destination")
+        runs = [(0, value)]
+        if "Test Plan Configuration" in kinds:
+            split = [child for child in children if child["nodeType"] == "Test Plan Configuration"]
+            if len(kinds - _XCRESULT_DETAILS) != 1 or any(
+                    child.get("nodeIdentifier") not in configurations for child in split):
+                raise ValueError("xcresult test case names an unlisted configuration")
+            runs = [(configurations.index(child["nodeIdentifier"]), child) for child in split]
+        failed = False
+        for replica, node in runs:
+            reported = _XCRESULT_STATUSES[node.get("result", "unknown")]
+            for attempt, status in _xcresult_attempts(node, depth, budget):
+                failed = failed or status in _FAILED
+                records.append({
+                    "runner_case_id": runner_case_id,
+                    "aliases": [runner_case_id, native_id, bare, bare.rsplit("/", 1)[-1]],
+                    "status": status, "attempt": attempt, "replica": replica,
+                    "failure_type": None, "reported": reported,
+                })
+            failed = failed or reported in _FAILED
+        return failed
+
+    def walk(value: Any, path: tuple[str, ...], bundle: str, depth: int) -> bool:
+        kind, name, status, children = _xcresult_node(value, depth, budget)
+        if kind == "Test Case":
+            return add_case(value, bundle, depth)
+        if kind in _XCRESULT_DETAILS:
+            return False
+        if kind not in _XCRESULT_CONTAINERS:
+            raise ValueError("unsupported xcresult test node type")
+        if kind != "Test Plan":
+            path = (*path, name)
+            bundle = bundle or name
+        failed = False
+        for child in children:
+            failed = walk(child, path, bundle, depth + 1) or failed
+        if status in _FAILED and not failed:
+            # For example a crash in class setup: no case failed, but the suite did.
+            suite_id = _safe_runner_id("/".join(path) or name)
+            records.append({"runner_case_id": suite_id, "aliases": [suite_id], "status": "error",
+                            "attempt": None, "replica": 0, "failure_type": None})
+            failed = True
+        return failed
+
+    for node in payload["testNodes"]:
+        walk(node, (), "", 1)
+    return records
+
+
+def parse_report(runner: str, raw: bytes | str | dict[str, Any],
+                 report_format: str | None = None) -> tuple[list[dict[str, Any]], str]:
     """Parse an external runner report using the explicitly requested parser."""
 
     if runner not in SUPPORTED_RUNNERS:
         raise ValueError("unsupported external runner")
+    if report_format is None:
+        report_format = RUNNER_FORMATS[runner][0]
+    if report_format not in RUNNER_FORMATS[runner]:
+        raise ValueError("unsupported report format for this runner")
     if runner in {"detox", "maestro"}:
         if isinstance(raw, str):
             raw_bytes = raw.encode("utf-8")
@@ -187,7 +372,29 @@ def parse_report(runner: str, raw: bytes | str | dict[str, Any]) -> tuple[list[d
         raw_bytes = bytes(raw)
     else:
         raise ValueError("xctest report must be a JSON object, string, or bytes")
-    return _parse_xctest(raw_bytes), sha(raw_bytes)
+    parse = _parse_xcresult if report_format == "xcresult-tests" else _parse_xctest
+    return parse(raw_bytes), sha(raw_bytes)
+
+
+def _parse_executions(runner: str, raws: Any, report_format: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """Join one report per runner execution. A case's attempt is the execution that ran it."""
+
+    if not isinstance(raws, list) or not 1 <= len(raws) <= MAX_EXECUTIONS or report_format != "junit-xml":
+        raise ValueError(f"reports must list 1 to {MAX_EXECUTIONS} JUnit reports in execution order")
+    records: list[dict[str, Any]] = []
+    digests: list[str] = []
+    previous = None
+    for execution, raw in enumerate(raws, 1):
+        parsed, digest = parse_report(runner, raw, report_format)
+        if digest in digests:
+            raise ValueError("reports lists the same report twice")
+        started = _started_at(raw.encode("utf-8") if isinstance(raw, str) else bytes(raw))
+        if previous is not None and started is not None and started < previous:
+            raise ValueError("reports must be listed in execution order")
+        previous = started or previous
+        digests.append(digest)
+        records.extend({**record, "attempt": execution} for record in parsed)
+    return records, digests
 
 
 def _normalize_records(records: Any) -> tuple[list[dict[str, Any]], str]:
@@ -296,17 +503,38 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
 
     cleanup = _normalize_cleanup(request.get("cleanup"))
 
-    has_report = "report" in request and request["report"] is not None
-    has_records = "report_records" in request and request["report_records"] is not None
-    if has_report == has_records:
-        raise ValueError("provide exactly one of report or report_records")
+    given = [key for key in ("report", "reports", "report_records") if request.get(key) is not None]
+    if len(given) != 1:
+        raise ValueError("provide exactly one of report, reports or report_records")
+    executions = request.get("executions")
+    if executions is not None and (type(executions) is not int or not 1 <= executions <= MAX_EXECUTIONS):
+        raise ValueError(f"executions must be an integer from 1 to {MAX_EXECUTIONS}")
 
-    if has_report:
-        parsed_records, source_sha256 = parse_report(runner, request["report"])
-        report_format = RUNNER_FORMATS[runner]
-    else:
+    if given == ["report_records"]:
+        if "report_format" in request or executions is not None:
+            raise ValueError("report_format and executions need a runner report")
         parsed_records, source_sha256 = _normalize_records(request["report_records"])
+        source_sha256s = [source_sha256]
         report_format = "structured-records"
+    else:
+        report_format = request.get("report_format", RUNNER_FORMATS[runner][0])
+        if report_format not in RUNNER_FORMATS[runner]:
+            raise ValueError("unsupported report format for this runner")
+        if given == ["reports"]:
+            parsed_records, source_sha256s = _parse_executions(runner, request["reports"], report_format)
+            source_sha256 = source_sha256s[0] if len(source_sha256s) == 1 else sha(encode(source_sha256s))
+        else:
+            parsed_records, source_sha256 = parse_report(runner, request["report"], report_format)
+            source_sha256s = [source_sha256]
+
+    # `detox test --retries N` restarts Jest, and by default jest-junit overwrites its file each
+    # time. A lone Detox report therefore cannot show whether an earlier failure was replaced.
+    if executions is not None:
+        retry_history = "declared"
+    elif report_format in {"structured-records", "xctest-summary", "xcresult-tests"}:
+        retry_history = "in_report"
+    else:
+        retry_history = "unknown" if runner == "detox" else "not_reported"
 
     expected_sha = request.get("source_sha256")
     if expected_sha is not None:
@@ -319,6 +547,8 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
     planned_set = set(planned_keys)
     grouped: dict[tuple[str, int], list[dict[str, Any]]] = {key: [] for key in planned_keys}
     unexpected: list[str] = []
+    unexpected_failures: list[str] = []
+    unplanned_replicas = False
 
     for rec in parsed_records:
         mapped: str | None = None
@@ -334,6 +564,9 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         key = (mapped, rec["replica"]) if mapped is not None else None
         if key is None or key not in planned_set:
             unexpected.append(rec["runner_case_id"])
+            unplanned_replicas = unplanned_replicas or mapped is not None
+            if rec["status"] in _FAILED or rec.get("reported") in _FAILED:
+                unexpected_failures.append(rec["runner_case_id"])
             continue
         grouped[key].append(rec)
 
@@ -341,6 +574,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
     cases: list[dict[str, Any]] = []
     missing: list[str] = []
     skipped: list[str] = []
+    expected_failures: list[str] = []
     collisions: list[dict[str, Any]] = []
     omissions: list[str] = []
     missing_attempt_found = False
@@ -413,13 +647,16 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         final_outcome = all_outcomes[-1]
         if len(distinct_ids) > 1 or duplicate_attempt:
             case_outcome = "inconclusive"
-        elif final_outcome in {"failed", "error"}:
+        elif final_outcome in _FAILED or any(entry.get("reported") in _FAILED for _, entry in assigned_entries):
             case_outcome = "failed"
-        elif any(st in {"failed", "error"} for st in all_outcomes) and final_outcome == "passed":
+        elif any(st in _FAILED for st in all_outcomes) and final_outcome == "passed":
             case_outcome = "recovered"
         elif all(st == "skipped" for st in all_outcomes):
             skipped.append(label)
             case_outcome = "skipped"
+        elif all(st == "expected_failure" for st in all_outcomes):
+            expected_failures.append(label)
+            case_outcome = "expected_failure"
         elif all(st == "passed" for st in all_outcomes):
             case_outcome = "passed"
         else:
@@ -445,17 +682,21 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         omissions.append("collisions")
     if missing_attempt_found:
         omissions.append("missing_attempts")
+    if unplanned_replicas:
+        omissions.append("unplanned_replicas")
+    if executions is not None and executions != len(source_sha256s):
+        omissions.append("missing_execution_reports")
 
     coverage = "complete" if (expected_cases and not omissions) else "incomplete"
     case_outcomes = {row["outcome"] for row in cases}
 
     if coverage != "complete":
         outcome = "incomplete"
-    elif "failed" in case_outcomes or exit_code != 0 or cleanup == "failed":
+    elif "failed" in case_outcomes or unexpected_failures or exit_code != 0 or cleanup == "failed":
         outcome = "failed"
     elif "recovered" in case_outcomes:
         outcome = "recovered"
-    elif "inconclusive" in case_outcomes or cleanup == "unknown":
+    elif case_outcomes != {"passed"} or cleanup == "unknown" or retry_history == "unknown":
         outcome = "inconclusive"
     else:
         outcome = "passed"
@@ -470,17 +711,22 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
             "parser_version": PARSER_VERSION,
             "run_id": run_id,
             "source_ref": source_ref,
+            "source_sha256s": source_sha256s,
         },
         "source_sha256": source_sha256,
         "runner_exit_code": exit_code,
+        "executions": executions,
+        "retry_history": retry_history,
         "expected_cases": expected_cases,
         "replicas": replicas,
         "attempts": attempts,
         "cases": cases,
         "missing": missing,
         "skipped": skipped,
+        "expected_failures": expected_failures,
         "collisions": collisions,
         "unexpected": sorted(set(unexpected)),
+        "unexpected_failures": sorted(set(unexpected_failures)),
         "omissions": omissions,
         "cleanup": cleanup,
         "coverage": coverage,
@@ -503,33 +749,42 @@ def _is_native_bundle_dir(directory: Path) -> bool:
     return False
 
 
+def read_beside(base_dir: Path, relative: Any, limit: int = MAX_REPORT_BYTES) -> bytes:
+    """Read one bounded regular file below *base_dir* without following a symlink."""
+
+    if not is_relative_path(relative):
+        raise ValueError("report_path must be a safe relative path")
+    current = base_dir
+    for part in Path(relative).parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("report_path must not traverse a symlink")
+    if not current.resolve().is_relative_to(base_dir.resolve()):
+        raise ValueError("report_path escapes request directory")
+    return read(current, limit)
+
+
 def load_request(path: str | Path) -> dict[str, Any]:
-    """Read a bounded external-results request JSON and optional relative report file."""
+    """Read a bounded external-results request JSON and optional relative report files."""
 
     source = Path(path)
     payload = decode(read(source, MAX_REPORT_BYTES))
     if not isinstance(payload, dict):
         raise ValueError("external results request must be a JSON object")
-    if "report_path" in payload:
-        if "report" in payload or "report_records" in payload:
-            raise ValueError("provide only one of report_path, report, or report_records")
-        rel = payload["report_path"]
-        if not is_relative_path(rel):
-            raise ValueError("report_path must be a safe relative path")
-        base_dir = source.parent
-        current = base_dir
-        for part in Path(rel).parts:
-            current = current / part
-            if current.is_symlink():
-                raise ValueError("report_path must not traverse a symlink")
-        report_file = base_dir / rel
-        if not report_file.resolve().is_relative_to(base_dir.resolve()):
-            raise ValueError("report_path escapes request directory")
-        raw_bytes = read(report_file, MAX_REPORT_BYTES)
-        loaded = {key: value for key, value in payload.items() if key != "report_path"}
-        loaded["report"] = raw_bytes.decode("utf-8")
+    named = {"report_path", "report_paths"} & payload.keys()
+    if not named:
+        return payload
+    if len(named) > 1 or payload.keys() & {"report", "reports", "report_records"}:
+        raise ValueError("provide only one of report_path, report_paths, report, reports or report_records")
+    loaded = {key: value for key, value in payload.items() if key not in named}
+    if "report_path" in named:
+        loaded["report"] = read_beside(source.parent, payload["report_path"]).decode("utf-8")
         return loaded
-    return payload
+    paths = payload["report_paths"]
+    if not isinstance(paths, list) or not 1 <= len(paths) <= MAX_EXECUTIONS:
+        raise ValueError(f"report_paths must list 1 to {MAX_EXECUTIONS} files")
+    loaded["reports"] = [read_beside(source.parent, item).decode("utf-8") for item in paths]
+    return loaded
 
 
 def write_sidecar(path: str | Path, report: dict[str, Any]) -> Path:
