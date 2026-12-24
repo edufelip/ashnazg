@@ -11,7 +11,7 @@ Pair a visible success with an independent read of the changed fixture record af
 | Effort | M · 4–10 days |
 | Version added | v0.4.0 |
 | Date added | 2026-12-22 |
-| Evidence | [Tests](../../tests/test_experience_durable_result.py) |
+| Evidence | [Tests](../../tests/test_experience_durable_result.py) · [Live check](../../scripts/android_notes.py) |
 
 **Required when implementing B01.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -63,7 +63,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 4. [x] Compare the observed revision and count to the frozen expectation. Return failed for a contradictory fresh read and inconclusive for a missing, stale or same-cache observation. Never repeat the app action.
 5. [x] Attach the result to a separate outcome document keyed by suite assignment. Keep the original suite receipt immutable.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
-7. [ ] Demonstrate the check after reopening an Ashnazg fixture build before claiming live coverage.
+7. [x] Demonstrate the check after reopening an Ashnazg fixture build before claiming live coverage.
 
 ## Verification
 
@@ -94,6 +94,20 @@ and zero after discard. A row for B did not satisfy A. The string-key
 service log gave the same decisions. Missing, cached and stale reads
 remained inconclusive. The suite still verified after writing a separate
 failed outcome. No live fixture app was reopened.
+
+### 2026-12-24 · Live fixture · Unreleased
+
+```sh
+python3 -B -m scripts.android_notes --live --check durable_result
+```
+
+On an Android 15 (API 35) emulator the notes fixture saved a note, was
+stopped, and was opened again. The host read a copy of its database after the
+stop. The healthy save passed. With `discard-write` the screen still said
+"Saved" and showed the text, and the reopened app showed none, so the check
+failed. With `collateral-delete` the note persisted and the deletion of B's
+note 17 was named. Without an observation the result was inconclusive.
+Physical devices and other apps were not tested.
 
 ## References
 
