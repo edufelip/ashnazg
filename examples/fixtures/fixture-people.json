@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "seed": 17,
+  "namespace": "sandbox",
+  "workspace_id": "default",
+  "actors": ["W", "A", "B", "C"],
+  "roles": {
+    "W": "writer",
+    "A": "reader",
+    "B": "reader",
+    "C": "invitee"
+  },
+  "resources": [
+    {
+      "id": "R",
+      "visibility": "shared",
+      "revision": 1
+    },
+    {
+      "id": "P",
+      "visibility": "private",
+      "revision": 1
+    }
+  ],
+  "owners": [
+    ["W", "R"],
+    ["W", "P"]
+  ],
+  "grants": [
+    ["A", "R"]
+  ],
+  "pending_invites": [
+    {
+      "actor": "C",
+      "resource": "R",
+      "invited_by": "W",
+      "status": "pending"
+    }
+  ],
+  "platform_snapshots": {
+    "android": {
+      "device_label": "Pixel-Synthetic",
+      "visible": {
+        "W": ["P", "R"],
+        "A": ["R"],
+        "B": [],
+        "C": []
+      }
+    },
+    "ios": {
+      "device_label": "iPhone-Synthetic",
+      "visible": {
+        "W": ["P", "R"],
+        "A": ["R"],
+        "B": [],
+        "C": []
+      }
+    }
+  }
+}

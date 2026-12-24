@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "viewport": {
+    "width": 400,
+    "height": 800,
+    "rotation_deg": 0,
+    "scale": 1.0
+  },
+  "target": {
+    "id": "submit_btn",
+    "bounds": [20, 700, 380, 750],
+    "z_order": 0,
+    "enabled": true,
+    "visible_in_tree": true
+  },
+  "keyboard": {
+    "visible": true,
+    "bounds": [0, 680, 400, 800]
+  }
+}
