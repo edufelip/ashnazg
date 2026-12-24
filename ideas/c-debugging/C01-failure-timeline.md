@@ -6,7 +6,7 @@ Join actions, screenshots when permitted, assertions, app requests and cleanup u
 
 | Tracking | Value |
 | --- | --- |
-| Status | Implemented |
+| Status | In review |
 | Priority | Now |
 | Effort | M · 4–10 days |
 | Version added | v0.4.0 |
@@ -59,7 +59,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [x] In `tests/test_experience_failure_timeline.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [x] Load native bundles through existing verification and imported ones through their own parser. Keep run, case, replica, attempt and generation together. Reject mixed attempts. Join on step ID and sequence within a clock domain.
 4. [x] Extend the HTML report renderer with an escaped, offline timeline. Prefer failed required predicates over unrelated image changes. Show timestamps, source, missing markers and withheld attachments explicitly.
-5. [x] Open a synthetic lost-write result without networking. Selecting a step must update all panes. Share the first-contradiction selection logic with terminal output and check both on the same data.
+5. [ ] Open a synthetic lost-write result without networking. Selecting a step must update all panes. Share the first-contradiction selection logic with terminal output and check both on the same data.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
@@ -91,6 +91,10 @@ with L01 while leaving `divergence.py` two-bundle comparison unchanged. Verified
 loading with tamper rejection, cross-clock flagging, failed-requirement priority over
 earlier cosmetic frame drift, withheld/missing attachment markers, and escaped zero-network
 HTML rendering with multi-pane step selection. No browser automation or live device was run.
+
+### 2026-12-24 · Release review · v0.4.0
+
+Reopened step 5. The tests check the generated HTML, and no browser selected a step. Next: open the lost-write result offline and confirm that each pane updates.
 
 ## References
 

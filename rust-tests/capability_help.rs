@@ -323,6 +323,28 @@ fn commands_packaged_in_v040_are_not_labelled_source_only() {
 }
 
 #[test]
+fn commands_missing_from_the_binary_are_never_labelled_released() {
+    for (version, query) in [("0.3.1", "test"), ("0.4.0", "session bogus")] {
+        let report = evaluate(&CapabilityRequest {
+            binary: BinaryIdentity {
+                package_version: version.into(),
+                release: Some(format!("v{version}")),
+                runtime_source_sha: Some(SAMPLE_SHA.into()),
+                manifest_sha256: None,
+            },
+            host: HostPlatform::new("linux", "x86_64"),
+            commands: vec!["mcp".into(), "session start".into()],
+            receipts: vec![],
+            query: Some(query.into()),
+        })
+        .unwrap();
+        let row = &report.query.unwrap().row;
+        assert!(!row.compiled);
+        assert_eq!(row.maturity, Maturity::SourceOnly, "{query}");
+    }
+}
+
+#[test]
 fn cli_inventory_matches_help_and_is_project_independent_across_empty_homes() {
     let empty_home_a = tempfile::tempdir().unwrap();
     let empty_home_b = tempfile::tempdir().unwrap();

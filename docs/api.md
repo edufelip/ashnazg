@@ -135,6 +135,10 @@ maturity (`released`, `source_only`, or `experimental`), host compatibility,
 and qualification status before selecting any backend, socket, or download.
 `ashnazg --help` reuses the same formatter.
 
+`released` means that the command ships in the release package. It is not a
+qualification result. `source_only` commands need a source checkout.
+`experimental` commands are opt-in and can need files outside the package.
+
 - Availability is derived from the actual compiled command inventory and host
   platform (`os`/`arch`), never from the Cargo package version alone.
 - Pass `--query <command>` to check one command path; unavailable commands

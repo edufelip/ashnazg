@@ -6,7 +6,7 @@ Track each supported claim for a specific build and engine. Expire claims on rel
 
 | Tracking | Value |
 | --- | --- |
-| Status | Implemented |
+| Status | In review |
 | Priority | Next |
 | Effort | M · 4–10 days |
 | Version added | v0.4.0 |
@@ -50,7 +50,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [x] In `tests/test_experience_claim_registry.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [x] Create a versioned companion registry keyed by all qualification dimensions. Define independent claims for login, native map updates, optical camera and device integrity. Require matching reference and candidate evidence.
 4. [x] Invalidate only affected claims when an input changes. Suspend a claim on a false pass or incomplete reset. Never combine partial rows into global support. Initially expose decisions in a read-only plan.
-5. [x] Use a test device with real login evidence but simulated camera data. Show why login is eligible and camera must be routed elsewhere. Confirm the existing default router is unchanged.
+5. [ ] Use a test device with real login evidence but simulated camera data. Show why login is eligible and camera must be routed elsewhere. Confirm the existing default router is unchanged.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
@@ -72,6 +72,10 @@ python3 -B -m unittest -v tests.test_android_compatibility
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
 
 - 2026-12-23 · Implemented `scripts/experience/claim_registry.py`, CLI subcommand `python3 -B -m scripts.experience claim-registry`, fixture `examples/runtimes/claim-registry.json`, and `tests/test_experience_claim_registry.py`. Verified offline in-memory evaluation, selective dependency/runtime/build expiration, false-pass and incomplete-reset suspension, guest-vs-physical routing, project independence (`org.acme.parceltracker`), and determinism across `PYTHONHASHSEED=1` vs `2` (`live_execution: "not_performed"`). Live default-router promotion remains outside this read-only plan.
+
+### 2026-12-24 · Release review · v0.4.0
+
+Reopened step 5. The login evidence is a synthetic registry entry. Next: supply login evidence from a real test device and repeat the routing check.
 
 ## References
 

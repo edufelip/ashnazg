@@ -2,26 +2,36 @@
 
 ## v0.4.0 experimental native runtime
 
-The `v0.4.0` prerelease follows [v0.3.1](https://github.com/edufelip/ashnazg/releases/tag/v0.3.1), whose released macOS host passed [public cold acquisition and a network-denied warm restart](evidence/public-runtime-0.3.1/README.md). Version 0.3.2 was prepared in source but never tagged or published, so its fixes ship here. The candidate workflow builds the host package and native runtime from one exact main commit and publishes the accepted bytes unchanged.
+The `v0.4.0` prerelease follows [v0.3.1](https://github.com/edufelip/ashnazg/releases/tag/v0.3.1), whose released macOS host passed [public cold acquisition and a network-denied warm restart](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/evidence/public-runtime-0.3.1/README.md). Version 0.3.2 was prepared in source but never tagged or published, so its fixes ship here. The candidate workflow builds the host package and native runtime from one exact main commit and publishes the accepted bytes unchanged.
 
 ### What is new in the packaged host
 
-- **Isolated Android sessions.** [`session`](sessions.md) gives each owner a separate lease. [`capacity`](sessions.md) reports and reserves local slots.
-- **Pinned test runs.** `run`, `test` and `verify` plan, execute and re-check [Android fixture suites](parallel-testing.md), including split and repeated runs.
-- **Action scopes.** An external Android session can be [limited to approved packages and operations](api.md#session-action-scopes). `explore-step` makes one bounded observation or tap under such a lease.
-- **Offline inspection.** [`apk-doctor`](android-apk-doctor.md) examines an APK without a device. [`capabilities`](api.md#binary-capabilities) lists what the binary contains, what this host supports and what has been qualified.
-- **Experimental backends.** `pool`, `linux-sim` and `x86sim` are opt-in on Linux. Apple's simulator runtime is not included.
+- **Isolated Android sessions.** [`session`](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/sessions.md) gives each owner a separate lease. [`capacity`](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/sessions.md) reports and reserves local slots. On macOS it always reports one.
+- **Pinned test runs.** `run`, `test` and `verify` plan, execute and re-check [Android fixture suites](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/parallel-testing.md), including split and repeated runs.
+- **MCP tools.** `ui_act` can wait for a visible result with `expect`. Each action response includes `dispatch.outcome`, which tells a client when it must not retry. Targets can be limited to one row, dialog or ancestor. Snapshots support deltas and a size limit, and Android screenshots can be cropped to a target. `mcp --ui-extensions` adds `ui_wait`. See the [API guide](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/api.md).
+- **Action scopes.** An external Android session can be [limited to approved packages and operations](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/api.md#session-action-scopes). `explore-step` makes one bounded observation or tap under such a lease.
+- **Offline inspection.** [`apk-doctor`](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/android-apk-doctor.md) examines an APK without a device. [`capabilities`](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/api.md#binary-capabilities) lists what the binary contains, what this host supports and what has been qualified.
 - **Fixes first prepared for 0.3.2.** SpringBoard Open-sheet handling for iOS `deep_link`, host ADB relay rebinding across rapid VM restarts, tolerance of zero-byte install probes in the guest session, and clearer JSON-RPC errors in native CLI acceptance.
+- **Newer guest packages.** BusyBox, OpenSSL, SQLite, Expat, libffi, libseccomp, Linux-PAM, XZ and Zstandard were updated since v0.3.1.
+
+### Requirements that changed
+
+- Install the agent and fixture APKs from this package over the older ones. Action scopes need a host and agent from the same release.
+- `run`, `test`, `verify` and `pool` need Python 3 on the host. Executing a suite also needs Pillow for its pixel checks.
 
 ### What needs a source checkout
 
-The [`scripts.experience`](experience.md) commands are Python tools and are **not** in the release ZIPs. Check out the `v0.4.0` tag and run them from the repository root with `python3 -m scripts.experience --help`. They cover outcome checks, failure analysis, agent evaluation, CI planning and offline previews. The [ideas index](../ideas/README.md) lists the plans first included in this version.
+Check out the `v0.4.0` tag for the features below. The release ZIPs do **not** contain the files they need.
+
+- **Python tools.** [`scripts.experience`](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/experience.md) covers outcome checks, failure analysis, agent evaluation, CI planning and offline previews. Run `python3 -m scripts.experience --help` from the repository root. The same guide covers the checks that run as separate modules, such as `scripts.pin_audit`. The [ideas index](https://github.com/edufelip/ashnazg/blob/v0.4.0/ideas/README.md) lists the plans first included in this version.
+- **Experimental iOS backends for Linux x86_64.** `linux-sim`, `x86sim` and `mcp --linux-ios-root` are compiled into the Linux host but run scripts from `research/`. Outside a checkout, point `ASHNAZG_LINUX_IOS_ROOT` or `ASHNAZG_X86SIM_HOME` at them. Apple's simulator runtime is not included.
+- **Experimental ReDroid pool.** `pool` is opt-in on Linux. Operations that change the pool need a [Binderfs bootstrap](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/redroid-pool.md) compiled from `runtime/redroid/binder_bootstrap.c`.
 
 ### Known limits
 
-- Session and suite results come from dedicated Android fixtures. The [wave audit](evidence/2026-12-21-waves/README.md) separates device results from offline checks and lists the open work. The ReDroid pool, hosted Android adapters and iOS pool have no live qualification.
-- The `scripts.experience` checks were developed on synthetic inputs. Two of them, the [durable result check](../ideas/b-outcomes/B01-durable-result.md) and the [detour check](../ideas/e-exploration/E02-detour-invariant.md), still need a live demonstration.
-- `released` in `ashnazg capabilities` means that a command ships in the package. It is not a qualification result.
+- Session and suite results come from dedicated Android fixtures. The [wave audit](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/evidence/2026-12-21-waves/README.md) separates device results from offline checks and lists the open work. The ReDroid pool, hosted Android adapters and iOS pool have no live qualification.
+- The `scripts.experience` checks were developed on synthetic inputs. The [ideas index](https://github.com/edufelip/ashnazg/blob/v0.4.0/ideas/README.md) keeps a plan `In review` while a step still needs a real app, browser, machine or person. The [durable result check](https://github.com/edufelip/ashnazg/blob/v0.4.0/ideas/b-outcomes/B01-durable-result.md) and the [detour check](https://github.com/edufelip/ashnazg/blob/v0.4.0/ideas/e-exploration/E02-detour-invariant.md) are two examples.
+- `released` in `ashnazg capabilities` means that a command ships in the package. It is not a qualification result. The command checks the operating system and architecture, not whether Python or a backend's files are installed.
 
 ### Package contents
 
@@ -62,12 +72,12 @@ Leave `ASHNAZG_TOKEN` absent to select the owned VM. First use downloads the mat
 
 ### Prepare, qualify, publish
 
-1. Merge the reviewed packaging change and require the exact main commit's `Quality` workflow to pass. Confirm that `package_inputs.package_lock_sha256` in `runtime/microvm/sources.lock.json` matches the SHA-256 of `runtime/microvm/packages.lock.json`. If it does not, [repeat the source collection](guest-packages.md#current-authenticated-snapshot) first, because the candidate job refuses a stale source lock.
+1. Merge the reviewed packaging change and require the exact main commit's `Quality` workflow to pass. Confirm that `package_inputs.package_lock_sha256` in `runtime/microvm/sources.lock.json` matches the SHA-256 of `runtime/microvm/packages.lock.json`. If it does not, collect the sources, recipes and notices for the new packages first, because the candidate job refuses a stale source lock. The repository has no collection script yet. [Guest packages](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/guest-packages.md#current-authenticated-snapshot) records the current state. Also run `ashnazg capabilities --json` and confirm that no packaged command is still `source_only`.
 2. Dispatch `Release` on main with `operation=prepare`. This builds a single matching set, verifies it, and retains `release-prepared-v0.4.0-<source-sha>` for 30 days. Preparation cannot publish.
 3. Download that candidate, verify `SHA256SUMS` and run `scripts/runtime_release.py verify`. Run the real CLI/VM acceptance against its unchanged bytes. Retain `docs/evidence/runtime-release-0.4.0/receipt.json` and supporting evidence on main, including source SHA, prepare run ID, candidate hash and passed EOF, idle SIGTERM and in-flight SIGTERM modes.
 4. Create `v0.4.0` at the candidate's exact source commit. Tag pushes do not rebuild or publish.
 5. Dispatch `Release` on main with `operation=publish`, the successful `prepared_run_id`, and `acceptance_commit`. The workflow checks the source/main/Quality/tag binding, verifies the retained acceptance-to-candidate hash and republishes those exact prepared bytes as an experimental prerelease. It refuses an existing release rather than replacing accepted assets.
-6. Verify the public catalog/assets, then run production cold acquisition in a fresh owned home and warm offline reuse separately. Publication, CLI/VM acceptance and clean-machine behavior require their own receipts.
+6. Verify the public catalog/assets, then run production cold acquisition in a fresh owned home and warm offline reuse separately. Publication, CLI/VM acceptance and clean-machine behavior require their own receipts. Then update the version links and the unreleased-features note in `README.md`.
 
 
 ## v0.1.0 package contents

@@ -6,7 +6,7 @@ Try supported, trusted host-native app tasks with zero authority over release re
 
 | Tracking | Value |
 | --- | --- |
-| Status | Implemented |
+| Status | In review |
 | Priority | Lab |
 | Effort | L · 3–6 weeks |
 | Version added | v0.4.0 |
@@ -61,7 +61,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [x] **Acceptance** · An unsupported split, service or secondary-process requirement is visible as a capability gap. Neither engine inherits the other’s result.
 - [x] **Failure case** · A secondary-process requirement unsupported by one engine must block that trial. Its absence is neither a pass nor a defect in the other engine.
-- [x] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
+- [ ] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
 - [x] **[Project independence](../README.md#project-independence)** · Use a second synthetic package with different capability requirements. Report gaps from its manifest and observed engine support.
 - [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
@@ -77,6 +77,10 @@ python3 -B -m unittest -v tests.test_experience_contracts
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
 
 - 2026-12-23 · Implemented `scripts/lightweight_shadow.py`, synthetic fixture `examples/runtimes/lightweight-shadow.json`, and `tests/test_lightweight_shadow.py`. Verified offline with `RecordingShadowAdapter` (`live_execution: "not_performed"`): untrusted APK refusal with zero adapter calls, distinct engine probes/configs with no fallback, ABI/service/split/secondary-process preclassification, divergence/false-pass reporting, guaranteed `finally:` root cleanup with sentinel survival on adapter failure, project independence (`org.acme.parceltracker`), and opt-in `decision_summary` (`defer`/`stop`, excluded from release gates). Live Google CLI and aglose host execution remain untested in this offline harness.
+
+### 2026-12-24 · Release review · v0.4.0
+
+Reopened the go or stop decision. The tool can recommend `stop` or `defer`, but nobody has recorded a decision with measured limits. Next: record one. A stop decision moves this plan to `Deferred`.
 
 ## References
 

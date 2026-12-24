@@ -98,7 +98,7 @@ cargo build --locked
 ASHNAZG_BIN="$PWD/target/debug/ashnazg" python3 -B -m unittest tests.test_explore_android tests.test_explore_android_cli tests.test_integration
 ```
 
-The loopback checks exercise real host authentication and a simulated guest. The [Android integration check](../../scripts/integration.py) requires Home → Details → Empty on the [native example](../../examples/exploration/android.json) with two taps. See the hosted integration artifacts for device evidence. Replace `Unreleased` when a release is assigned.
+The loopback checks exercise real host authentication and a simulated guest. The [Android integration check](../../scripts/integration.py) requires Home → Details → Empty on the [native example](../../examples/exploration/android.json) with two taps. See the hosted integration artifacts for device evidence.
 
 ## References
 

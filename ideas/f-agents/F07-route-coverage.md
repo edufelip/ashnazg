@@ -6,12 +6,12 @@ Label each step by whether it used a UI control, fixture helper or service API. 
 
 | Tracking | Value |
 | --- | --- |
-| Status | Implemented |
+| Status | In review |
 | Priority | Later |
 | Effort | M · 4–10 days |
 | Version added | v0.4.0 |
 | Date added | 2026-12-24 |
-| Evidence | tests/test_experience_route_coverage.py |
+| Evidence | [tests/test_experience_route_coverage.py](../../tests/test_experience_route_coverage.py) |
 
 **Required when implementing F07.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -53,7 +53,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [x] In `tests/test_experience_route_coverage.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [x] Extend an opt-in assertion companion file with required route such as ui, fixture_setup or service_read. Validate step IDs against the frozen flow and reject unknown routes.
 4. [x] Record route at the actual adapter boundary, never from an agent claim. Keep data seeding distinct from user input. Compare route and outcome as separate dimensions.
-5. [x] Make a direct service write and a real Save tap reach the same final fixture state. Show which route was used for each goal and reject shortcuts in UI-required cases.
+5. [ ] Make a direct service write and a real Save tap reach the same final fixture state. Show which route was used for each goal and reject shortcuts in UI-required cases.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
@@ -75,6 +75,10 @@ python3 -B -m unittest -v tests.test_experience_flight_recorder
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
 
 - 2026-12-24 · Implemented pure in-memory evaluator `scripts/experience/route_coverage.py` with `load_request` / `write_report_atomic` (symlink ancestor check, `O_NOFOLLOW`, `S_ISREG`, 1 MiB cap, `parse_constant`, duplicate JSON key rejection, `fd_open` cleanup, `fchmod(0o600)`, `fsync`, `os.replace`), strict `schema: 1` validation, secret-key/literal/token-prefix rejection, adapter-boundary route proof separated from outcome proof, worked-example fixture `examples/agents/route-coverage.json`, and fail-then-pass tests `tests/test_experience_route_coverage.py`. Live device execution was not performed (`live_execution: "not_performed"`).
+
+### 2026-12-24 · Release review · v0.4.0
+
+Reopened step 5. Both routes are synthetic records. No Save button was tapped. Next: record a real tap and a service write that reach the same fixture state.
 
 ## References
 

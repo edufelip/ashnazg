@@ -6,12 +6,12 @@ Check invariants throughout a journey, including between screens and at completi
 
 | Tracking | Value |
 | --- | --- |
-| Status | Implemented |
+| Status | In review |
 | Priority | Later |
 | Effort | M · 4–10 days |
 | Version added | v0.4.0 |
 | Date added | 2026-12-24 |
-| Evidence | `tests/test_experience_transient_privacy.py` |
+| Evidence | [tests/test_experience_transient_privacy.py](../../tests/test_experience_transient_privacy.py) |
 
 **Required when implementing B07.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -52,7 +52,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [x] In `tests/test_experience_transient_privacy.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [x] Seed user-specific opaque marker IDs and a declared switch boundary. Collect only frame identity, visible marker IDs and timestamps from the controlled test renderer. Keep raw personal screens out.
 4. [x] Scan every observed frame between logout and settled next profile. Fail on forbidden prior-owner content, retain the first offending frame ID and report dropped sampling intervals.
-5. [x] Exercise a synthetic sequence and a debug-build capture with an injected one-frame leak. State the sample rate and coverage so an unsampled transition cannot establish continuous safety.
+5. [ ] Exercise a synthetic sequence and a debug-build capture with an injected one-frame leak. State the sample rate and coverage so an unsampled transition cannot establish continuous safety.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
@@ -74,6 +74,10 @@ python3 -B -m unittest -v tests.test_experience_flight_recorder
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
 
 - **2026-12-24** · Implemented offline transient privacy evaluator (`scripts/experience/transient_privacy.py`), worked-example fixture (`examples/outcomes/transient-privacy.json`), and unit suite (`tests/test_experience_transient_privacy.py`). Verified fail-then-pass TDD: initial run failed with `ImportError` before implementation; after implementation, `timeout 60s python3 -B -m unittest -v tests.test_experience_transient_privacy` passed (14 tests) and `timeout 60s python3 -B -m unittest -v tests.test_experience_flight_recorder` passed (14 tests). Covers compact worked example, timestamped synthetic and `debug_capture` sequences, observation gap detection with `inconclusive` verdict (`continuous_safety_proven: false`), sample rate and coverage reporting, project-independent opaque aliases/markers, secret/symlink/oversized input hardening, and determinism with no network or subprocess calls. Live device/renderer capture remains untested (`live_execution: "not_performed"`).
+
+### 2026-12-24 · Release review · v0.4.0
+
+Reopened step 5. The `debug_capture` test relabels a synthetic sequence. No debug build was recorded. Next: capture an injected one-frame leak from a debug build.
 
 ## References
 

@@ -11,7 +11,7 @@ Estimate queue wait versus an optional remote job. Require a cost cap and a revi
 | Effort | M · 4–10 days |
 | Version added | v0.4.0 |
 | Date added | 2026-12-24 |
-| Evidence | tests/test_experience_overflow_plan.py |
+| Evidence | [tests/test_experience_overflow_plan.py](../../tests/test_experience_overflow_plan.py) |
 
 **Required when implementing N06.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 

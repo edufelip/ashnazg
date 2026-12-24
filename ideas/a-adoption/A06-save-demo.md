@@ -6,7 +6,7 @@ Ship a toy app whose UI says Saved without recording a change. Let a new user ca
 
 | Tracking | Value |
 | --- | --- |
-| Status | Implemented |
+| Status | In review |
 | Priority | Next |
 | Effort | S · 1–3 days |
 | Version added | v0.4.0 |
@@ -52,12 +52,12 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [x] In `tests/test_experience_save_demo.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [x] Create an empty records collection and an unrelated actor’s record in a temporary fixture. Have the fake UI display Saved and return 200 in every mode. Commit only in persist mode. For unavailable mode, disable the independent observer.
 4. [x] Close the writer and reopen the fixture with an independent reader. Call the outcome and forbidden-change checks. Feed their records to the terminal explanation. Mark the simulation explicitly.
-5. [x] Document one offline demo invocation per mode. Verify healthy, failed and inconclusive results in that order. Have a new operator repeat the example on a clean prepared checkout.
+5. [ ] Document one offline demo invocation per mode. Verify healthy, failed and inconclusive results in that order. Have a new operator repeat the example on a clean prepared checkout.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [x] **Acceptance** · A user unfamiliar with the repo can show both a true pass and a false success in ten minutes on a prepared host.
+- [ ] **Acceptance** · A user unfamiliar with the repo can show both a true pass and a false success in ten minutes on a prepared host.
 - [x] **Failure case** · When the fixture reader is disabled, neither a toast nor repeated HTTP successes may turn the outcome green.
 - [x] **[Project independence](../README.md#project-independence)** · Repeat the demo with an unrelated record type and a string key. Both fixtures must show the same three verdicts.
 - [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
@@ -87,6 +87,10 @@ exit 1 despite `Saved` toast and simulated HTTP 200), and `unavailable` -> `inco
 even after 5 simulated HTTP 200 responses). Confirmed identical verdicts for an unrelated
 `invoices` record type with string key `inv-2026-09` and zero network or subprocess calls.
 Simulated offline only; an external new-operator walkthrough has not yet been recorded.
+
+### 2026-12-24 · Release review · v0.4.0
+
+Reopened step 5 and the acceptance check. Nobody new to the repository has repeated the demo. Next: record one timed walkthrough on a prepared host.
 
 ## References
 

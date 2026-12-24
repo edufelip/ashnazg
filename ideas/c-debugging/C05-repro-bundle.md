@@ -6,7 +6,7 @@ Bundle the smallest allowed input recipe, expected state, pinned dependencies an
 
 | Tracking | Value |
 | --- | --- |
-| Status | Implemented |
+| Status | In review |
 | Priority | Next |
 | Effort | M · 4–10 days |
 | Version added | v0.4.0 |
@@ -54,12 +54,12 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [x] In `tests/test_repro_bundle.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [x] Start from the approved artifact inventory. Include a frozen flow and seed, tool revisions and allowlisted relative paths. Record private dependencies by opaque alias and digest only.
 4. [x] Write a deterministic archive with size and member-count limits. Verify all entries before extraction in a new private directory. Reject path escapes, links, duplicate members and mismatches.
-5. [x] Provide inspect-only behavior by default. On a second clean checkout show missing inputs and allow offline replay of the synthetic fixture. Any live reproduction must receive a fresh run ID and explicit scope.
+5. [ ] Provide inspect-only behavior by default. On a second clean checkout show missing inputs and allow offline replay of the synthetic fixture. Any live reproduction must receive a fresh run ID and explicit scope.
 6. [x] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
 
 ## Verification
 
-- [x] **Acceptance** · Reopen on a clean PC. Missing private APKs produce a precise request and no substitute build runs.
+- [ ] **Acceptance** · Reopen on a clean PC. Missing private APKs produce a precise request and no substitute build runs.
 - [x] **Failure case** · An absent APK gives a missing-input reason without fetching one. A tampered member rejects the entire bundle before any file is installed.
 - [x] **[Project independence](../README.md#project-independence)** · Export under one temporary root and import under another with no original repository. List only declared missing dependencies.
 - [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
@@ -76,6 +76,10 @@ python3 -B -m unittest -v tests.test_experience_replay
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
 
 - **2026-12-23** · Implemented [`scripts/repro_bundle.py`](../../scripts/repro_bundle.py) (`ReproBundleAdapter`, `LocalArchiveAdapter`, `run`) and [`tests/test_repro_bundle.py`](../../tests/test_repro_bundle.py). Verified offline unit and cross-directory archive round-trip tests with `timeout 60s python3 -B -m unittest -v tests.test_repro_bundle tests.test_experience_replay` (21/21 passed, exit 0). Live cross-machine reproduction and real device execution remain untested; status set to `In review` / `Unreleased`.
+
+### 2026-12-24 · Release review · v0.4.0
+
+Reopened step 5 and the acceptance check. The round trip used two directories on one machine. Next: import the package from a second clean checkout, then on a clean PC.
 
 ## References
 
