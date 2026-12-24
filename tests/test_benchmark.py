@@ -2,6 +2,7 @@ import math
 import hashlib
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from scripts.benchmark import (adb_metadata, assert_action_result, assert_fixture_snapshot,
