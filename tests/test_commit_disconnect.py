@@ -33,7 +33,6 @@ class RecordingAdapter:
         self.driver_writes, self.fail_at, self.cleanup = driver_writes, fail_at, cleanup
         self.calls = []
         self.reconnected = False
-        self.sentinel = "untouched"
 
     def _call(self, name):
         self.calls.append(name)
@@ -171,7 +170,6 @@ class CommitDisconnectTests(unittest.TestCase):
         self.assertEqual((report["outcome"], report["reasons"]), ("inconclusive", ["adapter_error:RuntimeError"]))
         self.assertEqual(adapter.calls, ["setup_session", "submit_edit", "wait_fault", "read_commits",
                                          "observe", "reconnect", "cleanup_session"])
-        self.assertEqual(adapter.sentinel, "untouched")
         self.assertTrue(report["cleanup_verified"])
 
     def test_unverified_cleanup_cannot_pass(self):

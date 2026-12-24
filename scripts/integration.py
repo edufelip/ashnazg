@@ -1014,8 +1014,7 @@ def verify_live_android_exploration(binary: str, harness: DeviceHarness, root: P
 
 def verify_live_notes(client: RpcClient, harness: DeviceHarness, artifact_dir: Path) -> dict:
     """Check saved data, lost connections, process death, detours and routes on the notes fixture."""
-    # That module imports this one, and this file normally runs as __main__.
-    from scripts import android_notes
+    from scripts import android_notes  # it imports this module
     try:
         report = android_notes.verify(harness, client, artifact_dir)
     except RuntimeError as exc:
@@ -1240,4 +1239,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # `android_notes` imports this file by name. Run that copy, so both sides share one set of classes.
+    from scripts import integration
+    raise SystemExit(integration.main())

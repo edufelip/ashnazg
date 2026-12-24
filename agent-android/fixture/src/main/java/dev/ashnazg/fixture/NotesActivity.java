@@ -85,7 +85,8 @@ public final class NotesActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        store.close();
+        if (sync != null) sync.close();
+        else store.close();
         super.onDestroy();
     }
 

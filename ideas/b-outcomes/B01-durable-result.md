@@ -109,6 +109,19 @@ failed. With `collateral-delete` the note persisted and the deletion of B's
 note 17 was named. Without an observation the result was inconclusive.
 Physical devices and other apps were not tested.
 
+### 2026-12-24 · Review corrections · Unreleased
+
+The live check above did not prove what it claimed. It counted any row for note
+17 without comparing the text, and it read the reopened screen without judging
+it, so an app that saved other text or lost the note on restart would have
+passed. Now the stored text must match. The app is opened in a new process first,
+that screen must show the text too, and only then is the database copied.
+
+[Tests](../../tests/test_android_notes.py) run the real check against an
+in-memory app that saves other text, forgets the note on restart or shows
+nothing after it. All three fail. The live run was repeated on the same emulator
+and gave the expected result in all four cases.
+
 ## References
 
 - [AndroidWorld](https://arxiv.org/abs/2405.14573) — Parameterized tasks and programmatic rewards.

@@ -92,6 +92,22 @@ both cuts. The driver tapped Save once. `resend-new-operation` failed with
 the service through `adb reverse`, so a real radio or network change was not
 tested.
 
+### 2026-12-24 · Review corrections · Unreleased
+
+- The live check read the edit only from the screen, and ignored whose note the
+  service had stored. Now the app's database and its screen must both hold the
+  edit, and a commit for another owner is unexpected.
+- Any error while waiting used to count as a stuck edit. Only a real timeout does
+  now. Healthy and stuck apps get the same 8 seconds.
+- A failure during setup or cleanup, or Ctrl-C, could leave the `adb reverse`
+  forward behind. Each step is now undone even if another one fails.
+- For step 6, the sentinel is another tool's forward on the same phone. It is
+  still there after every injected failure in
+  [the live check's tests](../../tests/test_android_notes.py).
+
+The live run was repeated on the same emulator. All five cases gave the expected
+result.
+
 ## References
 
 - [Shopify · Toxiproxy](https://github.com/shopify/toxiproxy) — Controlled network degradation.

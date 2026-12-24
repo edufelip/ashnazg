@@ -4,6 +4,7 @@ import json
 from contextlib import redirect_stdout
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from scripts import process_restore
 
@@ -82,7 +83,6 @@ class RestoreTests(unittest.TestCase):
 
     def test_an_adapter_failure_after_setup_still_cleans_up(self):
         app = process_restore.SyntheticApp()
-        app.sentinel = "untouched"
 
         def broken(session):
             app.calls.append("lose_process")
@@ -93,7 +93,13 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual((report["outcome"], report["reasons"]), ("inconclusive", ["process_death:adapter_error:OSError"]))
         self.assertEqual(app.calls, ["setup_session", "open_draft", "observe", "background", "lose_process",
                                      "cleanup_session"])
-        self.assertEqual((app.sentinel, report["cleanup_verified"]), ("untouched", True))
+        self.assertTrue(report["cleanup_verified"])
+
+    def test_ctrl_c_still_cleans_up(self):
+        app = process_restore.SyntheticApp()
+        with patch.object(app, "background", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.run_with(adapter=app)
+        self.assertEqual(app.calls[-1], "cleanup_session")
 
     def test_unverified_cleanup_cannot_pass(self):
         app = process_restore.SyntheticApp()

@@ -86,6 +86,14 @@ launch started empty. The wrong owner, a lost draft and a submission on
 restore each failed by name. The report keeps a digest of the draft, not its
 text. A process ended by real memory pressure was not tested.
 
+### 2026-12-24 · Review corrections · Unreleased
+
+An empty activity list used to count as "the app left the foreground". Now
+Android must name another app in front. Ctrl-C also stops the fixture. For step 6,
+the [live check's tests](../../tests/test_android_notes.py) refuse any command
+that stops, clears or reads another package. The live run was repeated and all
+four cases gave the expected result.
+
 ## References
 
 - [Hypothesis · stateful testing](https://hypothesis.readthedocs.io/en/latest/stateful.html) — Sequences of rules and invariants.

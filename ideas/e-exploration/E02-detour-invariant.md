@@ -99,6 +99,16 @@ notes 32 and 37 at seed 31, with and without opening Help. With
 31 and 38. Both lists have two items, so a count would not have caught it.
 The detour evaluator received the recorded screens and made both decisions.
 
+### 2026-12-24 · Review corrections · Unreleased
+
+The live check read a missing result list as an empty one, and it never asked
+whether the search was right without the detour. Two runs that both found nothing
+would have passed. A control that is not on screen now has no value, and the
+plain search must return notes 32 and 37. Otherwise the result is inconclusive
+with `wrong_baseline`. [Tests](../../tests/test_android_notes.py) cover a search
+that finds nothing, finds the wrong color or shows no list. The live run was
+repeated and both cases gave the expected result.
+
 ## References
 
 - [Genie · non-crashing Android bugs](https://arxiv.org/abs/2008.03585) — Independent event insertions and metamorphic testing.
