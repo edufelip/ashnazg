@@ -140,10 +140,11 @@ public final class AccessibilityAuditTest {
                 String rule = check.getClass().getSimpleName();
                 Set<ViewHierarchyElement> notRun = new HashSet<>();
                 boolean skippedScreen = false;
+                int found = findings.size();
                 for (AccessibilityHierarchyCheckResult result : check.runCheckOnHierarchy(hierarchy)) {
                     AccessibilityCheckResultType type = result.getType();
                     if (type == AccessibilityCheckResultType.NOT_RUN) {
-                        // Without an element the rule skipped the screen, for example for its Android version.
+                        // Without an element the rule usually skipped the screen, for example for its Android version.
                         if (result.getElement() == null) skippedScreen = true;
                         else notRun.add(result.getElement());
                     } else if (type == AccessibilityCheckResultType.ERROR
@@ -153,8 +154,10 @@ public final class AccessibilityAuditTest {
                                 type.name().toLowerCase(java.util.Locale.ROOT)));
                     }
                 }
-                // A rule that skipped every element checked nothing, so it cannot support "clean".
-                (skippedScreen || notRun.size() >= elements ? notRunRules : evaluatedRules).add(rule);
+                // A rule that skipped every element checked nothing, so it cannot support "clean". A finding
+                // proves that it did run: TextSizeCheck also names no element when one text has no known unit.
+                boolean checkedNothing = skippedScreen || notRun.size() >= elements;
+                (checkedNothing && findings.size() == found ? notRunRules : evaluatedRules).add(rule);
             }
         }
 

@@ -40,6 +40,8 @@ WAIT_SECONDS = 20.0
 DEADLINE_MS = 8_000
 NO_WINDOW = "no active accessibility window"
 MAX_ERROR = 500
+_SQLITE = b"SQLite format 3\0"
+_ONLY_THE_DATABASE = b"\nnotes.db\n"
 _TABLES = {"catalog": "SELECT id, word, color FROM catalog ORDER BY id",
            "notes": "SELECT actor, id, revision, body FROM notes ORDER BY actor, id",
            "submissions": "SELECT sequence, actor, id FROM submissions ORDER BY sequence",
@@ -175,18 +177,20 @@ class NotesDevice:
 
     def database(self) -> dict[str, list[tuple]]:
         """Copy the database off the device and read the copy with a new read-only connection."""
-        def private(*command: str) -> bytes:
-            return self.harness.adb_cmd("exec-out", "run-as", PACKAGE, *command, text=False, timeout=60).stdout
-
         def stable() -> bytes | None:
-            first = private("cat", "databases/notes.db")
-            names = private("ls", "databases").decode().split()
-            # A journal means a write is in progress, so this copy could be torn.
-            return first if names == ["notes.db"] and first == private("cat", "databases/notes.db") else None
+            # One device command reads the file twice, because the app can write again after half a second.
+            # A journal in the listing between them means a write is in progress, so the copy could be torn.
+            raw = self.harness.adb_cmd(
+                "exec-out", f"run-as {PACKAGE} sh -c 'cat databases/notes.db; echo; ls databases; cat databases/notes.db'",
+                text=False, timeout=60).stdout
+            size = (len(raw) - len(_ONLY_THE_DATABASE)) // 2
+            if raw.startswith(_SQLITE) and raw == raw[:size] + _ONLY_THE_DATABASE + raw[:size]:
+                return raw[:size]
+            if raw.startswith(b"run-as:"):  # adb reports no exit code for this command.
+                raise IntegrationFailure(f"the notes database could not be read: {raw[:200].decode(errors='replace').strip()}")
+            return None
 
         data = self._until("a stable notes database", stable)
-        if not data.startswith(b"SQLite format 3\0"):
-            raise IntegrationFailure("the notes database could not be copied")
         self._copies += 1
         path = self.directory / f"notes-{self._copies}.db"
         path.write_bytes(data)
@@ -248,6 +252,13 @@ def check_durable_result(device: NotesDevice) -> list[dict[str, Any]]:
     return results
 
 
+def _reason(exc: BaseException) -> str:
+    """The error's own text and, for a failed command, what the command said."""
+    said = getattr(exc, "stderr", None) or ""
+    said = (said.decode(errors="replace") if isinstance(said, bytes) else said).strip()
+    return f"{exc}: {said}"[:MAX_ERROR] if said else str(exc)[:MAX_ERROR]
+
+
 class _Recorded:
     """Keep the text of each failed step.
 
@@ -268,7 +279,7 @@ class _Recorded:
             try:
                 return step(*arguments)
             except Exception as exc:
-                self.failed_steps.append(f"{name}: {exc}"[:MAX_ERROR])
+                self.failed_steps.append(f"{name}: {_reason(exc)}")
                 raise
         return run
 
@@ -527,7 +538,10 @@ def check_route_coverage(device: NotesDevice) -> list[dict[str, Any]]:
             for index, (used, action) in enumerate(device.events)]})
     wanted = {"service": [["A", 17, "draft-F07"]], "screen": "draft-F07", "pending": "0", "device": ["draft-F07"]}
     if any(state != wanted for state in states.values()):
-        raise IntegrationFailure("the two routes did not reach the same fixture state")
+        # The route says nothing while the result itself is wrong, so report the state each one reached.
+        return [_result(route.replace("_", "-"), {"final_state": wanted},
+                        {"outcome": "failed" if state != wanted else "inconclusive", "reason": "wrong_final_state",
+                         "final_state": state}) for route, state in states.items()]
     decision = route_coverage.evaluate({
         "schema": 1,
         "flow": {"schema": 1, "case_id": "notes.save", "requires": ["ui.tap"],
@@ -562,10 +576,11 @@ def verify(harness: DeviceHarness, client: RpcClient, artifact_dir: Path | None 
     """Run the selected checks. The caller owns the harness, the agent and the device.
 
     If a check stops, the report still holds the ones that finished, with the status `stopped`.
+    `not_run` lists every check without a result, so a run of some checks does not read like a full one.
     """
     report: dict[str, Any] = {"schema": 1, "execution_kind": "live_android_notes", "live_execution": "performed",
                               "api_level": client.call("ping")["apiLevel"], "seed": SEED, "checks": {},
-                              "status": "stopped", "mismatches": []}
+                              "not_run": list(CHECKS), "status": "stopped", "mismatches": []}
     name = None
     try:
         with tempfile.TemporaryDirectory(prefix="ashnazg-notes-") as directory:
@@ -575,12 +590,13 @@ def verify(harness: DeviceHarness, client: RpcClient, artifact_dir: Path | None 
                     started = time.monotonic()
                     cases = CHECKS[name](device)
                     report["checks"][name] = {"seconds": round(time.monotonic() - started, 1), "cases": cases}
+                    report["not_run"].remove(name)
                     report["mismatches"] += [f"{name}/{case['case']}" for case in cases if not case["as_expected"]]
             finally:
                 harness.adb_cmd("shell", "am", "force-stop", PACKAGE, check=False)
         report["status"] = "failed" if report["mismatches"] else "passed"
     except BaseException as exc:
-        report["stopped"] = {"check": name, "error": f"{type(exc).__name__}: {exc}"[:MAX_ERROR]}
+        report["stopped"] = {"check": name, "error": f"{type(exc).__name__}: {_reason(exc)}"}
         raise
     finally:
         if artifact_dir is not None:
@@ -597,8 +613,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, help="directory for live-notes.json")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     args = parser.parse_args(argv)
-    harness = DeviceHarness(local_port=0)
+    harness = None
     try:
+        harness = DeviceHarness(local_port=0)
         harness.wait_for_stable_configuration()
         harness.start(*artifact_apks(args.root))
         client = RpcClient(harness.token, local_port=harness.local_port)
@@ -607,10 +624,11 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             client.close()
     except (IntegrationFailure, RuntimeError, OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
-        print(f"android-notes: {exc}", file=sys.stderr)
+        print(f"android-notes: {_reason(exc)}", file=sys.stderr)
         return 1
     finally:
-        harness.cleanup()
+        if harness is not None:
+            harness.cleanup()
     print(json.dumps(report, indent=2))
     return 0 if report["status"] == "passed" else 1
 

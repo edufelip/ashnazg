@@ -1,6 +1,8 @@
+import io
 import json
 import runpy
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -92,24 +94,30 @@ class NotesDeviceTests(unittest.TestCase):
     def test_the_database_copy_is_never_torn(self):
         old, new = self.database_bytes("old"), self.database_bytes("new")
         # A journal is open, then the file changes between two reads, then it is stable.
-        self.harness.adb_cmd.side_effect = [SimpleNamespace(stdout=item) for item in (
-            old, b"notes.db\nnotes.db-journal\n", old, b"notes.db\n", new, new, b"notes.db\n", new)]
+        self.harness.adb_cmd.side_effect = [SimpleNamespace(stdout=first + b"\n" + names + second) for first, names, second in (
+            (old, b"notes.db\nnotes.db-journal\n", old), (old, b"notes.db\n", new), (old, b"notes.db\n", old + b"x"),
+            (new, b"notes.db\n", new))]
         self.assertEqual(self.device.database()["notes"], [("A", 17, 2, "new")])
-        self.assertEqual(self.harness.adb_cmd.call_count, 8)
+        self.assertEqual(self.harness.adb_cmd.call_count, 4)
 
-    def test_a_copy_that_is_not_a_database_is_refused(self):
-        self.harness.adb_cmd.side_effect = [SimpleNamespace(stdout=item) for item in (
-            b"run-as: package not debuggable", b"notes.db\n", b"run-as: package not debuggable")]
-        with self.assertRaisesRegex(IntegrationFailure, "could not be copied"):
+    def test_a_refused_copy_says_why_at_once_and_an_empty_one_is_waited_for(self):
+        self.harness.adb_cmd.return_value = SimpleNamespace(stdout=b"run-as: package not debuggable: dev.ashnazg.fixture\n")
+        with self.assertRaisesRegex(IntegrationFailure, "could not be read: run-as: package not debuggable"):
             self.device.database()
+        self.assertEqual(self.harness.adb_cmd.call_count, 1)
+        for content in (b"", b"not a database"):
+            self.harness.adb_cmd.return_value = SimpleNamespace(stdout=content + b"\nnotes.db\n" + content)
+            with patch.object(android_notes, "time", Clock()), \
+                    self.assertRaisesRegex(IntegrationFailure, "stable notes database"):
+                self.device.database()
 
 
 class CheckTests(unittest.TestCase):
     """Drive the real checks against an app that can break in ways the Android fixture does not."""
 
     def run_check(self, name, bug="none", prepare=lambda phone: None):
-        with tempfile.TemporaryDirectory() as directory, patch.object(android_notes, "time", Clock()):
-            self.phone = NotesPhone(directory, bug)
+        with tempfile.TemporaryDirectory() as directory, patch.object(android_notes, "time", Clock()) as clock:
+            self.phone = NotesPhone(directory, bug, clock)
             prepare(self.phone)
             device = NotesDevice(self.phone, self.phone, Path(directory))
             try:
@@ -158,6 +166,16 @@ class CheckTests(unittest.TestCase):
             with self.subTest(bug):
                 healthy = self.run_check("commit_disconnect", bug)["none/reconcile"]
                 self.assertEqual((healthy["decision"]["outcome"], healthy["decision"]["reasons"]), ("failed", reasons))
+
+    def test_an_edit_that_needs_some_seconds_to_recover_is_not_stuck(self):
+        for case, result in self.run_check("commit_disconnect", "slow-retry").items():
+            with self.subTest(case):
+                self.assertTrue(result["as_expected"], result["decision"])
+
+    def test_a_failed_command_says_what_adb_said(self):
+        refused = subprocess.CalledProcessError(1, ["adb"], stderr="error: device 'emulator-1' not found\n")
+        results = self.run_check("commit_disconnect", prepare=lambda phone: phone.fail.update({("shell", "am", "start"): refused}))
+        self.assertIn("device 'emulator-1' not found", results["none/reconcile"]["observed"]["failed_steps"][0])
 
     def test_a_broken_connection_to_the_phone_is_not_a_stuck_edit(self):
         def lose_the_screen_while_settling(device, what, *_):
@@ -226,8 +244,17 @@ class CheckTests(unittest.TestCase):
                     device.background()
 
     def test_both_routes_must_store_the_wanted_text(self):
-        with self.assertRaisesRegex(IntegrationFailure, "same fixture state"):
-            self.run_check("route_coverage", "saves-other-text")
+        results = self.run_check("route_coverage", "saves-other-text")
+        for case, stored in (("ui", ["draft-F07!"]), ("service-write", ["draft-F07!"])):
+            with self.subTest(case):
+                self.assertFalse(results[case]["as_expected"])
+                self.assertEqual((results[case]["decision"]["reason"], results[case]["decision"]["final_state"]["device"]),
+                                 ("wrong_final_state", stored))
+        self.assertEqual(results["ui"]["expected"]["final_state"]["device"], ["draft-F07"])
+        # Only the button sends the note for the wrong owner. The direct write is right, but alone it proves nothing.
+        results = self.run_check("route_coverage", "sends-as-other-owner")
+        self.assertEqual({case: (result["as_expected"], result["decision"]["outcome"]) for case, result in results.items()},
+                         {"ui": (False, "failed"), "service-write": (True, "inconclusive")})
 
 
 class RecordedJourneyTests(unittest.TestCase):
@@ -258,7 +285,9 @@ class VerdictTests(unittest.TestCase):
 
     def test_a_defect_caught_for_another_reason_is_a_mismatch(self):
         wanted = {"outcome": "failed", "reasons": ["wrong_owner"]}
-        self.assertEqual(self.verify(process_restore=("wrong-owner", wanted, dict(wanted)))["status"], "passed")
+        report = self.verify(process_restore=("wrong-owner", wanted, dict(wanted)))
+        self.assertEqual((report["status"], report["not_run"]),
+                         ("passed", ["durable_result", "commit_disconnect", "detour", "route_coverage"]))
         for decision in ({"outcome": "failed", "reasons": ["lost_draft"]}, {"outcome": "passed", "reasons": []},
                          {"outcome": "failed"}, {"outcome": "inconclusive", "reasons": ["wrong_owner"]}):
             with self.subTest(decision=decision):
@@ -276,12 +305,19 @@ class VerdictTests(unittest.TestCase):
             report = json.loads((Path(directory) / "live-notes.json").read_text())
         self.assertEqual((report["status"], report["stopped"]), (
             "stopped", {"check": "route_coverage", "error": "IntegrationFailure: no screen"}))
-        self.assertEqual(list(report["checks"]), ["detour"])
+        self.assertEqual((list(report["checks"]), report["not_run"]),
+                         (["detour"], ["durable_result", "commit_disconnect", "process_restore", "route_coverage"]))
 
     def test_the_integration_script_runs_as_the_module_the_checks_import(self):
         with patch("scripts.integration.main", return_value=7) as ran, self.assertRaises(SystemExit) as stopped:
             runpy.run_path(str(Path(android_notes.__file__).with_name("integration.py")), run_name="__main__")
         self.assertEqual((ran.call_count, stopped.exception.code), (1, 7))
+
+    def test_without_a_device_the_cli_gives_one_short_message(self):
+        with patch.object(android_notes, "DeviceHarness", side_effect=RuntimeError("no device")), \
+                patch("sys.stderr", new_callable=io.StringIO) as shown:
+            self.assertEqual(android_notes.main(["--live"]), 1)
+        self.assertEqual(shown.getvalue(), "android-notes: no device\n")
 
     def test_the_cli_needs_an_explicit_live_flag(self):
         with self.assertRaises(SystemExit) as stopped, patch("sys.stderr"):

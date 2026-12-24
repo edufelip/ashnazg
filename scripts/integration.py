@@ -1050,7 +1050,10 @@ def verify_native_audit(harness: DeviceHarness, root: Path, artifact_dir: Path) 
             ("queue", "missing_label", "SpeakableTextPresentCheck", "audit_queue_retry")]:
         raise IntegrationFailure("the accessibility audit did not find exactly the two missing labels: "
                                  f"{report['platforms'][0]['status']}, {report['platforms'][0]['reason']}, {found}")
-    return {"outcome": report["outcome"], "coverage": report["coverage"], "issues": report["issues"]}
+    cleanup = report["platforms"][0]["cleanup"]
+    if cleanup != "verified":
+        raise IntegrationFailure("the accessibility audit did not prove that both of its apps ended")
+    return {"outcome": report["outcome"], "coverage": report["coverage"], "issues": report["issues"], "cleanup": cleanup}
 
 
 def source_metadata(root: Path) -> dict:

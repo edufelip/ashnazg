@@ -286,12 +286,12 @@ class LiveAndroidIntegrationTests(unittest.TestCase):
     AUDIT_APK = "agent-android/fixture/build/outputs/apk/androidTest/debug/fixture-debug-androidTest.apk"
     REQUEST = "examples/accessibility/native-audit-live.json"
 
-    def audit(self, root, **changes):
+    def audit(self, root, cleanup="verified", **changes):
         """Run the audit step with a scripted report. The two seeded labels are the healthy result."""
         findings = [{"screen": screen, "state": "missing_label", "rule": "SpeakableTextPresentCheck", "target": target}
                     for screen, target in (("notes", "audit_notes_save"), ("queue", "audit_queue_retry"))]
         report = {"outcome": "issues_found", "coverage": "complete", "issues": 2, "uncovered": [], "findings": findings,
-                  "platforms": [{"status": "issues", "reason": None}], **changes}
+                  "platforms": [{"status": "issues", "reason": None, "cleanup": cleanup}], **changes}
         harness = Mock(serial="emulator-owned", adb="adb")
         with patch("scripts.native_audit.run", return_value=report) as run:
             try:
@@ -309,7 +309,9 @@ class LiveAndroidIntegrationTests(unittest.TestCase):
                 (root / name).parent.mkdir(parents=True)
                 (root / name).write_text(content)
             result, run, harness = self.audit(root)
-            self.assertEqual(result, {"outcome": "issues_found", "coverage": "complete", "issues": 2})
+            self.assertEqual(result, {"outcome": "issues_found", "coverage": "complete", "issues": 2, "cleanup": "verified"})
+            with self.assertRaisesRegex(IntegrationFailure, "both of its apps ended"):
+                self.audit(root, cleanup="failed")
             self.assertEqual((run.call_args.args[0]["platforms"], run.call_args.kwargs), (["android"], {"live": True}))
             self.assertTrue((root / "artifacts/native-audit-android.json").is_file())
             extra = {"screen": "notes", "state": "corrected", "rule": "SpeakableTextPresentCheck", "target": "audit_notes_save"}

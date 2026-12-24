@@ -106,7 +106,9 @@ tested.
   [the live check's tests](../../tests/test_android_notes.py).
 
 The live run was repeated on the same emulator. All five cases gave the expected
-result.
+result, also after the changes from the second review listed in
+[B01](../b-outcomes/B01-durable-result.md). A test now also covers an app that needs
+six seconds to recover.
 
 ## References
 

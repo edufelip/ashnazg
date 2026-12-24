@@ -98,6 +98,9 @@ The live check compared the two routes with each other. It now compares both wit
 the wanted text in the service, in the app's database and on screen. The live run
 was repeated with the same result.
 
+If a route reaches another state, the report now keeps both states instead of
+stopping with a message.
+
 ## References
 
 - [MobileWorld](https://arxiv.org/abs/2512.19432) — User interaction and tool-augmented evaluation.
