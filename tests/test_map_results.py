@@ -73,6 +73,7 @@ class RecordingMapAdapter:
         post_pan_viewport: dict[str, float] | None = None,
         initial_gen: int = 1,
         post_pan_gen: int = 2,
+        after_observe_gen: int | None = None,
         pages: list[dict[str, object]] | None = None,
         detail_map: dict[object, object] | None = None,
         tiles_sequence: list[dict[str, object] | None] | None = None,
@@ -86,6 +87,7 @@ class RecordingMapAdapter:
         self._post_pan_viewport = copy.deepcopy(post_pan_viewport or _region_b())
         self._initial_gen = initial_gen
         self._post_pan_gen = post_pan_gen
+        self._after_observe_gen = after_observe_gen
         self._panned = False
         self._pages = copy.deepcopy(
             pages
@@ -122,7 +124,10 @@ class RecordingMapAdapter:
         self.calls.append(("observe_viewport", str(handle["run_id"])))
         self._maybe_fail("observe_viewport")
         vp = self._post_pan_viewport if self._panned else self._initial_viewport
-        gen = self._post_pan_gen if self._panned else self._initial_gen
+        if self._panned:
+            gen = self._post_pan_gen if self._after_observe_gen is None else self._after_observe_gen
+        else:
+            gen = self._initial_gen
         return {**copy.deepcopy(vp), "query_generation": gen}
 
     def pan_to(self, handle: dict[str, object], target_viewport: dict[str, object]) -> dict[str, object]:
@@ -544,6 +549,116 @@ class MapResultsTests(unittest.TestCase):
         self.assertEqual(result["displayed"], [])
         self.assertEqual(result["checks"]["detail_selection"], "not_applicable")
         self.assertNotIn("select_result", [c[0] for c in adapter.calls])
+
+    def test_trigger_refresh_regressing_query_generation_fails_closed(self) -> None:
+        req = _base_request(
+            refresh_mode="button",
+            refresh_control_id="search-this-area",
+            selected_result_id=21,
+        )
+
+        class RegressingRefreshAdapter(RecordingMapAdapter):
+            def observe_viewport(self, handle: dict[str, object]) -> dict[str, object]:
+                self.calls.append(("observe_viewport", str(handle["run_id"])))
+                if not self._panned:
+                    return {**copy.deepcopy(self._initial_viewport), "query_generation": 1}
+                return {**copy.deepcopy(self._post_pan_viewport), "query_generation": 1}
+
+        adapter = RegressingRefreshAdapter(
+            initial_gen=1,
+            post_pan_gen=2,
+            refresh_response={"refreshed": True, "query_generation": 1},
+            pages=[
+                {
+                    "page": 1,
+                    "items": [21, 22],
+                    "total_count": 2,
+                    "next_page": None,
+                    "query_generation": 1,
+                }
+            ],
+        )
+        result = map_results.run(req, adapter, live=False)
+        self.assertEqual(result["outcome"], "failed")
+        self.assertEqual(result["query_generation"], 2)
+        self.assertEqual(result["results_query_generation"], 1)
+        self.assertIs(result["refresh_completed"], False)
+        self.assertEqual(result["checks"]["list_refresh"], "failed")
+        self.assertEqual(result["reason"], "list_refresh_failed")
+
+    def test_trigger_refresh_below_initial_generation_fails_even_when_pan_regressed(self) -> None:
+        req = _base_request()
+        req["refresh_mode"] = "button"
+        req["refresh_control_id"] = "btn_search_area"
+        adapter = RecordingMapAdapter(
+            initial_gen=5,
+            post_pan_gen=3,
+            after_observe_gen=5,
+            refresh_response={"refreshed": True, "query_generation": 4},
+            pages=[
+                {
+                    "page": 1,
+                    "items": [21, 22],
+                    "total_count": 2,
+                    "next_page": None,
+                    "query_generation": 5,
+                }
+            ],
+        )
+        result = map_results.run(req, adapter, live=False)
+        self.assertEqual(result["outcome"], "failed")
+        self.assertIs(result["refresh_completed"], False)
+        self.assertEqual(result["query_generation"], 5)
+        self.assertEqual(result["checks"]["list_refresh"], "failed")
+        self.assertEqual(result["reason"], "list_refresh_failed")
+
+    def test_non_contiguous_next_page_jump_fails_pagination(self) -> None:
+        adapter = RecordingMapAdapter(
+            pages=[
+                {
+                    "page": 1,
+                    "items": [21],
+                    "total_count": 2,
+                    "next_page": 3,
+                    "query_generation": 2,
+                },
+                {
+                    "page": 3,
+                    "items": [22],
+                    "total_count": 2,
+                    "next_page": None,
+                    "query_generation": 2,
+                },
+            ]
+        )
+        result = map_results.run(_base_request(), adapter, live=False)
+        self.assertEqual(result["outcome"], "failed")
+        self.assertFalse(result["pagination_complete"])
+        self.assertEqual(result["checks"]["list_refresh"], "failed")
+        self.assertEqual(result["reason"], "list_refresh_failed")
+        self.assertNotIn(("list_results", "3"), adapter.calls)
+
+    def test_cli_sanitizes_unknown_keys_and_errors_to_stderr(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            unknown_key = "PRIVATE_LEAKED_KEY_98765"
+            cfg = tmp / "unknown.json"
+            cfg.write_text(json.dumps({"schema": 1, unknown_key: "val"}), encoding="utf-8")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = map_results.main([str(cfg)])
+            self.assertEqual(code, 2)
+            raw_err = err.getvalue()
+            self.assertNotIn(unknown_key, raw_err)
+            parsed = json.loads(raw_err)
+            self.assertEqual(
+                parsed,
+                {
+                    "schema": 1,
+                    "status": "failed",
+                    "error": "invalid map-results request",
+                },
+            )
 
 
 if __name__ == "__main__":

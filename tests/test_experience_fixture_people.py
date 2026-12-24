@@ -423,6 +423,77 @@ class TestFixturePeople(unittest.TestCase):
             with self.assertRaises(ValueError):
                 fixture_people.hydrate_platform_store(report, platform="android", workspace_root=link_dir)
 
+    def test_hydrate_reset_preserves_store_on_atomic_write_failure(self) -> None:
+        report = fixture_people.evaluate(
+            {
+                "schema": 1,
+                "seed": 17,
+                "namespace": "sandbox",
+                "actors": ["W", "A"],
+                "resources": ["R"],
+                "owner": ["W", "R"],
+                "grants": [["A", "R"]],
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "stores"
+            receipt = fixture_people.hydrate_platform_store(
+                report, platform="android", workspace_root=root
+            )
+            store_path = Path(receipt["store_path"])
+            original = store_path.read_text(encoding="utf-8")
+
+            with mock.patch.object(
+                fixture_people,
+                "_write_json_private_atomic",
+                side_effect=OSError("disk full"),
+            ):
+                with self.assertRaises(OSError):
+                    fixture_people.hydrate_platform_store(
+                        report, platform="android", workspace_root=root, reset=True
+                    )
+
+            self.assertTrue(store_path.exists())
+            self.assertEqual(store_path.read_text(encoding="utf-8"), original)
+
+    def test_substring_secret_key_rejected(self) -> None:
+        base = {
+            "schema": 1,
+            "seed": 17,
+            "namespace": "sandbox",
+            "actors": ["W", "A"],
+            "resources": ["R"],
+            "owner": ["W", "R"],
+            "grants": [["A", "R"]],
+        }
+        with self.assertRaises(ValueError):
+            fixture_people.evaluate(dict(base, roles={"W": "reader", "my_api_key": "x"}))
+        with self.assertRaises(ValueError):
+            fixture_people.evaluate(dict(base, roles={"W": "reader", "user_token": "x"}))
+
+    def test_relative_path_inside_symlinked_ancestor_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            real_dir = root / "real_dir"
+            real_dir.mkdir()
+            req_file = real_dir / "request.json"
+            req_file.write_text("{}", encoding="utf-8")
+            link_dir = root / "link_dir"
+            os.symlink(real_dir, link_dir)
+
+            prev_cwd = os.getcwd()
+            try:
+                os.chdir(root)
+                with self.assertRaises(ValueError):
+                    fixture_people.load_request("link_dir/request.json")
+                with mock.patch("os.getcwd", return_value=str(link_dir)):
+                    with self.assertRaises(ValueError):
+                        fixture_people._reject_symlink_ancestors(Path("request.json"))
+                    with self.assertRaises(ValueError):
+                        fixture_people.load_request("request.json")
+            finally:
+                os.chdir(prev_cwd)
+
 
 if __name__ == "__main__":
     unittest.main()

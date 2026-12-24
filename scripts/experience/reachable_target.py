@@ -195,6 +195,44 @@ def _rect_area(rect: Rect) -> float:
     return max(0.0, rect[2] - rect[0]) * max(0.0, rect[3] - rect[1])
 
 
+def _max_merged_span(intervals: list[tuple[float, float]]) -> float:
+    if not intervals:
+        return 0.0
+    intervals.sort()
+    cur_start, cur_end = intervals[0]
+    best = cur_end - cur_start
+    for start, end in intervals[1:]:
+        if start <= cur_end + _EPS:
+            if end > cur_end:
+                cur_end = end
+        else:
+            best = max(best, cur_end - cur_start)
+            cur_start, cur_end = start, end
+    return max(best, cur_end - cur_start)
+
+
+def _max_contiguous_spans(rects: list[Rect]) -> tuple[float, float]:
+    if not rects:
+        return 0.0, 0.0
+    xs = sorted({x for r in rects for x in (r[0], r[2])})
+    ys = sorted({y for r in rects for y in (r[1], r[3])})
+    max_height = 0.0
+    for i in range(len(xs) - 1):
+        x1, x2 = xs[i], xs[i + 1]
+        if x2 - x1 <= _EPS:
+            continue
+        y_intervals = [(r[1], r[3]) for r in rects if r[0] <= x1 + _EPS and r[2] >= x2 - _EPS]
+        max_height = max(max_height, _max_merged_span(y_intervals))
+    max_width = 0.0
+    for j in range(len(ys) - 1):
+        y1, y2 = ys[j], ys[j + 1]
+        if y2 - y1 <= _EPS:
+            continue
+        x_intervals = [(r[0], r[2]) for r in rects if r[1] <= y1 + _EPS and r[3] >= y2 - _EPS]
+        max_width = max(max_width, _max_merged_span(x_intervals))
+    return max_width, max_height
+
+
 def _format_rect(rect: Rect) -> list[int | float]:
     return [
         _round_num(rect[0]),
@@ -380,14 +418,21 @@ def _normalize_action_probe(raw: Any) -> dict[str, bool] | None:
     missing = _ACTION_PROBE_KEYS - set(raw)
     if missing:
         raise ValueError(f"action_probe missing required keys: {', '.join(sorted(missing))}")
+    permitted = _strict_bool(raw["permitted"], "action_probe.permitted")
+    fresh_action_issued = _strict_bool(
+        raw["fresh_action_issued"], "action_probe.fresh_action_issued"
+    )
+    expected_ui_change_observed = _strict_bool(
+        raw["expected_ui_change_observed"], "action_probe.expected_ui_change_observed"
+    )
+    if not permitted and fresh_action_issued:
+        raise ValueError(
+            "fresh_action_issued cannot be true when action_probe.permitted is false"
+        )
     return {
-        "permitted": _strict_bool(raw["permitted"], "action_probe.permitted"),
-        "fresh_action_issued": _strict_bool(
-            raw["fresh_action_issued"], "action_probe.fresh_action_issued"
-        ),
-        "expected_ui_change_observed": _strict_bool(
-            raw["expected_ui_change_observed"], "action_probe.expected_ui_change_observed"
-        ),
+        "permitted": permitted,
+        "fresh_action_issued": fresh_action_issued,
+        "expected_ui_change_observed": expected_ui_change_observed,
     }
 
 
@@ -508,8 +553,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
 
     remaining.sort(key=lambda r: (r[1], r[0], r[3], r[2]))
     visible_area = sum(_rect_area(r) for r in remaining)
-    visible_width = max((r[2] - r[0] for r in remaining), default=0.0)
-    visible_height = max((r[3] - r[1] for r in remaining), default=0.0)
+    visible_width, visible_height = _max_contiguous_spans(remaining)
 
     if visible_area <= _EPS:
         return {
@@ -632,7 +676,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
 
 
 def _check_no_symlink_ancestors(path: Path) -> None:
-    current = path.parent
+    current = Path(os.path.abspath(str(path))).parent
     while current != current.parent:
         if current.is_symlink():
             raise ValueError("input parent must not be a symlink")
