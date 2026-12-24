@@ -190,10 +190,10 @@ its last result is written. A file that cannot load is listed only with
 
 - `explain` and `timeline` did not know the new outcomes. An unplanned failure or a
   failed Apple suite was `failed` in the import and `passed` in `explain`. Both now
-  need the import itself to be `passed`. The tests chain the real commands.
+  use what the import recorded. The tests chain the real commands.
 - An Apple suite, bundle or plan with the result `unknown`, `Skipped` or
   `Expected Failure`, or without one, was ignored if its tests passed. It is listed
-  in `unconfirmed_suites` now, and the import is at best `inconclusive`.
+  in `unconfirmed` now, and the import is at best `inconclusive`.
 - A JUnit element that is not supported, such as `rerunFailure`, was ignored. So were
   the totals of the whole report and of skipped tests. Such a file is rejected now.
 - A web page in Jest's console output made the importer reject the file, because the
@@ -203,6 +203,20 @@ its last result is written. A file that cannot load is listed only with
 
 29 deliberate faults in the changed parts are each caught by a test. The Apple and
 `rerunFailure` cases are synthetic.
+
+### 2026-12-24 · Third review · Unreleased
+
+- `timeline` still said `passed` when a declared Detox report was missing. That hid a
+  failed first run in the real recovered example. It also accepted a request that
+  replaced a failed cleanup. Any gap that is not another planned case now blocks a pass.
+  40,000 random imports gave 2,930 passes, and the import supported each one.
+- `explain` gave no reason for such a gap. It now names every one.
+- A planned name with an `@` or seven digits did not match in structured records, in
+  the XCTest summary, or directly in `expected_cases`. All formats now use the same
+  fixed ID.
+- An unplanned test with an unknown result, such as a canceled Maestro flow, was only
+  named. It is listed in `unconfirmed` now, and the import is at best `inconclusive`.
+- A file saved by v0.4.0 was still explained as `passed`. It is `inconclusive` now.
 
 ## References
 

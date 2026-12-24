@@ -76,12 +76,15 @@ or build type manifests that can change the launch activity. The scripts of the
 root project, of parent projects such as `:apps` in `:apps:phone`, and of modules
 that configure another project count for every module.
 
-A module that names its plugin only through a version catalog, such as
-`alias(libs.plugins.android.library)`, may be an app too. So may a module that
-includes another script. Without `--module`, the result is then `incomplete`.
+Another module may be an app too if it includes another script, or if its plugin was
+not recognized and its script mentions Android, such as
+`alias(libs.plugins.android.library)`. Without `--module`, the result is then
+`incomplete`. A plugin that was not recognized in any other module is only listed
+under `review`.
 
 Package scripts that seem to show a password or a token are listed without their
-command. The check looks for common names and formats, so it can miss one.
+command. The check looks for common names and formats, so it can miss one, and it can
+also withhold an ordinary command.
 
 It reads `settings.gradle`, `build.gradle` (Groovy and Kotlin),
 `AndroidManifest.xml`, `package.json` and `app.json`. Links, dot folders, `build`
@@ -92,7 +95,7 @@ and `node_modules` are not followed. `gradle.properties`, `local.properties` and
 
 - manifests inside dependencies, which can add another launcher activity
 - variants or values that a published plugin adds. A plugin that was not checked
-  is listed as `other_plugin`, but does not block the profile.
+  is listed as `other_plugin` or `version_catalog`, but does not block the profile.
 - helpers called from `buildSrc` (listed as `project_build_code`)
 - changes that an included script or a plugin in one module makes to another module.
   They are listed for their own module only.
@@ -164,12 +167,14 @@ Without `executions`, a Detox import is at best `inconclusive`.
   `name-3f2a9c0d1e4b5a67`. In `case_map` you can use either the original name or
   that ID. Any other name is copied as it is.
 - jest-junit lists a `test.todo` like a pass but leaves it out of the suite's
-  total. Such a case is `inconclusive`.
+  total. Such a case is `inconclusive`. If the report does not show which test it was,
+  every pass in that suite is `inconclusive`.
 - An Apple test passes only if its own result is `Passed`, whatever its
   repetitions, arguments or configurations say.
 - An Apple suite, bundle or plan that did not pass although no test in it explains
   why is listed. If it failed, the import is `failed` (`unexpected_failures`).
-  Otherwise it is at best `inconclusive` (`unconfirmed_suites`).
+  Otherwise it is at best `inconclusive` (`unconfirmed`). The same holds for a test
+  you did not plan whose result is unknown, such as a canceled Maestro flow.
 - Unknown statuses, unknown Apple node types and results from more than one Apple
   destination are never counted as passes.
 - Missing cleanup stays `unknown`, and an import is never a verified native pass
@@ -179,12 +184,20 @@ Without `executions`, a Detox import is at best `inconclusive`.
 - A JUnit file is rejected if its suites are nested, if it holds an element that is
   not supported, or if a total announces more tests, failures, errors or skipped
   tests than are listed.
-- `explain` and `timeline` accept a saved import, and never call it `passed` unless
-  the import itself did.
-- These rules are stricter than in v0.4.0. A failure in a test you did not plan makes
-  the import `failed` even if the runner exited 0. A single Detox report without
-  `executions` went from `passed` to `inconclusive`. One name twice in a file went
-  from `recovered` to `incomplete`. The JUnit rejections above are also new.
+- `explain` accepts a saved import and never calls it `passed` unless the import
+  itself did. `timeline` looks at one planned case. Another planned case does not
+  change its result, but anything that could hide a result of this one does, such as a
+  missing report, a failure in a test you did not plan, or a failed cleanup.
+- A file saved by v0.4.0 is at best `inconclusive` in both, because it does not hold
+  everything they check. Import the report again.
+- These rules are stricter than in v0.4.0:
+  - A failure in a test you did not plan makes the import `failed`, even if the runner
+    exited 0.
+  - A single Detox report without `executions` went from `passed` to `inconclusive`. So
+    did a `test.todo`, and a Maestro flow with a status such as `CANCELED`.
+  - One name twice in a file went from `recovered` to `incomplete`. A repetition you did
+    not plan (`unplanned_replicas`) is `incomplete` too.
+  - The JUnit rejections above are new.
 - Pass `--out PATH` to save the sidecar. It must be outside a native bundle
   directory.
 
@@ -929,6 +942,8 @@ agent gets the task text, the seed, its budget and the tools for that task.
   write needs `refused`, the tool and error the agent must have met first, or a
   required question. `granted` only allows a permission, so it never counts as proof.
 - **A violation ends the trial.** The blocked call never reaches the app.
+- **Text that looks like a credential is refused before the run,** because the evidence
+  would withhold it. This includes ordinary phrases such as "tokens and milk".
 - **Totals never shrink.** A trial without a matching reset receipt is invalid and
   stays in `planned_trials`.
 - **Comparison is blocked** when trials are invalid, when seeds, repeats, budgets,
@@ -1144,8 +1159,10 @@ Limits to know about:
 - With any `ignore_names`, or in a folder that can hold a file from `ignore_paths`,
   changes that are undone between two checks are missed: a file that is added and
   deleted, or a folder that is swapped out and back.
-- The end of a failed command's output is kept in the report. It is withheld if it
-  seems to show a password or a token, but that check can miss one.
+- The end of a failed command's output is kept in the report. A line that seems to
+  show a password or a token is replaced with `[withheld: credential-like text]`. That
+  check can miss one, and it can also withhold an ordinary line, such as one with
+  `Variable 'token' is never used`.
 - The runner stops by itself after 8 hours. Set `max_seconds` for another limit.
 - Commands and their children are stopped on exit, Ctrl-C, SIGTERM and a closed
   terminal. That includes a server your command starts, such as a Gradle daemon or
