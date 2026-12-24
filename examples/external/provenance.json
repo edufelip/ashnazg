@@ -120,9 +120,26 @@
       "sha256": "dfa99a27c4a52ea8b09c06adb2ade191f62359a476afbb999108be61aa3157f3"
     },
     {
+      "file": "real/xcresult-tests.json",
+      "kind": "real",
+      "tool": {
+        "name": "Xcode + xcresulttool",
+        "version": "26.6 (17F113)"
+      },
+      "command": "xcodebuild test -project AshnazgSimulatorProbe.xcodeproj -scheme AshnazgSimulatorProbe -parallel-testing-enabled NO -resultBundlePath Probe.xcresult; xcrun xcresulttool get test-results tests --path Probe.xcresult --compact",
+      "runner_exit_code": 0,
+      "device": "iPhone 17 simulator, iOS 26.5, hosted macOS runner",
+      "source": "https://github.com/edufelip/ashnazg/actions/runs/51676381362 at commit 9e428ce",
+      "captured": "2026-12-24",
+      "sanitized": [
+        "emptied the devices list, which held the simulator identifier and name"
+      ],
+      "sha256": "216cef28be15c81d941e594b781a62c0087b6521b79a96e791e795bdf5033104"
+    },
+    {
       "file": "synthetic/xcresult-tests.json",
       "kind": "synthetic",
-      "why": "Hand-written in the shape of `xcrun xcresulttool get test-results tests`. No Xcode run produced it. Replace it with a hosted CI export of the iOS fixture.",
+      "why": "Hand-written in the shape of `xcrun xcresulttool get test-results tests`. It shows a retry, an expected failure and a device-specific skip, which the real export does not contain. No Xcode run produced it.",
       "sha256": "5e2f91695e1592076904b5082879b4981a5f16fb71b1ffd934a63c3c42184154"
     },
     {

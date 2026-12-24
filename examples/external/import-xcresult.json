@@ -2,14 +2,20 @@
   "schema": 1,
   "runner": "xctest",
   "report_format": "xcresult-tests",
-  "run_id": "xcresult-synthetic-01",
+  "run_id": "ios-fixture",
   "expected_cases": [
-    "testIncrement",
-    "testPersistAfterReopen",
-    "testOnlyOnPad",
-    "testKnownRotationBug"
+    "testNotesCorrectedLabelIsNotReported",
+    "testNotesMissingLabelIsReported",
+    "testQueueCorrectedLabelIsNotReported",
+    "testQueueMissingLabelIsReported",
+    "testBridgeSession",
+    "testPinnedJourneyThroughVisibleControls",
+    "testBridgeSnapshotWalkKeepsTheWireInvariants",
+    "testObserveTapObserveAndCapture",
+    "testTypesIntoTheIdentifiedField",
+    "testTypesObservedPrefixIntoTheIdentifiedField"
   ],
   "exit_code": 0,
   "cleanup": null,
-  "report_path": "synthetic/xcresult-tests.json"
+  "report_path": "real/xcresult-tests.json"
 }

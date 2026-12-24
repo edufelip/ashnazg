@@ -113,8 +113,8 @@ python3 -B -m scripts.experience import-results examples/external/import-maestro
 python3 -B -m scripts.experience import-results examples/external/import-xcresult.json
 ```
 
-The Detox and Maestro reports are real. They come from Ashnazg's fixtures on an
-Android emulator. The Apple report is synthetic.
+The four reports are real. They come from Ashnazg's fixtures on an Android emulator
+and an iOS simulator.
 [`provenance.json`](../examples/external/provenance.json) lists the tool version,
 the command and what was removed from each file. All four examples exit 1:
 
@@ -124,8 +124,11 @@ the command and what was removed from each file. All four examples exit 1:
   `recovered`. Detox exited 0, but the first failure is kept.
 - [Maestro](../examples/external/import-maestro.json) is `failed`. One of two
   flows failed.
-- [XCTest](../examples/external/import-xcresult.json) is `incomplete`. One
-  planned test was skipped.
+- [XCTest](../examples/external/import-xcresult.json) is `incomplete`. Eight tests
+  passed and two planned tests were skipped.
+
+A [hand-written Apple report](../examples/external/import-xcresult-synthetic.json)
+shows a retry and an expected failure, which the real one does not contain.
 
 Choose the parser with `runner` (`detox`, `maestro` or `xctest`). For Apple's own
 JSON, also set `report_format` to `xcresult-tests` and create the report with:
@@ -212,10 +215,11 @@ own rule names.
 python3 -B -m scripts.native_audit examples/accessibility/native-audit.json
 ```
 
-The [example](../examples/accessibility/native-audit.json) reads
-[output saved from a real Android run](../examples/accessibility/native-audit-android.txt).
-It exits 1 with two missing labels, one per screen. The corrected screens are
-clean. iOS is listed under `uncovered`, because its audit has not run yet.
+The [example](../examples/accessibility/native-audit.json) reads output saved from a
+real [Android emulator run](../examples/accessibility/native-audit-android.txt) and a
+real [iOS simulator run](../examples/accessibility/native-audit-ios.txt). It exits 1
+with four missing labels, one per screen and platform. The corrected screens are
+clean. Set a recording to `null` and that platform is listed under `uncovered`.
 
 To run the Android audit, build the two APKs and install them on an emulator
 (`agent-android` leaves the audit libraries out unless you pass the flag):

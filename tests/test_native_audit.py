@@ -195,8 +195,8 @@ class NativeAuditTests(unittest.TestCase):
                 run({**request(), **changes}, RecordingAdapter({}))
 
 
-class RecordedAndroidRunTests(unittest.TestCase):
-    """Output of a real `am instrument` run of the fixture on an API 35 emulator."""
+class RecordedRunTests(unittest.TestCase):
+    """Output of a real `am instrument` run on an API 35 emulator and of a real iOS 26.5 simulator run."""
 
     text = (EXAMPLES / "native-audit-android.txt").read_text(encoding="utf-8")
 
@@ -213,11 +213,24 @@ class RecordedAndroidRunTests(unittest.TestCase):
         report = json.loads(out)
         self.assertEqual(code, 1)
         self.assertEqual([(row["rule"], row["target"], row["screen"]) for row in report["findings"]],
-                         [(ANDROID_RULE, "audit_notes_save", "notes"), (ANDROID_RULE, "audit_queue_retry", "queue")])
-        self.assertEqual([row["status"] for row in report["platforms"][0]["audits"]],
-                         ["issues", "clean", "issues", "clean"])
-        self.assertEqual(report["uncovered"], ["ios"])
+                         [(ANDROID_RULE, "audit_notes_save", "notes"), (ANDROID_RULE, "audit_queue_retry", "queue"),
+                          (IOS_RULE, "audit-notes-save", "notes"), (IOS_RULE, "audit-queue-retry", "queue")])
+        for platform in report["platforms"]:
+            self.assertEqual([row["status"] for row in platform["audits"]], ["issues", "clean", "issues", "clean"])
+        # The aliases show that both platforms mean the same button, and the findings still stay apart.
+        self.assertEqual([row["alias"] for row in report["findings"]], ["notes.save", "queue.retry"] * 2)
+        self.assertEqual((report["issues"], report["uncovered"], report["coverage"]), (4, [], "complete"))
         self.assertIn("TextContrastCheck", report["platforms"][0]["audits"][0]["not_run_rules"])
+
+    def test_a_platform_without_a_recording_stays_visible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            value = json.loads((EXAMPLES / "native-audit.json").read_text())
+            value["recordings"]["ios"] = None
+            Path(tmp, "native-audit-android.txt").write_text(self.text)
+            Path(tmp, "request.json").write_text(json.dumps(value))
+            code, out, _ = self.cli(Path(tmp, "request.json"))
+        report = json.loads(out)
+        self.assertEqual((code, report["issues"], report["uncovered"], report["coverage"]), (1, 2, ["ios"], "incomplete"))
 
     def report(self, text):
         audits = (("notes", "missing_label"), ("notes", "corrected"))
