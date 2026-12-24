@@ -297,7 +297,7 @@
     "The sidecar was built for source fc6a9e0 to test the lock. It is not a release candidate.",
     "The prepare, VM acceptance and publish steps were not run.",
     "Notice candidates come from a file name and text search. They do not establish complete notices or legal clearance.",
-    "recipe_files records for changed groups carry the SHA-512 declared in the pinned APKBUILD. Records for unchanged groups keep the previous collection's empty declared value.",
+    "recipe_files records for changed groups carry the SHA-512 declared in the pinned APKBUILD where it declares one. The APKBUILDs and five BusyBox install or trigger scripts have none. Records for unchanged groups keep the previous collection's empty declared value.",
     "The byte-for-byte check took the previous groups and source records as input. It rebuilt the recipe and notice records."
   ],
   "lock_sha256": "797a4d1eef1ef95c23c9ce9730af82d8e9a762a1c37ff81c1e4c274e611dc516",

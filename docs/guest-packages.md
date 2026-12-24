@@ -49,16 +49,34 @@ with these rules:
 - **Recipes:** every file in the origin's `aports` directory at that commit.
 - **Sources:** every remote file in the recipe's `source`, downloaded from
   `distfiles.alpinelinux.org` and checked against the recipe's SHA-512.
-- **Notices:** archive members, or single-file sources, whose file name has
-  `license`, `licence`, `copying`, `copyright`, `notice` or `authors` in any case
-  with no letter or digit next to it, and recipe files that contain `copyright`
-  or `licensed under`. This finds candidates. It does not establish that the
-  notices are complete.
+- **Notices:** three searches, all ignoring case. They find candidates and do not
+  establish that the notices are complete.
+  - Archive members and single-file sources whose file name has `license`,
+    `licence`, `copying`, `copyright`, `notice` or `authors` with no letter or
+    digit next to it.
+  - Archive members in a licence directory such as `LICENSES/`. In this snapshot
+    the name search already finds all of them.
+  - Recipe files whose text contains `copyright` or `licensed under`.
+- **Order:** groups by origin, then recipe files and sources by name, then
+  archive members in archive order. Notice candidates are numbered in that order.
+- **Recomputed:** `expected`, `collected_from`, `package_inputs` and the counts in
+  `notice_evidence`.
+- **Carried over:** `supplements`, `archive_free_groups` and
+  `notice_empty_groups`. Review them if an origin in them changes, or if a changed
+  origin has no remote source or no notice candidate.
 
 `docs/evidence/runtime-source-collection-fc6a9e0/receipt.json` records what
 changed and how the result was checked. Before accepting a new lock, build the
-sidecar with `scripts/runtime_sources.py` and an empty `--input-dir`, which
-downloads every input again and checks it.
+sidecar from the unpacked guest artifact. Pointing `--input-dir` at a new, empty
+directory makes it download every input again and check it:
+
+```sh
+cargo vendor --locked /tmp/runtime-vendor
+mkdir /tmp/empty-source-cache
+python3 scripts/runtime_sources.py --assets guest-assets --repo-root . \
+  --rust-vendor /tmp/runtime-vendor --input-dir /tmp/empty-source-cache \
+  --source-sha FULL_GUEST_COMMIT --output /tmp/runtime-sources.tar.xz
+```
 
 ## Use a reviewed lock
 
