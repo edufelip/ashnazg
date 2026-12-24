@@ -278,6 +278,18 @@ class TestLabImportSourceFidelity(unittest.TestCase):
             ({"locale": "ar-SA"}, "locale"),
             ({"test_types": ["robo"]}, "test_types"),
             ({"overrides": {"sdks": [21]}}, "sdks"),
+            ({"physical_device": True}, "physical_device"),
+            ({"realDevice": True}, "realDevice"),
+            ({"hardware": ["nfc"]}, "hardware"),
+            ({"SDK": 26}, "SDK"),
+            ({"Locale": "ar-SA"}, "Locale"),
+            ({"testType": "robo"}, "testType"),
+            ({"test-type": "robo"}, "test-type"),
+            ({"requires-nfc": True}, "requires-nfc"),
+            (
+                {"required_options": {"timeout_sec": {"required_hardware": ["physical_camera"]}}},
+                "required_hardware",
+            ),
         ):
             with self.subTest(extra=extra):
                 req = _rich_green_request()
@@ -287,6 +299,57 @@ class TestLabImportSourceFidelity(unittest.TestCase):
                 self.assertEqual(
                     result["rows"][0]["unmet_requirements"], [f"unknown_option:{name}"]
                 )
+
+    def test_metadata_that_requires_nothing_does_not_block(self) -> None:
+        for extra in (
+            {"requires_nfc": False},
+            {"constraints": {"required_hardware": []}},
+            {"sdk": None, "required_by": "", "requirements": {}},
+        ):
+            with self.subTest(extra=extra):
+                req = _rich_green_request()
+                req["entries"][0].update(extra)
+                result = lab_import.evaluate(req)
+                self.assertEqual(result["outcome"], "passed")
+                self.assertEqual(
+                    result["entry_summaries"][0]["preserved_unknown_fields"], extra
+                )
+        # Zero is a value, not an absent requirement.
+        req = _rich_green_request()
+        req["entries"][0]["required_battery_level"] = 0
+        self.assertEqual(lab_import.evaluate(req)["untranslatable"], 2)
+
+    def test_declared_labels_do_not_block(self) -> None:
+        req = _rich_green_request()
+        req["entries"][0].update(
+            requirement_id="REQ-12", last_run={"device": "Pixel 7", "locale": "en-US"}
+        )
+        blocked = lab_import.evaluate(req)
+        self.assertEqual(
+            blocked["rows"][0]["unmet_requirements"],
+            ["unknown_option:device", "unknown_option:locale", "unknown_option:requirement_id"],
+        )
+        supported = req["local_capabilities"]["supported_options"]
+        supported.extend(["requirement_id", "device", "locale"])
+        self.assertEqual(lab_import.evaluate(req)["outcome"], "passed")
+        # Declaring the outer name does not clear what is nested inside it.
+        supported[:] = ["timeout_sec", "requirement_id", "last_run", "device"]
+        self.assertEqual(
+            lab_import.evaluate(req)["rows"][0]["unmet_requirements"], ["unknown_option:locale"]
+        )
+
+    def test_requirement_text_is_bounded_because_every_row_repeats_it(self) -> None:
+        for update in (
+            {"required_hardware": [f"sensor_{index}" for index in range(1000)]},
+            {"required_options": {f"option_{index}": 1 for index in range(1000)}},
+            {"extra_fields": {"require_" + "x" * 5000: 1}},
+            {"devices": ["x" * 300]},
+        ):
+            with self.subTest(update=list(update)):
+                req = _rich_green_request()
+                req["entries"][0].update(update)
+                with self.assertRaises(ValueError):
+                    lab_import.evaluate(req)
 
     def test_each_dimension_is_matched_on_its_own(self) -> None:
         for field, value, unmet in (
@@ -306,12 +369,18 @@ class TestLabImportSourceFidelity(unittest.TestCase):
                     self.assertEqual(row["unmet_requirements"], [unmet])
 
     def test_unspecified_dimension_fails_when_the_lab_supports_no_value(self) -> None:
-        req = _rich_green_request()
-        del req["entries"][0]["sdks"]
-        req["local_capabilities"]["supported_sdks"] = []
-        result = lab_import.evaluate(req)
-        self.assertEqual(result["local_executable"], 0)
-        self.assertEqual(result["rows"][0]["unmet_requirements"], ["sdk:unspecified"])
+        for field, capability, unmet in (
+            ("sdks", "supported_sdks", "sdk:unspecified"),
+            ("orientations", "supported_orientations", "orientation:unspecified"),
+            ("test_type", "supported_test_types", "test_type:unspecified"),
+        ):
+            with self.subTest(field=field):
+                req = _rich_green_request()
+                del req["entries"][0][field]
+                req["local_capabilities"][capability] = []
+                result = lab_import.evaluate(req)
+                self.assertEqual(result["local_executable"], 0)
+                self.assertEqual(result["rows"][0]["unmet_requirements"], [unmet])
 
     def test_absent_physical_flag_is_reported_instead_of_assumed(self) -> None:
         req = _rich_green_request()
@@ -320,6 +389,7 @@ class TestLabImportSourceFidelity(unittest.TestCase):
         self.assertEqual(
             result["rows"][0]["unspecified_dimensions"], ["requires_physical_device"]
         )
+        self.assertIsNone(result["rows"][0]["requires_physical_device"])
 
     def test_physical_requirement_is_met_by_a_declared_physical_device(self) -> None:
         req = _rich_green_request()
@@ -342,9 +412,48 @@ class TestLabImportSourceFidelity(unittest.TestCase):
         for row in partial["rows"]:
             self.assertEqual(row["classification"], "not_attributed")
             self.assertIsNone(row["executable_locally"])
+            self.assertIsNone(row["requires_physical_device"])
+            self.assertIn("requires_physical_device", row["unspecified_dimensions"])
         for supported, expected in ((0, False), (4, True)):
             rows = lab_import.evaluate({**base, "local_supported": supported})["rows"]
             self.assertEqual({row["executable_locally"] for row in rows}, {expected})
+        for impossible in ({"local_supported": 5}, {"local_supported": 1, "max_combinations": 3}):
+            with self.subTest(impossible=impossible), self.assertRaises(ValueError):
+                lab_import.evaluate({**base, **impossible})
+
+    def test_matrix_forms_cannot_be_mixed(self) -> None:
+        req = _rich_green_request()
+        req["locales"] = ["en"]
+        with self.assertRaises(ValueError):
+            lab_import.evaluate(req)
+        unknown_capability = _rich_green_request()
+        unknown_capability["local_capabilities"]["supported_phones"] = ["pixel"]
+        with self.assertRaises(ValueError):
+            lab_import.evaluate(unknown_capability)
+
+    def test_summaries_and_rows_carry_every_field_of_the_export(self) -> None:
+        req = lab_import.load_request(WORKED_FIXTURE)
+        result = lab_import.evaluate(req)
+        self.assertEqual(result["export_format_date"], "2026-12-24")
+        counts = ("expanded_count", "local_executable", "needs_hardware", "untranslatable",
+                  "unsupported_locally")
+        self.assertEqual(
+            [[item[key] for key in counts] for item in result["entry_summaries"]],
+            [[1, 1, 0, 0, 0], [1, 0, 1, 0, 1], [1, 0, 0, 0, 1]],
+        )
+        camera = result["rows"][1]
+        self.assertEqual(
+            {key: camera[key] for key in ("row_id", "device", "orientation", "sdk", "test_type")},
+            {
+                "row_id": "camera-scan-physical:1",
+                "device": "physical_phone",
+                "orientation": "portrait",
+                "sdk": 34,
+                "test_type": "instrumentation",
+            },
+        )
+        self.assertIs(camera["requires_physical_device"], True)
+        self.assertEqual(camera["required_hardware"], ["physical_camera"])
 
     def test_matrix_limits_and_entry_identity(self) -> None:
         req = _rich_green_request()

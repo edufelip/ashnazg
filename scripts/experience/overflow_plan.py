@@ -176,6 +176,10 @@ def _exact(value: float) -> Fraction:
     return Fraction(repr(value))
 
 
+def _rounded(value: Fraction) -> float:
+    return round(float(value), 6)
+
+
 def _billable_seconds(used_s: Fraction, increment_s: int, minimum_s: int) -> int:
     # The minimum charge is also sold in whole increments, so round after applying it.
     return math.ceil(max(used_s, Fraction(minimum_s)) / increment_s) * increment_s
@@ -392,15 +396,14 @@ def _evaluate_scenario(
     allowlist = _parse_string_list(policy_raw["allowlist"], f"{label}.artifact_policy.allowlist")
     allowlist_set = set(allowlist)
 
-    # Always compute timing and billable estimates.
-    local_total_s = round(local_queue_wait_s + local_execution_s, 6)
-    remote_total_s = round(setup_overhead_s + remote_queue_wait_s + remote_execution_s, 6)
-    time_saved_s = round(local_total_s - remote_total_s, 6)
-
-    combined_uncertainty_s = round(local_uncertainty_s + remote_uncertainty_s, 6)
+    # Decide on exact values; the rounded report fields could hide a small difference.
+    used_s = _exact(setup_overhead_s) + _exact(remote_execution_s)
+    local_total = _exact(local_queue_wait_s) + _exact(local_execution_s)
+    remote_total = used_s + _exact(remote_queue_wait_s)
+    time_saved = local_total - remote_total
+    combined_uncertainty = _exact(local_uncertainty_s) + _exact(remote_uncertainty_s)
 
     # The upper bound assumes the whole remote uncertainty turns into billed time.
-    used_s = _exact(setup_overhead_s) + _exact(remote_execution_s)
     billable_seconds = _billable_seconds(used_s, billing_increment_s, minimum_billable_s)
     billable_seconds_upper = _billable_seconds(
         used_s + _exact(remote_uncertainty_s), billing_increment_s, minimum_billable_s
@@ -444,15 +447,19 @@ def _evaluate_scenario(
         blocking_reasons.append("artifacts_not_declared")
     if any(artifact not in allowlist_set for artifact in artifacts):
         blocking_reasons.append("artifact_not_in_allowlist")
-    if exact_cost is not None and exact_cost_upper is not None and approved_limit is not None:
-        # Compare exact values; the rounded report fields could hide a small overrun.
+    if (
+        exact_cost is not None
+        and exact_cost_upper is not None
+        and approved_limit is not None
+        and budget_currency == provider_currency
+    ):
         if exact_cost > _exact(approved_limit):
             blocking_reasons.append("over_budget")
         elif exact_cost_upper > _exact(approved_limit):
             blocking_reasons.append("over_budget_within_uncertainty")
-    if remote_total_s >= local_total_s:
+    if time_saved <= 0:
         blocking_reasons.append("local_faster_or_equal")
-    elif time_saved_s <= combined_uncertainty_s:
+    elif time_saved <= combined_uncertainty:
         blocking_reasons.append("savings_within_uncertainty")
 
     route = "proposed_overflow" if not blocking_reasons else "local_only"
@@ -466,17 +473,15 @@ def _evaluate_scenario(
         "route": route,
         "outcome": outcome,
         "blocking_reasons": blocking_reasons,
-        "local_total_s": local_total_s,
-        "remote_total_s": remote_total_s,
-        "time_saved_s": time_saved_s,
+        "local_total_s": _rounded(local_total),
+        "remote_total_s": _rounded(remote_total),
+        "time_saved_s": _rounded(time_saved),
         "billable_seconds": billable_seconds,
         "billable_seconds_upper": billable_seconds_upper,
-        "estimated_cost": None if exact_cost is None else round(float(exact_cost), 6),
-        "estimated_cost_upper": (
-            None if exact_cost_upper is None else round(float(exact_cost_upper), 6)
-        ),
+        "estimated_cost": None if exact_cost is None else _rounded(exact_cost),
+        "estimated_cost_upper": None if exact_cost_upper is None else _rounded(exact_cost_upper),
         "approved_limit": approved_limit,
-        "currency": budget_currency if budget_currency == provider_currency else provider_currency,
+        "currency": provider_currency,
         "budget_currency": budget_currency,
         "provider_currency": provider_currency,
         "rate_card_reviewed_date": reviewed_text,
@@ -484,7 +489,7 @@ def _evaluate_scenario(
         "uncertainty": {
             "local_s": local_uncertainty_s,
             "remote_s": remote_uncertainty_s,
-            "combined_s": combined_uncertainty_s,
+            "combined_s": _rounded(combined_uncertainty),
         },
     })
     if scenario_id is not None:

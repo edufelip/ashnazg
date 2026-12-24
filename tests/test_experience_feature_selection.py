@@ -384,6 +384,27 @@ class FeatureSelectionTests(unittest.TestCase):
         request["changed_files"] = ["search/search_bar.ts"]
         self._assert_full_with_gap(request, "unmapped_case", "case_setup")
 
+    def test_case_that_depends_on_an_affected_case_is_included(self) -> None:
+        # case_settings logs in first, so it runs the changed login code as well.
+        request = self._rich_graph_request()
+        request["cases"][4]["prerequisites"] = ["case_login"]
+        request["cases"].append({"case_id": "case_logout", "prerequisites": ["case_settings"]})
+        request["screen_cases"]["settings_screen"].append("case_logout")
+        request["retained_full_results"].update(case_settings="failed", case_logout="passed")
+        report = feature_selection.evaluate(request)
+        self.assertEqual(report["scope"], "narrow")
+        self.assertEqual(report["excluded"], ["case_search"])
+        self.assertEqual(report["prerequisites_included"], ["case_seed", "case_setup"])
+        self.assertEqual(report["missed_failing_cases"], [])
+        self.assertEqual(report["outcome"], "passed")
+
+    def test_excluded_case_behind_an_unobserved_prerequisite_expands(self) -> None:
+        # case_smoke is always included, but nobody observed which screens it uses,
+        # so whether the change reaches case_settings through it is unknown.
+        request = self._rich_graph_request()
+        request["cases"][4]["prerequisites"] = ["case_smoke"]
+        self._assert_full_with_gap(request, "unmapped_case", "case_smoke")
+
     def test_one_module_can_select_several_cases(self) -> None:
         request = self._rich_graph_request()
         request["changed_files"] = ["ui/button.ts"]
@@ -517,6 +538,41 @@ class FeatureSelectionTests(unittest.TestCase):
                 self.assertEqual(report["scope"], "full")
                 self.assertIn("incomplete_retained_results", report["reasons"])
                 self.assertIn("case_search", report["retained_results_missing"])
+
+    def test_partial_retained_results_can_still_prove_a_miss(self) -> None:
+        request = self._rich_graph_request()
+        request["retained_full_results"] = {"case_search": "failed"}
+        report = feature_selection.evaluate(request)
+        self.assertEqual(report["outcome"], "failed")
+        self.assertEqual(report["reason"], "selection_miss_detected")
+        self.assertEqual(report["missed_failing_cases"], ["case_search"])
+
+    def test_report_names_what_the_change_reaches(self) -> None:
+        report = feature_selection.evaluate(self._rich_graph_request())
+        self.assertEqual(
+            report["affected_components"], ["auth/login_form.ts", "auth/login_service.ts"]
+        )
+        self.assertEqual(report["affected_screens"], ["login_screen"])
+        self.assertEqual(report["reason"], "reachable_selection")
+        self.assertEqual(report["audit_baseline"], "narrow")
+        self.assertEqual(len(report["rationale"]), 1)
+
+    def test_ambiguous_requests_are_rejected(self) -> None:
+        duplicate_case = self._rich_graph_request()
+        duplicate_case["cases"].append({"case_id": "case_login"})
+        unknown_need = self._rich_graph_request()
+        unknown_need["cases"][3]["prerequisites"] = ["case_absent"]
+        two_change_lists = self._rich_graph_request()
+        two_change_lists["changed"] = ["search/search_bar.ts"]
+        two_places = {"schema": 1, "cases": ["a"], "given": {"cases": ["a"], "changed": ["a"]}}
+        for name, request in (
+            ("duplicate case", duplicate_case),
+            ("unknown prerequisite", unknown_need),
+            ("two change lists", two_change_lists),
+            ("top level and given", two_places),
+        ):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                feature_selection.evaluate(request)
 
     def test_policy_expansion_is_not_reported_as_a_selection_miss(self) -> None:
         # Shared modules, empty diffs and suite_impact's always-full paths never

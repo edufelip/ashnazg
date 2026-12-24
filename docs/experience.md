@@ -1026,46 +1026,77 @@ Only the first example exits 0. The other three contain unmet requirements,
 blocked scenarios and open debt on purpose, so they exit 1.
 
 `feature-selection` follows component imports to the screens and cases they
-affect, then adds prerequisites and mandatory cases. It runs in shadow mode and
-never changes required checks. It selects every case when the change is unknown
-or reaches a shared module, when the graph is absent, stale or has no revision to
-compare, or when the graph has a hole that could hide an affected case, such as a
-component without an import record or an excluded case without a screen.
-`mapping_gaps` names each hole. Pass `retained_full_results` from a complete run
-to detect failures the narrow selection would have missed. Partial results can
-still prove a miss, but never a `passed` audit.
+affect, then adds the cases that depend on those, all prerequisites and the
+mandatory cases. It runs in shadow mode and never changes required checks. It
+selects every case when:
+
+- the change is empty, unknown or reaches a shared module
+- the graph is absent, stale or has no revision to compare
+- the graph has a hole that could hide an affected case, such as a component
+  without an import record, or an excluded case that has no screen or depends on
+  a case without one; `mapping_gaps` names each hole
+- a changed path is one that `scripts/suite_impact.py` always runs in full: build
+  and lock files, and anything under its `ALWAYS_FULL` folders, which include
+  `src/`, `scripts/` and `platform/`
+- `audit_index` is a multiple of 10
+
+Pass `retained_full_results` from a complete run of the same revision to detect
+failures the narrow selection would have missed. Partial results can still prove
+a miss, but never a `passed` audit; `retained_results_missing` lists the absent
+cases. The audit tests the narrow selection only when `audit_baseline` is
+`narrow`. When it is `full`, the change runs everything by policy, so a `passed`
+audit says nothing about the graph. A project that keeps its code in a top-level
+`src/` folder always gets that result.
 
 `lab-import` keeps the original entry IDs, order and unknown fields, and marks
 each expanded row `local_executable`, `needs_hardware`, `unsupported_locally` or
-`untranslatable`. The top-level `unsupported_locally` count covers every row that
-cannot run locally, whatever the reason. The tool never downgrades a
-physical-device case: list `physical_device` in `supported_hardware_features`
-only if you have one. An unknown required option blocks translation. So does
-requirement-like metadata at any depth: a field whose name starts with `require`,
-or a misplaced dimension such as `sdk` instead of `sdks`. Dimensions the export
-leaves out are listed in `unspecified_dimensions`. Local capabilities are matched
-one dimension at a time, so a `local_executable` row can still name a combination
-that no single local device supports.
+`untranslatable`. `unmet_requirements` says why a row cannot run. The top-level
+`unsupported_locally` count covers every row that cannot run locally, whatever
+the reason. The tool never downgrades a physical-device case: list
+`physical_device` in `supported_hardware_features` only if you have one.
+
+An unknown required option blocks translation. So does requirement-like metadata
+at any depth: a field whose name starts with `require`, or a misplaced dimension
+such as `sdk` or `testType`, unless its value is `false`, `null` or empty. If such
+a field is only a label, for example `requirement_id`, add its name to
+`supported_options`. Other vendor spellings, such as `api_level` or `language`,
+are not recognized: they are kept in `preserved_unknown_fields`, so check that
+list before you trust a match.
+
+Dimensions the export leaves out are listed in `unspecified_dimensions`. Local
+capabilities are matched one dimension at a time, so a `local_executable` row can
+still name a combination that no single local device supports. The compact form
+takes only `locales`, `devices` and a `local_supported` count, so its rows are
+`not_attributed` unless the count is zero or covers every row.
 
 `overflow-plan` proposes a remote job only when the provider, rate card, export
 permission, consent, artifact allowlist and spending cap all check out. It
 compares the exact cost with the cap, and stays local when the declared
-uncertainty could exceed the cap or cancel the time saved. An omitted
-`uncertainty_s` counts as zero. Scenarios in one batch share one date, and each is
+uncertainty could exceed the cap or cancel the time saved. `blocking_reasons`
+lists every check that failed. `billable_seconds` includes the setup time but not
+the remote queue. An omitted `uncertainty_s` counts as zero. Scenarios in one batch share one date, and each is
 checked against its own cap, not against a shared total. The tool never uploads,
 books or bills anything. The compact form has no export policy, so it always
 stays local.
 
 `retry-debt` keeps the first result of every case next to its retries, and
 separates planned replicas, infrastructure retries and recovered assertion
-failures. Importing the same run twice changes nothing. A gap in the attempt or
-replica numbers is reported as debt, but an import that drops the last attempt or
-replica looks complete, so import whole runs. A case stays in the report when its
-exception has expired, even if it never ran. A case whose latest result is
-skipped or missing is debt unless an active exception covers it. Runs have a date
-but no time, so when same-day results disagree the report shows the worst one.
-`window_days` flags recent failures and does not hide older ones. With no runs at
-all, the outcome is never `passed`.
+failures. Every failure and every retry is debt, even a recovered one, unless an
+active exception covers the case. So is a case whose latest result is skipped or
+missing. Importing the same run twice changes nothing.
+
+Within one `run_id`, number replicas from 0 and attempts from 1. A gap in those
+numbers counts in `missing_attempts` and is debt, so shards that split the
+replicas of one case must share a `run_id`. An import that drops the last attempt
+or replica looks complete, so import whole runs.
+
+An exception counts as expired from its `expires_on` date, and its case stays in
+the report even if it never ran. Runs have a date but no time, so when same-day
+results disagree the report shows the worst one. For the same reason,
+`never_rerun` is true only when no other run of the case has the same or a later
+date. `recurrence_count` is the number of runs that failed, and `age_days` counts
+from the oldest debt that is still open. `window_days` flags recent failures and
+does not hide older ones. With no runs at all, the outcome is never `passed`.
 
 All four tools run offline (`live_execution: "not_performed"`) and exit 0 on
 `passed`, 1 on `failed`/`blocked`/`inconclusive`, and 2 on invalid input.

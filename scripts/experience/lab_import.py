@@ -26,6 +26,9 @@ SCHEMA_VERSION = 1
 DEFAULT_MAX_COMBINATIONS = 256
 HARD_MAX_COMBINATIONS = 1024
 _MAX_REQUEST_BYTES = 1024 * 1024
+# Every expanded row repeats these, so they are bounded to keep the report small.
+_MAX_NAME_CHARS = 256
+_MAX_REQUIREMENT_CHARS = 4096
 
 _TOP_LEVEL_KEYS = frozenset({
     "schema",
@@ -33,7 +36,6 @@ _TOP_LEVEL_KEYS = frozenset({
     "max_combinations",
     "local_capabilities",
     "entries",
-    "matrix_rows",
     "given",
     "locales",
     "devices",
@@ -65,15 +67,29 @@ _KNOWN_ENTRY_KEYS = frozenset({
     "extra_fields",
 })
 
+
+def _folded(name: str) -> str:
+    """Spell ``test_type``, ``testType`` and ``Test-Type`` the same way."""
+
+    return re.sub(r"[\W_]", "", name.casefold())
+
+
 # Requirement names that mean something is needed when they appear outside their own
-# place in an entry: nested in vendor metadata, or a singular/plural slip.
-_REQUIREMENT_NAMES = (_KNOWN_ENTRY_KEYS - {"id", "extra_fields"}) | {
-    "device",
-    "locale",
-    "orientation",
-    "sdk",
-    "test_types",
-}
+# place in an entry: nested in vendor metadata, or spelled slightly differently.
+_REQUIREMENT_NAMES = frozenset(
+    _folded(name)
+    for name in (_KNOWN_ENTRY_KEYS - {"id", "extra_fields"})
+    | {
+        "device",
+        "hardware",
+        "locale",
+        "orientation",
+        "physical_device",
+        "real_device",
+        "sdk",
+        "test_types",
+    }
+)
 
 _DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -94,8 +110,6 @@ _TOKEN_PREFIX_RE = re.compile(
     r"ghu_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|sk-[A-Za-z0-9_-]{12,}|"
     r"xox[baprs]-[A-Za-z0-9-]{8,}|AIza[0-9A-Za-z_-]{8,}|AKIA[0-9A-Z]{8,})"
 )
-
-_PHYSICAL_CAPABILITY_ALIASES = frozenset({"real_device", "physical_device"})
 
 
 def _reject_non_finite(value: Any) -> None:
@@ -150,6 +164,8 @@ def _strict_int(value: Any, field: str, *, minimum: int = 0) -> int:
 def _non_empty_str(value: Any, field: str) -> str:
     if not isinstance(value, str) or not value.strip() or value != value.strip():
         raise ValueError(f"{field} must be a non-empty string")
+    if len(value) > _MAX_NAME_CHARS:
+        raise ValueError(f"{field} must be at most {_MAX_NAME_CHARS} characters")
     return value
 
 
@@ -177,18 +193,27 @@ def _unique_axis(values: list[Any], field: str) -> list[Any]:
     return values
 
 
-def _untranslated_requirements(value: Any) -> set[str]:
-    """Return requirement-like field names found at any depth of preserved metadata."""
+def _requires_nothing(value: Any) -> bool:
+    # Zero is a value, and equals False, so identity matters here.
+    return value is None or value is False or value in ("", [], {})
+
+
+def _untranslated_requirements(value: Any, supported: set[str]) -> set[str]:
+    """Return requirement-like field names, at any depth, that nobody declared as supported."""
 
     if isinstance(value, dict):
         found = {
             key
-            for key in value
-            if key in _REQUIREMENT_NAMES or key.casefold().startswith("require")
+            for key, item in value.items()
+            if key not in supported
+            and not _requires_nothing(item)
+            and (_folded(key) in _REQUIREMENT_NAMES or _folded(key).startswith("require"))
         }
-        return found.union(*(_untranslated_requirements(item) for item in value.values()))
+        return found.union(
+            *(_untranslated_requirements(item, supported) for item in value.values())
+        )
     if isinstance(value, list):
-        return set().union(*(_untranslated_requirements(item) for item in value))
+        return set().union(*(_untranslated_requirements(item, supported) for item in value))
     return set()
 
 
@@ -257,8 +282,13 @@ def _evaluate_compact(
             "orientation": None,
             "sdk": None,
             "test_type": None,
-            "unspecified_dimensions": ["orientation", "sdk", "test_type"],
-            "requires_physical_device": False,
+            "unspecified_dimensions": [
+                "orientation",
+                "sdk",
+                "test_type",
+                "requires_physical_device",
+            ],
+            "requires_physical_device": None,
             "required_hardware": [],
             "classification": classification,
             "status": "eligible" if executable else classification,
@@ -415,20 +445,17 @@ def _evaluate_rich(
     max_combinations: int,
     export_format_date: str | None,
 ) -> dict[str, Any]:
-    if "entries" in request and "matrix_rows" in request:
-        raise ValueError("specify only one of entries or matrix_rows")
-    entries_key = "entries" if "entries" in request else "matrix_rows"
-    if entries_key not in request:
-        raise ValueError("rich lab-import request requires entries or matrix_rows")
+    if "entries" not in request:
+        raise ValueError("rich lab-import request requires entries")
     if export_format_date is None:
         raise ValueError("rich lab-import request requires export_format_date")
     if "local_capabilities" not in request:
         raise ValueError("rich lab-import request requires local_capabilities")
 
     caps = _parse_capabilities(request["local_capabilities"])
-    raw_entries = request[entries_key]
+    raw_entries = request["entries"]
     if not isinstance(raw_entries, list) or not raw_entries:
-        raise ValueError(f"{entries_key} must be a non-empty list")
+        raise ValueError("entries must be a non-empty list")
 
     parsed_entries: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
@@ -458,10 +485,18 @@ def _evaluate_rich(
         entry_id = entry["id"]
         orient_iter = entry["orientations"] if entry["orientations"] is not None else [None]
         sdk_iter = entry["sdks"] if entry["sdks"] is not None else [None]
+        options = entry["required_options"]
         unknown_options = sorted(
-            {opt for opt in entry["required_options"] if opt not in caps["supported_options"]}
-            | _untranslated_requirements(entry["preserved_unknown_fields"])
+            (set(options) - caps["supported_options"])
+            | _untranslated_requirements(
+                [entry["preserved_unknown_fields"], *options.values()], caps["supported_options"]
+            )
         )
+        requirement_chars = sum(map(len, [*unknown_options, *entry["required_hardware"]]))
+        if requirement_chars > _MAX_REQUIREMENT_CHARS:
+            raise ValueError(
+                f"entry {entry_id} names more than {_MAX_REQUIREMENT_CHARS} characters of requirements"
+            )
         unspecified = [
             name
             for name, value in (
@@ -502,8 +537,9 @@ def _evaluate_rich(
                 unmet.append(f"unknown_option:{opt}")
                 blocked_by_unknown_option = True
 
-            if entry["requires_physical_device"] and not (
-                _PHYSICAL_CAPABILITY_ALIASES & caps["supported_hardware_features"]
+            if (
+                entry["requires_physical_device"]
+                and "physical_device" not in caps["supported_hardware_features"]
             ):
                 unmet.append("physical_device_required")
                 needs_hw = True
@@ -563,7 +599,7 @@ def _evaluate_rich(
                 "sdk": sdk,
                 "test_type": entry["test_type"],
                 "unspecified_dimensions": list(unspecified),
-                "requires_physical_device": bool(entry["requires_physical_device"]),
+                "requires_physical_device": entry["requires_physical_device"],
                 "required_hardware": list(entry["required_hardware"]),
                 "classification": classification,
                 "status": status,
@@ -635,7 +671,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
 
     has_given = "given" in request
     has_compact_top = bool(set(request) & _COMPACT_KEYS)
-    has_rich = bool(set(request) & {"local_capabilities", "entries", "matrix_rows"})
+    has_rich = bool(set(request) & {"local_capabilities", "entries"})
 
     if sum((has_given, has_compact_top, has_rich)) > 1:
         raise ValueError("lab-import request cannot mix compact and rich matrix forms")

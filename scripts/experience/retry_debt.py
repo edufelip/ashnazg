@@ -167,6 +167,27 @@ def _base_flags() -> dict[str, Any]:
     }
 
 
+def _recoveries(statuses: list[str]) -> tuple[int, int, bool]:
+    """Count recovered failure streaks in attempt order.
+
+    Returns the recoveries, how many of them recovered an assertion failure, and
+    whether a failure is still open at the end. The statuses decide, because a
+    retry label only describes intent.
+    """
+
+    recoveries = 0
+    assertion_recoveries = 0
+    streak: set[str] = set()
+    for status in statuses:
+        if status in _FAILURE_STATUSES:
+            streak.add(status)
+        elif status == "passed" and streak:
+            recoveries += 1
+            assertion_recoveries += "failed" in streak
+            streak = set()
+    return recoveries, assertion_recoveries, bool(streak)
+
+
 def _evaluate_compact(test_name: str, raw_attempts: Any) -> dict[str, Any]:
     test_id = _non_empty_str(test_name, "test")
     if not isinstance(raw_attempts, list) or not raw_attempts:
@@ -181,19 +202,9 @@ def _evaluate_compact(test_name: str, raw_attempts: Any) -> dict[str, Any]:
 
     first_result = statuses[0]
     latest_result = statuses[-1]
-    recoveries = 0
-    saw_unrecovered_failure = False
-    has_failure = False
-    for status in statuses:
-        if status in _FAILURE_STATUSES:
-            saw_unrecovered_failure = True
-            has_failure = True
-        elif status == "passed" and saw_unrecovered_failure:
-            recoveries += 1
-            saw_unrecovered_failure = False
-
-    unexecuted = any(status in _NOT_EXECUTED_STATUSES for status in statuses)
-    unresolved_debt_count = 1 if has_failure or unexecuted else 0
+    recoveries, _, _ = _recoveries(statuses)
+    # As in the history form, any retry is debt, whatever it retried.
+    unresolved_debt_count = 0 if statuses == ["passed"] else 1
     outcome = "passed" if unresolved_debt_count == 0 else "failed"
     return {
         "schema": SCHEMA_VERSION,
@@ -327,32 +338,30 @@ def _summarize_case(executions: list[list[dict[str, Any]]]) -> dict[str, Any]:
         if records[-1]["status"] in _NOT_EXECUTED_STATUSES:
             unexecuted_dates.append(first["run_date"])
 
-        failure_positions = [i for i, r in enumerate(records) if r["status"] in _FAILURE_STATUSES]
-        if not failure_positions:
+        first_position = next(
+            (i for i, r in enumerate(records) if r["status"] in _FAILURE_STATUSES), None
+        )
+        if first_position is None:
             continue
         failing_run_ids.add(first["run_id"])
-        first_position = failure_positions[0]
         failures.append(records[first_position])
-        later = records[first_position + 1:]
-        if any(r["status"] not in _NOT_EXECUTED_STATUSES for r in later):
+        if any(r["status"] not in _NOT_EXECUTED_STATUSES for r in records[first_position + 1:]):
             failure_was_retried = True
-        recovery = next((i for i, r in enumerate(later) if r["status"] == "passed"), None)
-        if recovery is not None:
-            recoveries += 1
-            # The retry label describes intent; the earlier status says what was recovered.
-            before_recovery = records[first_position:first_position + 1 + recovery]
-            if any(r["status"] == "failed" for r in before_recovery):
-                recovered_assertion_failures += 1
-        if not any(r["status"] == "passed" for r in records[failure_positions[-1] + 1:]):
+        recovered, recovered_assertions, still_open = _recoveries([r["status"] for r in records])
+        recoveries += recovered
+        recovered_assertion_failures += recovered_assertions
+        if still_open:
             unrecovered_dates.append(first["run_date"])
 
     # Replicas are numbered from 0, so a gap means part of the run was not imported.
     run_dates = {records[0]["run_id"]: records[0]["run_date"] for records in executions}
+    replica_gap_dates: set[_dt.date] = set()
     for run_id, replicas in replicas_by_run.items():
         absent = max(replicas) + 1 - len(replicas)
         if absent:
             missing_attempts += absent
-            lasting_debt_dates.append(run_dates[run_id])
+            replica_gap_dates.add(run_dates[run_id])
+    lasting_debt_dates.extend(replica_gap_dates)
 
     last_pass_date = max(
         (records[0]["run_date"] for records in executions if records[-1]["status"] == "passed"),
@@ -366,45 +375,61 @@ def _summarize_case(executions: list[list[dict[str, Any]]]) -> dict[str, Any]:
         key=lambda r: (r["run_date"], _STATUS_SEVERITY.index(r["status"])),
         default=None,
     )
-    ran_again_later = first_failure is not None and any(
-        records[0]["run_date"] > first_failure["run_date"]
+    # Another run on the same day may have come after the failure, so it rules out "never".
+    may_have_rerun = first_failure is not None and any(
+        records[0]["run_id"] != first_failure["run_id"]
+        and records[0]["run_date"] >= first_failure["run_date"]
         and any(r["status"] not in _NOT_EXECUTED_STATUSES for r in records)
         for records in executions
     )
 
     latest_result = "missing"
-    first_known: dict[str, Any] | None = None
     first_result = "missing"
+    first_observation_ref: str | None = None
     if executions:
+
+        def worst(
+            candidates: list[tuple[str, str | None]], date: _dt.date
+        ) -> tuple[str, str | None]:
+            # A replica that was not imported is a missing result for that day.
+            if date in replica_gap_dates:
+                candidates.append(("missing", None))
+            return min(candidates, key=lambda item: _STATUS_SEVERITY.index(item[0]))
+
         latest_date = executions[-1][0]["run_date"]
-        latest_result = min(
-            (r[-1]["status"] for r in executions if r[0]["run_date"] == latest_date),
-            key=_STATUS_SEVERITY.index,
+        latest_result, _ = worst(
+            [(r[-1]["status"], None) for r in executions if r[0]["run_date"] == latest_date],
+            latest_date,
         )
-
-        def initial_status(record: dict[str, Any]) -> str:
-            # A retry whose first attempt was never imported cannot stand in for it.
-            return record["status"] if record["attempt_number"] == 1 else "missing"
-
         first_date = executions[0][0]["run_date"]
-        first_known = min(
-            (r[0] for r in executions if r[0]["run_date"] == first_date),
-            key=lambda record: _STATUS_SEVERITY.index(initial_status(record)),
+        first_result, first_observation_ref = worst(
+            [
+                # A retry whose first attempt was not imported cannot stand in for it.
+                (r[0]["status"], r[0]["observation_ref"])
+                if r[0]["attempt_number"] == 1
+                else ("missing", None)
+                for r in executions
+                if r[0]["run_date"] == first_date
+            ],
+            first_date,
         )
-        first_result = initial_status(first_known)
 
-    # A retry or an incomplete import stays debt, while a later pass settles a skipped case.
-    issue_date: _dt.date | None
+    # Failures, retries and incomplete imports stay debt, so the oldest one sets the age.
+    # Only a skipped or missing case is settled by a later pass.
+    open_skips = [d for d in unexecuted_dates if last_pass_date is None or d >= last_pass_date]
+    failure_dates = [r["run_date"] for r in failures]
+    issue_date = min(failure_dates + lasting_debt_dates + open_skips, default=None)
+
+    # Link the original failure, or else the earliest observation that was imported.
+    original_observation_ref = first_observation_ref
     if first_failure is not None:
-        issue_date = first_failure["run_date"]
-    else:
-        open_skips = [d for d in unexecuted_dates if last_pass_date is None or d >= last_pass_date]
-        issue_date = min(lasting_debt_dates + open_skips, default=None)
-
+        original_observation_ref = first_failure["observation_ref"]
+    elif first_observation_ref is None and executions:
+        original_observation_ref = executions[0][0]["observation_ref"]
     return {
-        "first_known": first_known,
-        "first_failure": first_failure,
-        "last_failure_date": max((r["run_date"] for r in failures), default=None),
+        "original_observation_ref": original_observation_ref,
+        "first_observation_ref": first_observation_ref,
+        "last_failure_date": max(failure_dates, default=None),
         "issue_date": issue_date,
         "has_unrecovered_failure": has_unrecovered_failure,
         "first_result": first_result,
@@ -420,7 +445,7 @@ def _summarize_case(executions: list[list[dict[str, Any]]]) -> dict[str, Any]:
         "planned_replicas": planned_replicas,
         "missing_attempts": missing_attempts,
         "never_rerun": (
-            first_failure is not None and not failure_was_retried and not ran_again_later
+            first_failure is not None and not failure_was_retried and not may_have_rerun
         ),
         "recurrence_count": len(failing_run_ids),
     }
@@ -558,12 +583,9 @@ def _evaluate_history(request: dict[str, Any]) -> dict[str, Any]:
             ),
         )
         summary = _summarize_case(executions)
-        first_failure = summary.pop("first_failure")
-        first_known = summary.pop("first_known")
         has_unrecovered_failure = summary.pop("has_unrecovered_failure")
         latest_result = summary["latest_result"]
         recurrence_count = summary["recurrence_count"]
-        original = first_failure if first_failure is not None else first_known
 
         exc = exceptions_by_key.get(case_key)
         if exc is None:
@@ -599,11 +621,8 @@ def _evaluate_history(request: dict[str, Any]) -> dict[str, Any]:
             ),
             "owner_alias": None if exc is None else exc["owner_alias"],
             "exception_status": exception_status,
+            "exception_reason": None if exc is None else exc["reason"],
             "expires_on": None if exc is None else exc["expires_on"].isoformat(),
-            "original_observation_ref": None if original is None else original["observation_ref"],
-            "first_observation_ref": (
-                None if first_known is None else first_known["observation_ref"]
-            ),
         }
         weekly_view.append(entry)
 

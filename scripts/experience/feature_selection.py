@@ -407,7 +407,6 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
     affected_components: set[str] = set()
     affected_screens: set[str] = set()
     direct_narrow_cases: set[str] = set()
-    unknown_modules: list[str] = []
     mapping_gaps: list[dict[str, str]] = []
     reasons: set[str] = set()
     rationale: list[str] = []
@@ -458,6 +457,12 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
             affected_screens.update(component_to_screens.get(component, ()))
         for screen in affected_screens:
             direct_narrow_cases.update(screen_to_cases.get(screen, ()))
+        # A case runs its prerequisites first, so it also runs whatever changed in them.
+        dependents: dict[str, list[str]] = {}
+        for case_id, prerequisites in needs.items():
+            for prerequisite in prerequisites:
+                dependents.setdefault(prerequisite, []).append(case_id)
+        direct_narrow_cases = _closure(direct_narrow_cases, dependents)
         # select() only needs the union, so list it once instead of once per module.
         union = sorted(direct_narrow_cases)
         coverage = {mod: union if index == 0 else union[:1] for index, mod in enumerate(mapped_modules)}
@@ -495,11 +500,14 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
 
     narrow_with_smoke_and_needs = _closure(direct_narrow_cases | set(smoke), needs)
     if has_graph_maps:
-        # Leaving a case out is safe only when its screens show the change cannot reach it.
+        # Leaving a case out is safe only when its screens, and those of every case it
+        # runs first, show that the change cannot reach it.
         add_gaps(
             "unmapped_case",
-            case_set.difference(narrow_with_smoke_and_needs, *screen_to_cases.values()),
-            "case would be excluded without any observed screen",
+            _closure(case_set - narrow_with_smoke_and_needs, needs).difference(
+                *screen_to_cases.values()
+            ),
+            "an excluded case is, or depends on, a case without any observed screen",
         )
 
     partial_mapping = bool(mapping_gaps)

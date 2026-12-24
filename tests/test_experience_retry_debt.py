@@ -205,6 +205,10 @@ class RetryDebtHistoryAndWeeklyViewTest(unittest.TestCase):
         self.assertEqual(entry["recoveries"], 1)
         self.assertEqual(entry["recovered_assertion_failures"], 1)
         self.assertEqual(entry["recurrence_count"], 1)
+        self.assertFalse(entry["never_rerun"])
+        self.assertEqual(report["unrecovered_failures"], [])
+        self.assertEqual(report["assertion_retries"], 1)
+        self.assertEqual(report["run_count"], 1)
         self.assertEqual(report["outcome"], "failed")
 
     def test_active_exception_is_not_unresolved_but_stays_in_weekly_view(self) -> None:
@@ -236,6 +240,9 @@ class RetryDebtHistoryAndWeeklyViewTest(unittest.TestCase):
         self.assertEqual(len(report["weekly_view"]), 1)
         self.assertEqual(report["weekly_view"][0]["exception_status"], "active")
         self.assertEqual(report["weekly_view"][0]["owner_alias"], "payments-oncall")
+        self.assertEqual(
+            report["weekly_view"][0]["exception_reason"], "Known provider sandbox flap"
+        )
 
     def test_duplicate_import_deduped_and_conflicting_raises(self) -> None:
         attempt_pair = [
@@ -464,7 +471,23 @@ class RetryDebtHiddenDebtTest(unittest.TestCase):
         self.assertEqual(entry["missing_attempts"], 1)
         self.assertEqual(entry["assertion_retries"], 1)
         self.assertEqual(entry["recoveries"], 0)
+        # The first observation was never imported, but the entry still links the retry.
+        self.assertIsNone(entry["first_observation_ref"])
+        self.assertEqual(entry["original_observation_ref"], "runs/r1/a1.json")
         self.assertEqual(report["outcome"], "failed")
+
+    def test_gap_in_the_middle_of_the_attempts_is_counted(self) -> None:
+        third = _attempt("a3", "pay.card", attempt_number=3, attempt_kind="assertion_retry")
+        report = retry_debt.evaluate(
+            _make_rich_request(
+                runs=[
+                    self._run(
+                        "r1", "2026-12-20", [_attempt("a1", "pay.card", status="failed"), third]
+                    )
+                ]
+            )
+        )
+        self.assertEqual(self._entry(report, "pay.card")["missing_attempts"], 1)
 
     def test_passing_replica_does_not_hide_an_unrecovered_replica(self) -> None:
         report = retry_debt.evaluate(
@@ -525,8 +548,27 @@ class RetryDebtHiddenDebtTest(unittest.TestCase):
                         runs=[self._run("r1", "2026-12-20", [replica(i) for i in indexes])]
                     )
                 )
-                self.assertEqual(self._entry(report, "pay.card")["missing_attempts"], missing)
+                entry = self._entry(report, "pay.card")
+                self.assertEqual(entry["missing_attempts"], missing)
+                expected = "missing" if missing else "passed"
+                self.assertEqual(entry["first_result"], expected)
+                self.assertEqual(entry["latest_result"], expected)
+                self.assertEqual(entry["first_observation_ref"] is None, bool(missing))
                 self.assertEqual(report["outcome"], "failed" if missing else "passed")
+
+    def test_original_observation_links_the_worst_first_result_without_a_failure(self) -> None:
+        def run(run_id: str, status: str) -> dict:
+            attempt = _attempt("a1", "pay.card", status=status, observation_ref=f"runs/{status}.json")
+            return self._run(run_id, "2026-12-20", [attempt])
+
+        for names in (("1", "2"), ("2", "1")):
+            with self.subTest(names=names):
+                runs = [run(names[0], "passed"), run(names[1], "skipped")]
+                entry = self._entry(
+                    retry_debt.evaluate(_make_rich_request(runs=runs)), "pay.card"
+                )
+                self.assertEqual(entry["first_result"], "skipped")
+                self.assertEqual(entry["original_observation_ref"], "runs/skipped.json")
 
     def test_same_day_first_result_does_not_depend_on_run_names(self) -> None:
         for failed_id, passed_id in (("8", "9"), ("9", "10")):
@@ -575,6 +617,30 @@ class RetryDebtHiddenDebtTest(unittest.TestCase):
         )
         self.assertEqual(infrastructure["recoveries"], 1)
         self.assertEqual(infrastructure["recovered_assertion_failures"], 0)
+
+    def test_every_recovery_in_one_execution_is_counted(self) -> None:
+        for steps, recoveries, assertions in (
+            (("infra_error", "passed", "failed", "passed"), 2, 1),
+            (("failed", "passed", "failed", "passed"), 2, 2),
+            (("failed", "passed", "failed"), 1, 1),
+        ):
+            with self.subTest(steps=steps):
+                kinds = ["initial"] + ["assertion_retry"] * (len(steps) - 1)
+                report = self._single_execution(*zip(kinds, steps))
+                self.assertEqual(report["recoveries"], recoveries)
+                self.assertEqual(report["recovered_assertion_failures"], assertions)
+                self.assertEqual(len(report["unrecovered_failures"]), int(steps[-1] == "failed"))
+                compact = retry_debt.evaluate({"schema": 1, "test": "T", "attempts": list(steps)})
+                self.assertEqual(compact["recoveries"], recoveries)
+
+    def test_repeated_pass_is_a_retry_in_both_forms(self) -> None:
+        history = self._single_execution(("initial", "passed"), ("infra_retry", "passed"))
+        compact = retry_debt.evaluate(
+            {"schema": 1, "test": "T", "attempts": ["passed", "passed"]}
+        )
+        for report in (history, compact):
+            self.assertEqual(report["unresolved_debt_count"], 1)
+            self.assertEqual(report["outcome"], "failed")
 
     def test_retry_that_never_executed_is_not_a_rerun(self) -> None:
         for status in ("missing", "skipped"):
@@ -627,6 +693,11 @@ class RetryDebtHiddenDebtTest(unittest.TestCase):
             ("later skip", [orphan("r1", "2026-11-01"), clean, single("r3", "2026-12-20", "skipped")], 53),
             ("settled skip", [single("r1", "2026-11-01", "skipped"), clean, orphan("r3", "2026-12-20")], 4),
             ("dropped replica", [clean, gap("r3", "2026-12-20")], 4),
+            ("retry, then failure", [orphan("r1", "2026-11-01"), clean, single("r3", "2026-12-20", "failed")], 53),
+            ("replica, then failure", [gap("r1", "2026-11-01"), clean, single("r3", "2026-12-20", "failed")], 53),
+            ("open skip, then failure", [single("r1", "2026-11-01", "skipped"), single("r3", "2026-12-20", "failed")], 53),
+            ("settled skip, then failure", [single("r1", "2026-11-01", "skipped"), clean, single("r3", "2026-12-20", "failed")], 4),
+            ("same-day skip", [clean, single("r3", "2026-11-10", "skipped")], 44),
         ):
             with self.subTest(name=name):
                 report = retry_debt.evaluate(_make_rich_request(runs=runs))
@@ -734,6 +805,29 @@ class RetryDebtHiddenDebtTest(unittest.TestCase):
         self.assertEqual(entry["recurrence_count"], 2)
         self.assertEqual(len(report["unrecovered_failures"]), 1)
 
+    def test_same_day_run_means_never_rerun_cannot_be_claimed(self) -> None:
+        def run(run_id: str, status: str, **attempt: object) -> dict:
+            return self._run(
+                run_id, "2026-12-20", [_attempt("a1", "pay.card", status=status, **attempt)]
+            )
+
+        failed = run("r1", "failed")
+        retry = run("r2", "passed", attempt_number=2, attempt_kind="assertion_retry")
+        for name, second, never_rerun in (
+            ("failed again", run("r2", "failed"), False),
+            ("passed", run("r2", "passed"), False),
+            ("retry under its own run", retry, False),
+            ("skipped", run("r2", "skipped"), True),
+        ):
+            with self.subTest(name=name):
+                report = retry_debt.evaluate(_make_rich_request(runs=[failed, second]))
+                self.assertEqual(self._entry(report, "pay.card")["never_rerun"], never_rerun)
+        # Another replica of the same run is not a rerun of the one that failed.
+        replica = _attempt("b1", "pay.card", replica_index=1, attempt_kind="planned_replica")
+        failed["attempts"].append(replica)
+        report = retry_debt.evaluate(_make_rich_request(runs=[failed]))
+        self.assertTrue(self._entry(report, "pay.card")["never_rerun"])
+
     def test_unacknowledged_skip_is_a_coverage_gap(self) -> None:
         report = retry_debt.evaluate(
             _make_rich_request(
@@ -827,6 +921,11 @@ class RetryDebtHiddenDebtTest(unittest.TestCase):
             {"old.case": False, "edge.case": True, "new.case": True},
         )
         self.assertEqual(report["failed_in_window_count"], 2)
+        again = [*runs, self._run("r4", "2026-12-21", [_attempt("a1", "old.case", status="failed")])]
+        recurred = self._entry(retry_debt.evaluate(_make_rich_request(runs=again)), "old.case")
+        self.assertEqual(recurred["last_failure_date"], "2026-12-21")
+        self.assertTrue(recurred["failed_in_window"])
+        self.assertEqual(recurred["age_days"], 23)
         self.assertEqual(report["unresolved_debt_count"], 3)
         for bad in (10**400, 5000):
             with self.assertRaises(ValueError):

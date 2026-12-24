@@ -136,8 +136,9 @@ class TestOverflowPlan(unittest.TestCase):
         self.assertEqual(result["local_total_s"], 1200.0)
         self.assertEqual(result["remote_total_s"], 165.0)
         self.assertEqual(result["time_saved_s"], 1035.0)
-        with self.assertRaises(RuntimeError):
-            provider.submit(result)
+        for call in (provider.submit, provider.upload, provider.reserve, provider.bill):
+            with self.assertRaises(RuntimeError):
+                call(result)
 
     def test_acceptance_absent_budget_cap_or_private_apk_forces_local_only(self) -> None:
         huge_queue_missing_cap = _base_rich_scenario(
@@ -344,12 +345,17 @@ class TestOverflowPlan(unittest.TestCase):
                 self.assertEqual(result["blocking_reasons"], reasons)
 
     def test_rate_card_expires_after_its_maximum_age(self) -> None:
-        for reviewed, reasons in (("2026-11-24", []), ("2026-11-23", ["stale_rate_card"])):
+        for reviewed, age, reasons in (
+            ("2026-12-24", 0, []),
+            ("2026-11-24", 30, []),
+            ("2026-11-23", 31, ["stale_rate_card"]),
+        ):
             with self.subTest(reviewed=reviewed):
                 result = overflow_plan.evaluate(
                     _base_rich_scenario(rate_card_reviewed_date=reviewed, rate_card_max_age_days=30)
                 )
                 self.assertEqual(result["blocking_reasons"], reasons)
+                self.assertEqual(result["rate_card_age_days"], age)
 
     def test_minimum_charge_is_rounded_up_to_whole_increments(self) -> None:
         result = overflow_plan.evaluate(
@@ -365,6 +371,48 @@ class TestOverflowPlan(unittest.TestCase):
         )
         self.assertEqual(result["billable_seconds"], 120)
         self.assertEqual(result["blocking_reasons"], ["over_budget"])
+
+    def test_amounts_in_different_currencies_are_never_compared(self) -> None:
+        # 150 JPY is far less than 2 USD, so calling it over budget would be wrong.
+        result = overflow_plan.evaluate(
+            _base_rich_scenario(provider_currency="JPY", unit_price_per_minute=50.0)
+        )
+        self.assertEqual(result["route"], "local_only")
+        self.assertEqual(result["blocking_reasons"], ["currency_mismatch"])
+        self.assertEqual(result["estimated_cost"], 150.0)
+        self.assertEqual(result["currency"], "JPY")
+        self.assertEqual(result["budget_currency"], "USD")
+
+    def test_saving_is_compared_before_display_rounding(self) -> None:
+        # Saves 0.0000002s with 0.0000004s of uncertainty; both round to zero.
+        result = overflow_plan.evaluate(
+            _base_rich_scenario(
+                local_queue_wait_s=0.0,
+                local_execution_s=165.0000006,
+                local_uncertainty_s=0.0000004,
+                remote_execution_s=120.0000004,
+                remote_uncertainty_s=0.0,
+                approved_limit=50.0,
+            )
+        )
+        self.assertEqual(result["blocking_reasons"], ["savings_within_uncertainty"])
+
+    def test_equal_times_stay_local_because_nothing_is_saved(self) -> None:
+        result = overflow_plan.evaluate(
+            _base_rich_scenario(local_queue_wait_s=0.0, local_execution_s=165.0)
+        )
+        self.assertEqual(result["time_saved_s"], 0.0)
+        self.assertEqual(result["blocking_reasons"], ["local_faster_or_equal"])
+
+    def test_omitted_uncertainty_counts_as_zero(self) -> None:
+        request = _base_rich_scenario(local_queue_wait_s=0.0, local_execution_s=166.0)
+        del request["local"]["uncertainty_s"], request["provider"]["uncertainty_s"]
+        result = overflow_plan.evaluate(request)
+        self.assertEqual(result["route"], "proposed_overflow")
+        self.assertEqual(
+            result["uncertainty"], {"local_s": 0.0, "remote_s": 0.0, "combined_s": 0.0}
+        )
+        self.assertEqual(result["billable_seconds_upper"], result["billable_seconds"])
 
     def test_undated_batch_rejects_scenarios_with_different_dates(self) -> None:
         current = _base_rich_scenario(scenario_id="current")
@@ -405,6 +453,10 @@ class TestOverflowPlan(unittest.TestCase):
         self.assertEqual(result["route"], "local_only")
         self.assertEqual(result["outcome"], "blocked")
         self.assertEqual(result["blocking_reasons"], ["artifact_policy_not_supplied"])
+        unknown = overflow_plan.evaluate(
+            {"schema": 1, "estimate": None, "approved_limit": None, "queue": 0}
+        )
+        self.assertEqual(unknown["blocking_reasons"], ["missing_budget_cap", "unknown_cost"])
 
     def test_extreme_numbers_are_invalid_input_not_a_crash(self) -> None:
         for overrides in (
