@@ -401,6 +401,65 @@ class ReachableTargetTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 reachable_target.load_request(Path(dir_b))
 
+    def test_l_shaped_unobstructed_region_reports_full_contiguous_spans(self) -> None:
+        request = _base_request(
+            viewport={"width": 200, "height": 200, "rotation_deg": 0, "scale": 1.0},
+            target={
+                "id": "l_target",
+                "bounds": [0, 0, 100, 100],
+                "z_order": 0,
+                "enabled": True,
+                "visible_in_tree": True,
+            },
+            keyboard={"visible": False, "bounds": [0, 150, 200, 200]},
+            overlays=[
+                {
+                    "id": "corner_badge",
+                    "bounds": [0, 0, 50, 50],
+                    "z_order": 1,
+                    "opacity": "opaque",
+                    "touch_behavior": "blocks",
+                }
+            ],
+        )
+        report = reachable_target.evaluate(request)
+        self.assertEqual(report["status"], "partly_covered")
+        self.assertEqual(report["visible_width"], 100)
+        self.assertEqual(report["visible_height"], 100)
+        self.assertEqual(report["visible_area"], 7500)
+
+    def test_unpermitted_action_probe_cannot_issue_fresh_action(self) -> None:
+        request = _base_request(
+            keyboard={"visible": False, "bounds": [0, 680, 400, 800]},
+            action_probe={
+                "permitted": False,
+                "fresh_action_issued": True,
+                "expected_ui_change_observed": False,
+            },
+        )
+        with self.assertRaisesRegex(
+            ValueError,
+            "fresh_action_issued cannot be true when action_probe.permitted is false",
+        ):
+            reachable_target.evaluate(request)
+
+    def test_relative_path_with_symlinked_ancestor_is_rejected(self) -> None:
+        example_path = Path("examples/accessibility/reachable-target.json")
+        raw_bytes = example_path.read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            real_dir = Path(tmp) / "real"
+            real_dir.mkdir()
+            req_file = real_dir / "request.json"
+            req_file.write_bytes(raw_bytes)
+            link_dir = Path(tmp) / "link"
+            link_dir.symlink_to(real_dir)
+            with mock.patch(
+                "scripts.experience.reachable_target.os.getcwd",
+                return_value=str(link_dir),
+            ):
+                with self.assertRaisesRegex(ValueError, "input parent must not be a symlink"):
+                    reachable_target.load_request(Path("request.json"))
+
 
 if __name__ == "__main__":
     unittest.main()

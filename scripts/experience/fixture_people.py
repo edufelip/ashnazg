@@ -34,7 +34,17 @@ _TOKEN_PREFIX_RE = re.compile(
     r"github_pat_[A-Za-z0-9_]{16,}|sk-[A-Za-z0-9_-]{16,}|"
     r"xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16})"
 )
-_EXTRA_SECRET_KEYS = frozenset({"apikey", "api_key", "secret", "password", "token", "access_token", "client_secret"})
+_SECRET_KEY_SUBSTRINGS = (
+    "api_key",
+    "apikey",
+    "api-key",
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "authorization",
+    "cookie",
+)
 
 _REQUEST_KEYS = frozenset({
     "schema",
@@ -70,7 +80,8 @@ def _check_keys(obj: Any, allowed: frozenset[str], label: str) -> dict[str, Any]
 def _has_extra_secret_key(value: Any) -> bool:
     if isinstance(value, Mapping):
         for key, item in value.items():
-            if str(key).casefold() in _EXTRA_SECRET_KEYS:
+            lowered = str(key).lower()
+            if any(sub in lowered for sub in _SECRET_KEY_SUBSTRINGS):
                 return True
             if _has_extra_secret_key(item):
                 return True
@@ -665,7 +676,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
 
 
 def _reject_symlink_ancestors(path: Path) -> None:
-    current = path
+    current = Path(os.path.abspath(str(path)))
     while current != current.parent:
         if current.is_symlink():
             raise ValueError(f"path component must not be a symlink: {current}")
@@ -816,12 +827,11 @@ def hydrate_platform_store(
     store_path = store_dir / "store.json"
     _reject_symlink_ancestors(store_path)
 
-    reset_performed = False
-    if reset and store_path.exists():
-        if store_path.is_dir():
-            raise ValueError(f"store path must not be a directory: {store_path}")
-        store_path.unlink()
-        reset_performed = True
+    if store_path.is_symlink():
+        raise ValueError(f"store path must not be a symlink: {store_path}")
+    if store_path.is_dir():
+        raise ValueError(f"store path must not be a directory: {store_path}")
+    reset_performed = bool(reset and store_path.exists())
 
     store_payload = {
         "schema": report["schema"],

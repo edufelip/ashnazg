@@ -594,7 +594,7 @@ def _reconcile_pages(
             pagination_complete = total_count is not None and len(displayed) == total_count
             break
         next_page_num = _strict_int(next_page, "list_results.next_page", minimum=1)
-        if next_page_num in seen_pages:
+        if next_page_num in seen_pages or next_page_num != page + 1:
             pagination_complete = False
             break
         page = next_page_num
@@ -661,7 +661,7 @@ def run(
         if failure_reason is None and acquired_handle is not None:
             try:
                 obs_before = adapter.observe_viewport(copy.deepcopy(acquired_handle))
-                observed_initial_viewport, _ = _parse_observed_viewport(obs_before)
+                observed_initial_viewport, initial_gen = _parse_observed_viewport(obs_before)
                 expected_before = expected_ids_for_viewport(
                     dataset, observed_initial_viewport, edge_inclusion
                 )
@@ -674,8 +674,11 @@ def run(
                     raise ValueError("pan_to must return an object")
                 moved = _strict_bool(pan_resp.get("moved"), "pan_to.moved")
                 pan_vp = _parse_viewport(pan_resp.get("viewport"), "pan_to.viewport")
-                pan_gen = _strict_int(
-                    pan_resp.get("query_generation"), "pan_to.query_generation", minimum=0
+                pan_gen = max(
+                    initial_gen,
+                    _strict_int(
+                        pan_resp.get("query_generation"), "pan_to.query_generation", minimum=0
+                    ),
                 )
 
                 if refresh_mode == "button":
@@ -690,17 +693,20 @@ def run(
                     )
                     refresh_completed = refreshed
                     if "query_generation" in refresh_resp:
-                        pan_gen = _strict_int(
+                        refresh_gen = _strict_int(
                             refresh_resp.get("query_generation"),
                             "trigger_refresh.query_generation",
                             minimum=0,
                         )
+                        if refresh_gen < pan_gen:
+                            refresh_completed = False
+                        pan_gen = max(pan_gen, refresh_gen)
                 else:
                     refresh_completed = True
 
                 obs_after = adapter.observe_viewport(copy.deepcopy(acquired_handle))
                 observed_viewport, obs_gen = _parse_observed_viewport(obs_after)
-                post_pan_gen = max(pan_gen, obs_gen)
+                post_pan_gen = max(initial_gen, pan_gen, obs_gen)
 
                 if moved is True and _viewports_match(pan_vp, target_viewport, tolerance) and _viewports_match(observed_viewport, target_viewport, tolerance):
                     movement_verdict = "passed"
@@ -929,8 +935,17 @@ def main(argv: list[str] | None = None) -> int:
             tiles_after=fixture.get("tiles_after"),
         )
         report = run(request, adapter, live=False)
-    except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+    except (OSError, ValueError, TypeError, RecursionError):
+        print(
+            json.dumps(
+                {
+                    "schema": SCHEMA_VERSION,
+                    "status": "failed",
+                    "error": "invalid map-results request",
+                }
+            ),
+            file=sys.stderr,
+        )
         return 2
     except SystemExit as exc:
         code = exc.code
