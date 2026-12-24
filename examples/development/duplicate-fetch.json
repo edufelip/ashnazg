@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "runs": {
+    "control": {
+      "events": [
+        {
+          "request_id": "control-home-1",
+          "navigation_id": "home",
+          "focus_seq": 1,
+          "method": "GET",
+          "endpoint": "/api/home/feed",
+          "query": {
+            "page": 1
+          },
+          "trigger": "initial"
+        },
+        {
+          "request_id": "control-home-1-page-2",
+          "navigation_id": "home",
+          "focus_seq": 1,
+          "method": "GET",
+          "endpoint": "/api/home/feed",
+          "query": {
+            "page": 2
+          },
+          "trigger": "pagination"
+        },
+        {
+          "request_id": "control-home-1-refresh",
+          "navigation_id": "home",
+          "focus_seq": 1,
+          "method": "GET",
+          "endpoint": "/api/home/feed",
+          "query": {
+            "page": 1
+          },
+          "trigger": "pull_to_refresh"
+        },
+        {
+          "request_id": "control-home-2",
+          "navigation_id": "home",
+          "focus_seq": 2,
+          "method": "GET",
+          "endpoint": "/api/home/feed",
+          "query": {
+            "page": 1
+          },
+          "trigger": "effect"
+        }
+      ]
+    },
+    "faulty": {
+      "events": [
+        {
+          "request_id": "faulty-home-1",
+          "navigation_id": "home",
+          "focus_seq": 1,
+          "method": "GET",
+          "endpoint": "/api/home/feed",
+          "query": {
+            "page": 1
+          },
+          "trigger": "effect"
+        },
+        {
+          "request_id": "faulty-home-1-dup",
+          "navigation_id": "home",
+          "focus_seq": 1,
+          "method": "GET",
+          "endpoint": "/api/home/feed",
+          "query": {
+            "page": 1
+          },
+          "trigger": "effect"
+        },
+        {
+          "request_id": "faulty-home-1-page-2",
+          "navigation_id": "home",
+          "focus_seq": 1,
+          "method": "GET",
+          "endpoint": "/api/home/feed",
+          "query": {
+            "page": 2
+          },
+          "trigger": "pagination"
+        },
+        {
+          "request_id": "faulty-home-1-refresh",
+          "navigation_id": "home",
+          "focus_seq": 1,
+          "method": "GET",
+          "endpoint": "/api/home/feed",
+          "query": {
+            "page": 1
+          },
+          "trigger": "pull_to_refresh"
+        },
+        {
+          "request_id": "faulty-home-2",
+          "navigation_id": "home",
+          "focus_seq": 2,
+          "method": "GET",
+          "endpoint": "/api/home/feed",
+          "query": {
+            "page": 1
+          },
+          "trigger": "effect"
+        }
+      ]
+    }
+  }
+}

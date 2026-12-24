@@ -252,6 +252,12 @@ def _parser() -> argparse.ArgumentParser:
     command = sub.add_parser("clarify-target", help="resolve unambiguous targets or ask one bounded non-sensitive clarification question")
     command.add_argument("request", type=Path)
 
+    command = sub.add_parser("split-plan", help="compute the smallest valid split APK install plan for a target device")
+    command.add_argument("request", type=Path)
+
+    command = sub.add_parser("duplicate-fetch", help="detect duplicate network requests within a screen focus while separating intentional refreshes")
+    command.add_argument("request", type=Path)
+
     command = sub.add_parser("media-preview", help="project local media bounds onto platform safe areas and optional SVG")
     command.add_argument("request", type=Path)
     command.add_argument("--svg", type=Path, help="write an escaped, zero-network SVG safe-area overlay")
@@ -447,6 +453,17 @@ def main(argv: list[str] | None = None) -> int:
             if "results" in report:
                 return 0 if all(item["result"].get("decision") == "resolve" for item in report["results"]) else 1
             return 0 if report.get("decision") == "resolve" else 1
+        elif args.command in {"split-plan", "duplicate-fetch"}:
+            if args.command == "split-plan":
+                from .split_plan import evaluate, load_request
+            else:
+                from .duplicate_fetch import evaluate, load_request
+            try:
+                report = evaluate(load_request(args.request))
+            except (ValueError, TypeError, RecursionError) as exc:
+                raise ValueError(f"invalid {args.command} request") from exc
+            _json_output(report)
+            return 0 if report["outcome"] == "passed" else 1
         elif args.command == "static-review":
             from scripts.suite_io import decode, read
             from .static_review import evaluate, render_html, write_html_atomic
