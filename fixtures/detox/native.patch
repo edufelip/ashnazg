@@ -16,7 +16,7 @@
 +++ b/fixtures/settings.gradle
 @@ -19,7 +19,7 @@
  }
- 
+
  rootProject.name = "ashnazg-framework-fixtures"
 -include(":compose", ":reactnative")
 +include(":reactnative")
@@ -32,7 +32,7 @@
 +        testBuildType System.getProperty("testBuildType", "debug")
 +        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
      }
- 
+
      buildTypes {
 @@ -41,4 +43,6 @@
      implementation "androidx.appcompat:appcompat:1.7.0"
