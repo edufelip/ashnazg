@@ -303,6 +303,16 @@ class TestOverflowPlan(unittest.TestCase):
         self.assertEqual(result["route"], "local_only")
         self.assertIn("over_budget", result["blocking_reasons"])
 
+    def test_upper_cost_is_compared_before_display_rounding(self) -> None:
+        # 4 billable minutes in the worst case * 0.5000001 = 2.0000004.
+        result = overflow_plan.evaluate(
+            _base_rich_scenario(
+                unit_price_per_minute=0.5000001, approved_limit=2.0, remote_uncertainty_s=60.0
+            )
+        )
+        self.assertEqual(result["estimated_cost_upper"], 2.0)
+        self.assertEqual(result["blocking_reasons"], ["over_budget_within_uncertainty"])
+
     def test_cost_equal_to_cap_is_allowed_despite_binary_float_noise(self) -> None:
         # 3 * 0.1 == 0.30000000000000004 in binary floating point.
         result = overflow_plan.evaluate(

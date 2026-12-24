@@ -26,7 +26,7 @@ SCHEMA_VERSION = 1
 DEFAULT_MAX_COMBINATIONS = 256
 HARD_MAX_COMBINATIONS = 1024
 _MAX_REQUEST_BYTES = 1024 * 1024
-# Every expanded row repeats these, so they are bounded to keep the report small.
+# Every expanded row repeats these, so they are bounded.
 _MAX_NAME_CHARS = 256
 _MAX_REQUIREMENT_CHARS = 4096
 
@@ -35,6 +35,7 @@ _TOP_LEVEL_KEYS = frozenset({
     "export_format_date",
     "max_combinations",
     "local_capabilities",
+    "informational_fields",
     "entries",
     "given",
     "locales",
@@ -198,23 +199,41 @@ def _requires_nothing(value: Any) -> bool:
     return value is None or value is False or value in ("", [], {})
 
 
-def _untranslated_requirements(value: Any, supported: set[str]) -> set[str]:
-    """Return requirement-like field names, at any depth, that nobody declared as supported."""
+def _names_a_requirement(key: str) -> bool:
+    folded = _folded(key)
+    return (
+        folded in _REQUIREMENT_NAMES
+        or folded.startswith("require")
+        or "physicaldevice" in folded
+        or "realdevice" in folded
+    )
+
+
+def _untranslated_requirements(value: Any) -> set[str]:
+    """Return requirement-like field names found at any depth of *value*."""
 
     if isinstance(value, dict):
         found = {
             key
             for key, item in value.items()
-            if key not in supported
-            and not _requires_nothing(item)
-            and (_folded(key) in _REQUIREMENT_NAMES or _folded(key).startswith("require"))
+            if _names_a_requirement(key) and not _requires_nothing(item)
         }
-        return found.union(
-            *(_untranslated_requirements(item, supported) for item in value.values())
-        )
+        return found.union(*(_untranslated_requirements(item) for item in value.values()))
     if isinstance(value, list):
-        return set().union(*(_untranslated_requirements(item, supported) for item in value))
+        return set().union(*(_untranslated_requirements(item) for item in value))
     return set()
+
+
+def _parse_informational_fields(request: dict[str, Any]) -> set[str]:
+    """Return the entry fields the user declared to be labels or history, not requirements."""
+
+    raw = request.get("informational_fields")
+    names = [] if raw is None else _str_list(raw, "informational_fields", allow_empty=True)
+    for name in names:
+        # A blanket declaration for a real dimension would hide it in every entry.
+        if _folded(name) in _REQUIREMENT_NAMES:
+            raise ValueError(f"informational_fields cannot hold the requirement name {name}")
+    return set(names)
 
 
 def _parse_max_combinations(request: dict[str, Any]) -> int:
@@ -328,6 +347,7 @@ def _evaluate_compact(
                 "unsupported_locally": unsupported_locally,
                 "required_options": {},
                 "preserved_unknown_fields": {},
+                "informational_fields": [],
             }
         ],
         "rows": rows,
@@ -389,7 +409,7 @@ def _parse_entry(raw: Any, index: int) -> dict[str, Any]:
         test_type = _non_empty_str(raw["test_type"], f"entries[{index}].test_type")
 
     requires_physical_device: bool | None = None
-    if "requires_physical_device" in raw:
+    if "requires_physical_device" in raw and raw["requires_physical_device"] is not None:
         requires_physical_device = _strict_bool(
             raw["requires_physical_device"], f"entries[{index}].requires_physical_device"
         )
@@ -453,6 +473,7 @@ def _evaluate_rich(
         raise ValueError("rich lab-import request requires local_capabilities")
 
     caps = _parse_capabilities(request["local_capabilities"])
+    informational_fields = _parse_informational_fields(request)
     raw_entries = request["entries"]
     if not isinstance(raw_entries, list) or not raw_entries:
         raise ValueError("entries must be a non-empty list")
@@ -486,11 +507,13 @@ def _evaluate_rich(
         orient_iter = entry["orientations"] if entry["orientations"] is not None else [None]
         sdk_iter = entry["sdks"] if entry["sdks"] is not None else [None]
         options = entry["required_options"]
+        preserved = entry["preserved_unknown_fields"]
+        inspected = [
+            {key: value for key, value in preserved.items() if key not in informational_fields},
+            *(value for key, value in options.items() if key not in informational_fields),
+        ]
         unknown_options = sorted(
-            (set(options) - caps["supported_options"])
-            | _untranslated_requirements(
-                [entry["preserved_unknown_fields"], *options.values()], caps["supported_options"]
-            )
+            (set(options) - caps["supported_options"]) | _untranslated_requirements(inspected)
         )
         requirement_chars = sum(map(len, [*unknown_options, *entry["required_hardware"]]))
         if requirement_chars > _MAX_REQUIREMENT_CHARS:
@@ -518,7 +541,6 @@ def _evaluate_rich(
             if name in unspecified and not caps[capability]
         ]
         any_unspecified = any_unspecified or bool(unspecified)
-        preserved = entry["preserved_unknown_fields"]
         entry_local = 0
         entry_hw = 0
         entry_untranslatable = 0
@@ -622,6 +644,7 @@ def _evaluate_rich(
             "unsupported_locally": entry_expanded - entry_local,
             "required_options": copy.deepcopy(entry["required_options"]),
             "preserved_unknown_fields": copy.deepcopy(preserved),
+            "informational_fields": sorted(informational_fields & (set(preserved) | set(options))),
         })
 
     planned = len(rows)
@@ -671,7 +694,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
 
     has_given = "given" in request
     has_compact_top = bool(set(request) & _COMPACT_KEYS)
-    has_rich = bool(set(request) & {"local_capabilities", "entries"})
+    has_rich = bool(set(request) & {"local_capabilities", "entries", "informational_fields"})
 
     if sum((has_given, has_compact_top, has_rich)) > 1:
         raise ValueError("lab-import request cannot mix compact and rich matrix forms")

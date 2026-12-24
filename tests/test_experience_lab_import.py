@@ -280,6 +280,8 @@ class TestLabImportSourceFidelity(unittest.TestCase):
             ({"overrides": {"sdks": [21]}}, "sdks"),
             ({"physical_device": True}, "physical_device"),
             ({"realDevice": True}, "realDevice"),
+            ({"physical_device_required": True}, "physical_device_required"),
+            ({"needsPhysicalDevice": True}, "needsPhysicalDevice"),
             ({"hardware": ["nfc"]}, "hardware"),
             ({"SDK": 26}, "SDK"),
             ({"Locale": "ar-SA"}, "Locale"),
@@ -329,13 +331,49 @@ class TestLabImportSourceFidelity(unittest.TestCase):
             blocked["rows"][0]["unmet_requirements"],
             ["unknown_option:device", "unknown_option:locale", "unknown_option:requirement_id"],
         )
-        supported = req["local_capabilities"]["supported_options"]
-        supported.extend(["requirement_id", "device", "locale"])
-        self.assertEqual(lab_import.evaluate(req)["outcome"], "passed")
-        # Declaring the outer name does not clear what is nested inside it.
-        supported[:] = ["timeout_sec", "requirement_id", "last_run", "device"]
+        req["informational_fields"] = ["last_run", "requirement_id", "owner"]
+        passed = lab_import.evaluate(req)
+        self.assertEqual(passed["outcome"], "passed")
+        # The report says which declarations it relied on.
         self.assertEqual(
-            lab_import.evaluate(req)["rows"][0]["unmet_requirements"], ["unknown_option:locale"]
+            passed["entry_summaries"][0]["informational_fields"], ["last_run", "requirement_id"]
+        )
+
+    def test_a_declared_label_cannot_clear_a_requirement(self) -> None:
+        # last_run is history, but the same names under overrides are real requirements.
+        req = _rich_green_request()
+        req["entries"][0]["last_run"] = {"locale": "ar-SA", "physical_device": True}
+        second = copy.deepcopy(req["entries"][0])
+        second["id"] = "checkout-ar"
+        second["overrides"] = {"locale": "ar-SA", "requires_physical_device": True}
+        req["entries"].append(second)
+        req["informational_fields"] = ["last_run"]
+        # Supporting an option by that name says nothing about metadata.
+        req["local_capabilities"]["supported_options"] += ["locale", "requires_physical_device"]
+        result = lab_import.evaluate(req)
+        self.assertEqual(
+            [item["untranslatable"] for item in result["entry_summaries"]], [0, 2]
+        )
+        self.assertEqual(
+            result["rows"][2]["unmet_requirements"],
+            ["unknown_option:locale", "unknown_option:requires_physical_device"],
+        )
+        for name in ("locale", "SDK", "physical_device", "realDevice", "requiredHardware"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                lab_import.evaluate({**req, "informational_fields": [name]})
+
+    def test_supported_option_value_can_be_declared_informational(self) -> None:
+        req = _rich_green_request()
+        req["local_capabilities"]["supported_options"].append("runner_args")
+        req["entries"][0]["required_options"]["runner_args"] = {"device": "any"}
+        self.assertEqual(lab_import.evaluate(req)["untranslatable"], 2)
+        req["informational_fields"] = ["runner_args"]
+        self.assertEqual(lab_import.evaluate(req)["outcome"], "passed")
+        # The declaration covers the value, not whether the lab supports the option.
+        req["local_capabilities"]["supported_options"].remove("runner_args")
+        self.assertEqual(
+            lab_import.evaluate(req)["rows"][0]["unmet_requirements"],
+            ["unknown_option:runner_args"],
         )
 
     def test_requirement_text_is_bounded_because_every_row_repeats_it(self) -> None:
@@ -390,6 +428,8 @@ class TestLabImportSourceFidelity(unittest.TestCase):
             result["rows"][0]["unspecified_dimensions"], ["requires_physical_device"]
         )
         self.assertIsNone(result["rows"][0]["requires_physical_device"])
+        req["entries"][0]["requires_physical_device"] = None
+        self.assertEqual(lab_import.evaluate(req), result)
 
     def test_physical_requirement_is_met_by_a_declared_physical_device(self) -> None:
         req = _rich_green_request()

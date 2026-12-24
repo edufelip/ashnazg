@@ -556,6 +556,29 @@ class RetryDebtHiddenDebtTest(unittest.TestCase):
                 self.assertEqual(entry["first_observation_ref"] is None, bool(missing))
                 self.assertEqual(report["outcome"], "failed" if missing else "passed")
 
+    def test_old_replica_gap_stays_debt_without_changing_the_latest_result(self) -> None:
+        gap = _attempt("b1", "pay.card", replica_index=1, attempt_kind="planned_replica")
+        report = retry_debt.evaluate(
+            _make_rich_request(
+                runs=[
+                    self._run("r1", "2026-12-01", [gap]),
+                    self._run("r2", "2026-12-20", [_attempt("a1", "pay.card")]),
+                ]
+            )
+        )
+        entry = self._entry(report, "pay.card")
+        self.assertEqual(entry["latest_result"], "passed")
+        self.assertEqual(entry["age_days"], 23)
+        self.assertEqual(report["unresolved_debt_count"], 1)
+        self.assertEqual(report["outcome"], "failed")
+
+    def test_skip_after_a_recovery_does_not_reopen_the_failure(self) -> None:
+        report = self._single_execution(
+            ("initial", "failed"), ("assertion_retry", "passed"), ("assertion_retry", "skipped")
+        )
+        self.assertEqual(report["recoveries"], 1)
+        self.assertEqual(report["unrecovered_failures"], [])
+
     def test_original_observation_links_the_worst_first_result_without_a_failure(self) -> None:
         def run(run_id: str, status: str) -> dict:
             attempt = _attempt("a1", "pay.card", status=status, observation_ref=f"runs/{status}.json")

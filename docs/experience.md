@@ -1035,10 +1035,15 @@ selects every case when:
 - the graph has a hole that could hide an affected case, such as a component
   without an import record, or an excluded case that has no screen or depends on
   a case without one; `mapping_gaps` names each hole
+- the retained results are incomplete or show a miss
 - a changed path is one that `scripts/suite_impact.py` always runs in full: build
   and lock files, and anything under its `ALWAYS_FULL` folders, which include
   `src/`, `scripts/` and `platform/`
 - `audit_index` is a multiple of 10
+
+A setup case that opens no screen, such as one that seeds data through an API,
+still needs a mapping. Give it a screen of its own whose components are the files
+it runs, and add import records for those files.
 
 Pass `retained_full_results` from a complete run of the same revision to detect
 failures the narrow selection would have missed. Partial results can still prove
@@ -1057,11 +1062,14 @@ the reason. The tool never downgrades a physical-device case: list
 
 An unknown required option blocks translation. So does requirement-like metadata
 at any depth: a field whose name starts with `require`, or a misplaced dimension
-such as `sdk` or `testType`, unless its value is `false`, `null` or empty. If such
-a field is only a label, for example `requirement_id`, add its name to
-`supported_options`. Other vendor spellings, such as `api_level` or `language`,
-are not recognized: they are kept in `preserved_unknown_fields`, so check that
-list before you trust a match.
+such as `sdk` or `testType`, unless its value is `false`, `null` or empty. If an
+entry field or a supported option holds only labels or history, for example
+`requirement_id` or `last_run`, list it in the top-level `informational_fields`.
+Nothing inside a listed field is checked, in any entry, and each entry summary
+repeats the names it relied on. Dimension and hardware names cannot be listed.
+Other vendor spellings, such as `api_level` or `language`, are not recognized:
+they are kept in `preserved_unknown_fields`, so check that list before you trust a
+match.
 
 Dimensions the export leaves out are listed in `unspecified_dimensions`. Local
 capabilities are matched one dimension at a time, so a `local_executable` row can
@@ -1074,10 +1082,10 @@ permission, consent, artifact allowlist and spending cap all check out. It
 compares the exact cost with the cap, and stays local when the declared
 uncertainty could exceed the cap or cancel the time saved. `blocking_reasons`
 lists every check that failed. `billable_seconds` includes the setup time but not
-the remote queue. An omitted `uncertainty_s` counts as zero. Scenarios in one batch share one date, and each is
-checked against its own cap, not against a shared total. The tool never uploads,
-books or bills anything. The compact form has no export policy, so it always
-stays local.
+the remote queue. An omitted `uncertainty_s` counts as zero. Scenarios in one
+batch share one date, and each is checked against its own cap, not against a
+shared total. The tool never uploads, books or bills anything. The compact form
+has no export policy, so it always stays local.
 
 `retry-debt` keeps the first result of every case next to its retries, and
 separates planned replicas, infrastructure retries and recovered assertion
@@ -1093,10 +1101,13 @@ or replica looks complete, so import whole runs.
 An exception counts as expired from its `expires_on` date, and its case stays in
 the report even if it never ran. Runs have a date but no time, so when same-day
 results disagree the report shows the worst one. For the same reason,
-`never_rerun` is true only when no other run of the case has the same or a later
-date. `recurrence_count` is the number of runs that failed, and `age_days` counts
-from the oldest debt that is still open. `window_days` flags recent failures and
-does not hide older ones. With no runs at all, the outcome is never `passed`.
+`never_rerun` is true only when the failure was not retried in its own run and no
+other run executed the case on the same or a later date. `recurrence_count` is
+the number of runs that failed, and `age_days` counts from the oldest debt that is
+still open. `window_days` flags recent failures and does not hide older ones. With
+no runs at all, the outcome is never `passed`.
 
 All four tools run offline (`live_execution: "not_performed"`) and exit 0 on
-`passed`, 1 on `failed`/`blocked`/`inconclusive`, and 2 on invalid input.
+`passed`, 1 on `failed`/`blocked`/`inconclusive`, and 2 on invalid input. Text that
+looks like a credential is invalid input, and that includes ordinary phrases such
+as "token expired" or "password reset", so reword those.
