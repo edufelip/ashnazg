@@ -6,10 +6,10 @@ Break the first successful user goal into queue, setup, boot, first frame, inter
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [`scripts/experience/verified_time.py`](../../scripts/experience/verified_time.py) · [`tests/test_experience_verified_time.py`](../../tests/test_experience_verified_time.py) · [`examples/performance/verified-time.json`](../../examples/performance/verified-time.json) |
 

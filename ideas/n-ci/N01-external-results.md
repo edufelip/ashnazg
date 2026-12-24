@@ -9,7 +9,7 @@ Read Detox, Maestro and XCTest reports into one schema with original source, sel
 | Status | In review |
 | Priority | Now |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-22 |
 | Evidence | [Tests](../../tests/test_experience_external_results.py) |
 
@@ -53,9 +53,9 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 1. [x] Create `scripts/experience/external_results.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
 2. [x] In `tests/test_experience_external_results.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [x] Check in small synthetic Detox and Maestro JUnit samples plus an XCTest summary generated from the iOS fixture. Keep the common result model independent of the parser. Select parsers explicitly. Preserve runner-specific test identifiers, skipped cases, retries, parser version and raw result digest.
+3. [ ] Check in small synthetic Detox and Maestro JUnit samples plus an XCTest summary generated from the iOS fixture. Keep the common result model independent of the parser. Select parsers explicitly. Preserve runner-specific test identifiers, skipped cases, retries, parser version and raw result digest.
 4. [x] Join by stable case identity and planned replica. Flag collisions, empty selections, missing attempts and unsupported report formats. Retain runner exit and first outcome even when a later retry passes. Bound parser size and reject external XML entities.
-5. [x] Write a new imported-result sidecar with origin, per-case rows, omissions and cleanup. Keep native verify inputs and return semantics unchanged. For each supported parser, compare one sanitized report produced by an Ashnazg fixture with the planned counts. The importer must also work offline with just that report and the test plan.
+5. [ ] Write a new imported-result sidecar with origin, per-case rows, omissions and cleanup. Keep native verify inputs and return semantics unchanged. For each supported parser, compare one sanitized report produced by an Ashnazg fixture with the planned counts. The importer must also work offline with just that report and the test plan.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
@@ -91,6 +91,10 @@ cleanup stayed `unknown` and `inconclusive`. Empty suites, skipped cases,
 collisions, missing attempts, XXE declarations and oversized inputs failed closed.
 Writing an imported sidecar inside a sealed native bundle was rejected, leaving
 `suite_evidence.verify` unchanged. External consumer CI repos were not modified.
+
+### 2026-12-24 · Release review · v0.4.0
+
+Reopened steps 3 and 5. All the sample reports are synthetic. The XCTest sample names a test target that does not exist in this repository, so it was not generated from the iOS fixture. Next: generate that summary from the fixture, then compare one sanitized fixture report per parser with the planned counts.
 
 ## References
 

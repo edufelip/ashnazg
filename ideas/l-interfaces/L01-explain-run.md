@@ -6,10 +6,10 @@ Show the failed user goal, first contradictory evidence, missing proof and a saf
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Now |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-22 |
 | Evidence | [Tests](../../tests/test_experience_explain_run.py) |
 

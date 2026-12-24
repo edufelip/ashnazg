@@ -6,10 +6,10 @@ Allow only listed changes to fixture records and compare the rest before and aft
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Now |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-22 |
 | Evidence | [Tests](../../tests/test_experience_forbidden_changes.py) |
 

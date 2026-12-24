@@ -136,6 +136,30 @@ qualification. Preserving files cannot prevent server-side login expiry.
 The development session requests 60 Hz. The lower-level `redroid.py run`
 retains its previous default and accepts `--fps 30|60` and `--state-dir`.
 
+### Upgrade a retained session
+
+Packages from different releases are signed with different debug keys, and so
+are local source builds. A session that keeps its data in `--state-dir` still
+has the old agent and fixture installed, so `adb install -r` fails and the new
+package does not start. Remove both test packages first. The other apps and
+their data stay.
+
+1. Start the session once more the way you last started it, with the same
+   `--state-dir` and the **previous** release directory or source build.
+2. In another terminal, wait until `adb forward --list` shows a `tcp:7777` entry
+   for the session's address. The session reinstalls both packages before that
+   point.
+3. Remove the packages, with the agent last. Use the session's ADB port.
+
+   ```sh
+   adb -s 127.0.0.1:15575 uninstall dev.ashnazg.fixture
+   adb -s 127.0.0.1:15575 uninstall dev.ashnazg.agent
+   ```
+
+4. Stop the session with Ctrl-C and start it with the new release directory.
+
+### Install a real app
+
 For a shell in which to install a real app, start with
 `--host-command /bin/bash -- -i` instead of MCP. The selected serial and fresh
 agent token are inherited by commands in that shell. Keep the token out of logs.

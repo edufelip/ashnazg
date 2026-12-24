@@ -6,10 +6,10 @@ Give every command a version-aware help entry showing released, source-only or e
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Now |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-22 |
 | Evidence | [Tests](../../rust-tests/capability_help.rs) |
 
