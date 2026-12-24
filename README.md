@@ -97,6 +97,7 @@ Benchmarks compare persistent RPC with stock adb XML dump and screenshot command
 - [Isolate account workspaces and audit legacy runner retirement readiness](docs/experience.md#isolate-account-workspaces-and-audit-legacy-runner-retirement-readiness)
 - [Verify map viewport results, version fixture people and check target reachability](docs/experience.md#verify-map-viewport-results-version-fixture-people-and-check-target-reachability)
 - [Group repeated failures, clarify ambiguous targets and detect localization clipping](docs/experience.md#group-repeated-failures-clarify-ambiguous-targets-and-detect-localization-clipping)
+- [Plan split installs, rehearse upgrades and detect duplicate fetches](docs/experience.md#plan-split-installs-rehearse-upgrades-and-detect-duplicate-fetches)
 - [Test whether a navigation detour changes the result](docs/experience.md#check-a-navigation-detour)
 - [Explore an offline app fixture with an action budget](docs/experience.md#explore-an-offline-fixture)
 - [Explore a disposable Android fixture with a scoped lease](docs/experience.md#explore-a-live-android-fixture)
