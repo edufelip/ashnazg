@@ -95,6 +95,20 @@ because the module did not exist. 34 tests pass in about 2 s on Python 3.14, and
 - **Test strength** · 24 deliberate faults were put into copies of the module. Six went unnoticed at first, so tests
   were added until all 24 were caught. Both test modules also passed 24 repeats with 12 running at once.
 
+### 2026-12-24 · Changes after an independent review
+
+Each problem got a failing test first. 43 tests pass, also in six copies at once.
+
+- A file that changed and changed back while a command ran was missed. Every check during a command now counts, and
+  the check also compares the inode and change times of files, links and folders.
+- A build that always rewrites its sources could stop the runner from noticing a real save. It now gets four runs,
+  waits for a pause, tries once more and then ends as `inconclusive`. The next save starts again.
+- A file that is unreadable for a moment after a step makes the result `stale` instead of ending the workspace.
+- A process group that survives is reported once and stays in the report.
+- 21 more deliberate faults in the changed parts are all caught.
+
+**Remaining gap** · In a folder that can hold ignored files, a file added and deleted between two checks is missed.
+
 ```sh
 python3 -B -m unittest -v tests.test_edit_runner
 python3 -B -m unittest -v tests.test_dev_session

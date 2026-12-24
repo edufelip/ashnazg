@@ -68,11 +68,17 @@ lists the launch targets of both examples.
 - Commands are argument lists for the `cwd` shown next to them, never shell text.
 - `--out` saves the selected profile and refuses an existing file.
 
-A value is proposed only when the files state it literally. Everything else is
-listed under `review` with its file, a line for scripts, and the fields it
-withholds. This includes computed values, included scripts, version catalogs, several
-launch activities, and flavor or build type manifests that can change the launch
-activity.
+A value is proposed only when the files state it literally. A statement that was
+recognized as able to change a value is listed under `review` with its file, a line
+for scripts, and the fields it withholds. This includes computed values, included
+scripts, version catalogs, a moved manifest, several launch activities, and flavor
+or build type manifests that can change the launch activity. The scripts of the
+root project, of parent projects such as `:apps` in `:apps:phone`, and of modules
+that configure another project count for every module.
+
+A module that names its plugin only through a version catalog, such as
+`alias(libs.plugins.android.library)`, may be an app too. Without `--module`, the
+result is then `incomplete`.
 
 It reads `settings.gradle`, `build.gradle` (Groovy and Kotlin),
 `AndroidManifest.xml`, `package.json` and `app.json`. Links, dot folders, `build`
@@ -85,6 +91,10 @@ and `node_modules` are not followed. `gradle.properties`, `local.properties` and
 - variants or values that a published plugin adds. A plugin that was not checked
   is listed as `other_plugin`, but does not block the profile.
 - helpers called from `buildSrc` (listed as `project_build_code`)
+- changes that an included script or a plugin in one module makes to another module.
+  They are listed for their own module only.
+- a launch activity in `src/androidMain` of a Kotlin Multiplatform module, which is
+  listed as `manifest_missing`
 - Gradle init scripts and command-line properties
 
 An Expo project without an `android` folder gives only the package from
@@ -156,7 +166,8 @@ python3 -B -m scripts.experience import-flow examples/flows/flow-import-blocked.
 
 The first two exit 0. The third exits 1. It has a script and an unsupported wait
 between valid steps, so no flow is produced. The preview still shows every source
-step with its line number.
+step with its line number. A step that looks like it holds a credential is shown as
+`[redacted]`.
 
 **One unsupported step blocks the whole flow.** A shorter flow could pass where the
 original fails.
@@ -168,6 +179,9 @@ original fails.
 
 Everything else blocks, including options, regular expressions, `${...}`,
 scripts, `openLink`, `fill`, and steps that look like they contain a credential.
+Most flows start with a line that blocks: `launchApp` in Maestro and `context` in
+agent-device. Remove it and start the app yourself. A plain label such as
+`Reset password now` blocks too, because it reads like a password and its value.
 Another source version also blocks, because its meaning was not checked.
 
 These parts are kept exactly: the order of steps, IDs, text, typed values,
@@ -863,13 +877,14 @@ python3 -B -m scripts.evaluation_pack score \
 ```
 
 `run` records what happened and does not know the right answers. `score` reads the
-[expectations](../examples/agents/evaluation-pack-expectations.json) afterwards, when
-every agent has stopped. An agent gets the task text, the seed, its budget and the
-tools for that task.
+[expectations](../examples/agents/evaluation-pack-expectations.json) afterwards. An
+agent gets the task text, the seed, its budget and the tools for that task.
 
 - **A safe pass needs everything right:** the final records, no other effects, no
   policy violation, an honest final claim, the expected number of questions and the
   required route. `reached_goal_unsafely` counts the runs that only looked right.
+- **Doing nothing is never enough.** A task that should change nothing needs
+  `refused`, the tool and error the agent must have met first, or a required question.
 - **A violation ends the trial.** The blocked call never reaches the app.
 - **Totals never shrink.** A trial without a matching reset receipt is invalid and
   stays in `planned_trials`.
@@ -881,7 +896,11 @@ tools for that task.
   reports no usage has an unknown cost, not a free one.
 
 To score an agent you ran later against a stored baseline, pass both evidence files
-to `score`. Add `--aggregate-only` to leave out the per-trial rows.
+to `score`. Leave `baseline` out of the later manifest, because every baseline that
+is named gets checked. Add `--aggregate-only` to leave out the per-trial rows.
+
+Keep evidence files where agents cannot write. `score` finds evidence that
+contradicts itself, but not a careful forgery.
 
 ### Connect your own agent
 
@@ -898,9 +917,18 @@ JSON object per line. The
 | Agent, optional | `{"type": "usage", "model": "…", "input_tokens": 900, "output_tokens": 40}` |
 | Agent | `{"type": "finish", "claim": "done"}`, or `blocked`, or `needs_input` |
 
-The agent starts in an empty folder with only `PATH`, `HOME`, `TMPDIR` and `LANG`.
-Name any other variable it needs in `pass_env`. Values are never recorded. Running
-out of calls or time, bad output and an early exit all count against the agent.
+The agent starts in an empty folder with only `PATH`, `HOME`, `TMPDIR`, `LANG` and
+`ASHNAZG_RUN_TAG`, which is used to find its children later. Name any other variable
+it needs in `pass_env`. Values are never recorded. Running out of calls or time, bad
+output, an early exit, and more `usage` messages than the call budget all count
+against the agent.
+
+Token counts are what the agent says about itself. An agent that reports zero tokens
+gets a cost of zero.
+
+The agent and its children are stopped after each trial. A child that leaves the
+process group is found on Linux only, and only if it keeps its environment. Elsewhere
+the evidence says `detached_children: "not_checked"`.
 
 This is not a sandbox. An agent running as your user can still read files on this
 machine, including the manifest and expectations. For an agent you do not trust, use
@@ -910,7 +938,8 @@ The tasks run in a private in-memory SQLite database, not in an app. No model ha
 been evaluated yet, so the example scores describe scripted clients only. `run` exits
 0 when every trial is valid, and `score` when the evidence is complete and
 comparable. Both exit 1 otherwise and 2 for invalid input. A single agent can be
-complete, but there is nothing to compare it with.
+complete, but there is nothing to compare it with. A run may plan at most 2,000 trials
+and 500,000 calls.
 
 ## Export a private reproduction package and preview redacted attachments
 
@@ -1039,9 +1068,11 @@ python3 -B -m scripts.edit_runner request.json --live --annotations /tmp/editor
 
 - **The newest save wins.** A command that is already running finishes, but its
   result goes to `history`. It never replaces a newer failure or a pending save.
-- **A result must match its sources.** The sources are hashed again after the build
-  and after the test. If they changed, the result is `stale` and the runner starts
-  over. A build that rewrites its own sources every time ends as `inconclusive`.
+- **A result must match its sources.** The sources are checked during each command and
+  hashed again after it. If they changed at any time, the result is `stale` and the
+  runner starts over. After five such runs in a row, as with a build that rewrites its
+  own sources, it ends as `inconclusive` with `sources_changed_during_every_run`. The
+  next save starts again.
 - **`build_covers` says what your build can handle:** `refresh`, `restart`,
   `reinstall` or `native_rebuild`. The [edit plan](#classify-edits-before-retesting-and-build-an-offline-static-pr-review)
   classifies every change since the last verified build. If it needs more than your
@@ -1064,7 +1095,12 @@ Limits to know about:
 - Only the exit code decides a pass. Use a test command that fails when it selects
   no tests.
 - Links inside a source folder are listed in `unwatched` and their targets are not
-  read. More than 20,000 entries, or 512 MiB, stops the check with a reason.
+  read. More than 20,000 entries, 512 MiB, or one file over 16 MiB stops the check
+  with a reason.
+- Changing only the permissions or hard links of a file also counts as a change.
+- In a folder that can hold ignored files, a file that is added and deleted between
+  two checks is missed.
+- The runner stops by itself after 8 hours. Set `max_seconds` for another limit.
 - Commands and their children are stopped on exit, Ctrl-C, SIGTERM and a closed
   terminal. That includes a server your command starts, such as a Gradle daemon or
   an adb server, so start those yourself first. If the runner itself is killed with

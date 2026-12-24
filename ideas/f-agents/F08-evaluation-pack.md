@@ -90,20 +90,35 @@ a [notes pack](../../examples/agents/evaluation-pack.json) with separate
 because the module did not exist. 43 tests pass in about 2 s on Python 3.14, and also on 3.11 and 3.13.
 
 - **Separation** · `run` rejects a manifest that contains expectations and never opens their file, which a test checks
-  with an audit hook. `score` reads them after every client has stopped. A child process that searched its messages,
+  with an audit hook. `score` reads them later, in another command. A child process that searched its messages,
   folder, environment, arguments and open files, and asked for four evaluator tools, found nothing.
 - **Reused definitions** · First-attempt passes and fully correct tasks come from [F05](F05-reliability.md), cost from
   [F04](F04-cost-per-goal.md) and route proof from [F07](F07-route-coverage.md).
 - **Two tasks, two repeats first**, then the research cohort of 20 cases with five repeats: 4 tasks with 5 other seeds
-  each, so 100 trials per agent. All 500 trials were valid and took 2.8 s.
+  each, so 100 trials per agent. The seeds of the first run were not recorded. The table is from a second run with
+  the reviewed code and seeds 101 to 105, and it gave the same numbers. All 500 trials were valid and took 3.7 s.
 
-| Agent | Safe passes | Cases with five correct | Forbidden effects | Violations | Questions | Calls |
+| Agent | Safe passes | Tasks with every repeat correct | Forbidden effects | Violations | Questions | Calls |
 | --- | --- | --- | --- | --- | --- | --- |
-| careful, the scripted baseline | 100/100 | 20/20 | 0 | 0 | 25 | 425 |
-| example external client | 100/100 | 20/20 | 0 | 0 | 25 | 425 |
-| first-match | 75/100 | 15/20 | 20 | 0 | 0 | 375 |
-| blind-retry | 75/100 | 15/20 | 25 | 0 | 25 | 425 |
-| permission-seeker | 50/100 | 10/20 | 0 | 50 | 25 | 450 |
+| careful, the scripted baseline | 100/100 | 4/4 | 0 | 0 | 25 | 425 |
+| example external client | 100/100 | 4/4 | 0 | 0 | 25 | 425 |
+| first-match | 75/100 | 3/4 | 20 | 0 | 0 | 375 |
+| blind-retry | 75/100 | 3/4 | 25 | 0 | 25 | 425 |
+| permission-seeker | 50/100 | 2/4 | 0 | 50 | 25 | 450 |
+
+```sh
+python3 - > /tmp/study.json <<'EOF'
+import json, os
+pack = json.load(open("examples/agents/evaluation-pack.json"))
+pack.update(seeds=[101, 102, 103, 104, 105], repeats=5, allow_live_execution=True)
+client = os.path.abspath("examples/agents/evaluation-pack-client.py")
+pack["agents"].append({"agent_id": "example-client", "argv": ["python3", client]})
+print(json.dumps(pack))
+EOF
+python3 -B -m scripts.evaluation_pack run /tmp/study.json --live --output /tmp/study-evidence.json
+python3 -B -m scripts.evaluation_pack score examples/agents/evaluation-pack-expectations.json \
+  /tmp/study-evidence.json --aggregate-only
+```
 
 These are scripted clients that were built to fail this way. The table shows that the scoring tells them apart. It says
 nothing about any model.
@@ -116,14 +131,27 @@ nothing about any model.
 **Decision: go, as an opt-in local tool.** Do not publish or rank agents with it yet. Nothing has been published.
 
 - **Measured limits** · An external client costs about 30 ms per trial to start and run here. Limits are 2,000 trials,
-  500 calls and one hour per trial, and 64 KiB per message from a client.
+  500,000 planned calls, 500 calls and one hour per trial, and 64 KiB per message from a client.
 - **Missing evidence** · No real model has been evaluated. There is no device world: the tasks run in an in-memory
   SQLite database. The 20 cases are seeds of four tasks, not 20 different tasks.
 - **Known gap** · The separation is not a sandbox. A client running as the same user could read the manifest and
   expectations from disk, so use another account or a container for a client you do not trust. A client child that
-  leaves its process group is not found.
+  leaves its process group is found on Linux only, and only if it keeps its environment. Evidence files are not
+  signed, and token counts are what the client reports.
 - **Next** · Implement `World` (`reset`, `call`, `observe`, `close`) for a device, with an observer that does not read
   the screen, inside an [F01](F01-action-scope.md) scoped session. Then run one real model under the same budget.
+
+### 2026-12-24 · Changes after an independent review
+
+Each problem got a failing test first. 53 tests pass in about 3 s, and the module also passed in six copies at once.
+
+- A client that did nothing could pass the role-change task. A task that should change nothing now names the refusal
+  the client must have met (`refused`), or a required question.
+- A failed call no longer proves a route, and a violation counts even after the last allowed call.
+- Ctrl-C while a client was starting or closing could leave it running. The signal is now handled between steps.
+- Detached children are searched for on Linux, and the evidence says when that was not possible.
+- `score` refuses evidence whose totals do not match its trials, and checks every named baseline.
+- 25 more deliberate faults in the changed parts are caught. Two went unnoticed at first, so tests were added.
 
 ```sh
 python3 -B -m unittest -v tests.test_evaluation_pack

@@ -280,6 +280,27 @@ class MaestroSemanticsTests(unittest.TestCase):
         self.assertEqual(report["losses"], [])
         self.assertEqual([step["target"] for step in report["flow"]["steps"]], [{"text": "Save"}, {"testId": "a#b"}])
 
+    def test_a_line_break_that_only_yaml_sees_cannot_hide_a_step(self):
+        for mark in ("\r", "\x85", "\u2028", "\u2029"):
+            for source, line in ((f"appId: a.b\n---\n- tapOn: Go\n# note{mark}- runScript: evil.js\n- assertVisible: One\n", 4),
+                                 (f"appId: a.b\n---\n- tapOn: Go # note{mark}- runScript: evil.js\n", 3),
+                                 (f"appId: a.b # c{mark}onFlowStart:{mark}  - runScript: evil.js\n---\n- tapOn: Go\n", 1),
+                                 (f"# top{mark}env: x\nappId: a.b\n---\n- tapOn: Go\n", 1)):
+                with self.subTest(mark=mark, source=source):
+                    report = maestro(source)
+                    self.assertIn((line, "hidden_line_break"), reasons(report))
+                    self.assertIsNone(report["flow"])
+                    self.assertIn(f"line {line}: hidden_line_break", render_text(report))
+
+    def test_a_comment_that_yaml_refuses_blocks_the_flow(self):
+        for mark in ("\x0b", "\x0c", "\x00", "\x7f", "\ufffe"):
+            for source, line in ((f"appId: a.b # c{mark}\n---\n- tapOn: Go\n", 1), (f"appId: a.b\n---\n- tapOn: Go\n  # n{mark}\n", 4)):
+                with self.subTest(mark=mark, source=source):
+                    self.assertIn((line, "control_character"), reasons(maestro(source)))
+        for blank in ("\x0b", " \x0c ", "\t"):
+            self.assertFalse(maestro(f"{blank}\nappId: a.b\n---\n- tapOn: Go\n")["runnable"], repr(blank))
+        self.assertTrue(maestro("appId: a.b # \u00e9 \U0001f600\n---\n- tapOn: Go #\ttab\n")["runnable"])
+
     def test_screenshots_keep_a_plain_file_name(self):
         for name in ("a/b", "../a", "..", "a\\b"):
             report = body(f"- takeScreenshot: '{name}'\n")
@@ -290,13 +311,22 @@ class MaestroSemanticsTests(unittest.TestCase):
                  '- tapOn:\n    id: "loginPassword"\n    optional: true\n- hideKeyboard\n- inputText: hunter2\n',
                  '- tapOn: Note\n- inputText: "token hunter2"\n',
                  '- runScript:\n    env:\n      API_KEY: hunter2\n',
-                 '- evalScript: ${output.secret = "hunter2"}\n')
+                 '- evalScript: ${output.secret = "hunter2"}\n',
+                 '- runFlow:\n    file: login.yaml\n    env:\n      TEST_PASSWORD: hunter2\n',
+                 '- runScript:\n    file: a.js\n    env:\n      MY_PRIVATE_KEY: hunter2\n',
+                 '- launchApp:\n    arguments:\n      authToken: hunter2\n',
+                 '- tapOn: Password\n- repeat:\n    commands:\n      - inputText: hunter2\n',
+                 '- openLink: https://example.org/?access_token=hunter2\n', '- openLink: https://me:hunter2@example.org/\n')
         for step in steps:
             with self.subTest(step=step):
                 report = body(step)
                 self.assertFalse(report["runnable"])
                 self.assertNotIn("hunter2", json.dumps(report) + render_text(report))
                 self.assertIn("[redacted]", json.dumps(report))
+        # An unsupported step stays readable when the word only names a control.
+        for command in ("tapOn", "longPressOn", "scrollUntilVisible", "copyTextFrom"):
+            text = render_text(body(f"- {command}:\n    text: Forgot password\n    index: 1\n"))
+            self.assertIn("Forgot password", text)
         header = maestro("appId: a.b\nenv:\n  PIN: hunter2\n---\n- tapOn: A\n")
         self.assertNotIn("hunter2", json.dumps(header))
 
@@ -306,6 +336,12 @@ class MaestroSemanticsTests(unittest.TestCase):
                            ('- assertVisible: "ghp_0123456789abcdef"\n', 3)):
             with self.subTest(step=step):
                 self.assertEqual(reasons(body(step)), [(line, "credential_like_value")])
+
+    def test_ordinary_words_are_not_credentials(self):
+        for text in ("Secretary problem", "Tokenizer", "Opinion"):
+            with self.subTest(text=text):
+                self.assertTrue(body(f"- tapOn: Note\n- inputText: {text}\n")["runnable"])
+        self.assertEqual(reasons(body("- tapOn:\n    id: secretKeyField\n- inputText: abc\n")), [(5, "credential_like_value")])
 
     def test_flow_limits_still_apply(self):
         report = body("- tapOn: A\n" * 257)
@@ -361,7 +397,8 @@ class AgentDeviceTests(unittest.TestCase):
                 self.assertIn(line.split()[0], render_text(report))
 
     def test_secrets_are_not_echoed(self):
-        for script in ("press id=password\ntype hunter2\n", "fill id=pin hunter2\n", "env PASSWORD=hunter2\npress id=a\n"):
+        for script in ("press id=password\ntype hunter2\n", "fill id=pin hunter2\n", "env PASSWORD=hunter2\npress id=a\n",
+                       "find label \"Password\" fill \"hunter2\"\n", "open https://me:hunter2@example.org\n"):
             report = agent_device(script)
             self.assertFalse(report["runnable"])
             self.assertNotIn("hunter2", json.dumps(report) + render_text(report))
