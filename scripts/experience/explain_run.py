@@ -291,7 +291,7 @@ def _extract_imported_candidates(
                 )
             )
             seq += 1
-        elif row_outcome == "inconclusive":
+        elif row_outcome != "passed":  # Also an expected failure, and any result a later version may add.
             candidates.append(
                 build_candidate(
                     case_name,
@@ -299,7 +299,8 @@ def _extract_imported_candidates(
                     "imported",
                     "inconclusive",
                     sequence=seq,
-                    reason_code="imported_case_inconclusive",
+                    reason_code="imported_case_expected_failure" if row_outcome == "expected_failure"
+                    else "imported_case_inconclusive",
                 )
             )
             seq += 1
@@ -350,6 +351,30 @@ def _extract_imported_candidates(
                     sequence=seq,
                     reason_code=omission,
                 )
+            )
+            seq += 1
+
+    # Neither list says which planned case it concerns, so one case alone is not failed by it.
+    unplanned = imported.get("unexpected_failures", [])
+    if unplanned:
+        candidates.append(
+            build_candidate(
+                "imported.unexpected_failures",
+                "assertion_failed" if only_case is None else "missing_proof",
+                "imported",
+                "failed" if only_case is None else "inconclusive",
+                sequence=seq,
+                expected=0,
+                actual=len(unplanned),
+                reason_code="unexpected_failures",
+            )
+        )
+        seq += 1
+    for name, unclear in (("unconfirmed_suites", bool(imported.get("unconfirmed_suites"))),
+                          ("retry_history", imported.get("retry_history") == "unknown")):
+        if unclear:
+            candidates.append(
+                build_candidate(f"imported.{name}", "missing_proof", "imported", "inconclusive", sequence=seq, reason_code=name)
             )
             seq += 1
 
@@ -640,7 +665,8 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         or any(c["category"] == "missing_proof" for c in ranked)
     ):
         outcome = "inconclusive"
-    elif runner == "passed" and cleanup == "verified":
+    elif runner == "passed" and cleanup == "verified" and (
+            imported_results is None or imported_results.get("outcome") == "passed"):
         outcome = "passed"
     else:
         outcome = "inconclusive"

@@ -182,7 +182,27 @@ even with exit code 0. A JUnit file is rejected if its suites are nested or
 announce more tests, failures or errors than they list.
 
 **Not visible** · `jest.retryTimes` repeats a test inside one execution, and only
-its last result is written.
+its last result is written. A file that cannot load is listed only with
+`JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true`, which was set for the report above.
+`test.failing` is written like a pass.
+
+### 2026-12-24 · Second review · Unreleased
+
+- `explain` and `timeline` did not know the new outcomes. An unplanned failure or a
+  failed Apple suite was `failed` in the import and `passed` in `explain`. Both now
+  need the import itself to be `passed`. The tests chain the real commands.
+- An Apple suite, bundle or plan with the result `unknown`, `Skipped` or
+  `Expected Failure`, or without one, was ignored if its tests passed. It is listed
+  in `unconfirmed_suites` now, and the import is at best `inconclusive`.
+- A JUnit element that is not supported, such as `rerunFailure`, was ignored. So were
+  the totals of the whole report and of skipped tests. Such a file is rejected now.
+- A web page in Jest's console output made the importer reject the file, because the
+  text holds `<!DOCTYPE`. Only a real declaration is rejected now.
+- A name with an `@` or seven digits in a row gets a fixed ID, because `test.each`
+  can put an address or a phone number there.
+
+29 deliberate faults in the changed parts are each caught by a test. The Apple and
+`rerunFailure` cases are synthetic.
 
 ## References
 

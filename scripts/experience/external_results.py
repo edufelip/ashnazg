@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
+from xml.parsers import expat
 
 from ..suite_io import MIB, decode, encode, read, sha
 from .contracts import identifier, is_relative_path, write_json_atomic
@@ -38,8 +39,11 @@ _XCRESULT_DETAILS = {"Failure Message", "Source Code Reference", "Attachment", "
 _XCRESULT_WORST_FIRST = ("failed", "unknown", "skipped", "expected_failure", "passed")
 MAX_XCRESULT_DEPTH = 32
 MAX_XCRESULT_NODES = 20_000
-_XML_FORBIDDEN = re.compile(r"<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)\b", re.IGNORECASE)
+# Anything else in a report is rejected, because it can hold a result this parser would miss.
+_JUNIT_PARTS = {"testsuites": {"testsuite"}, "testsuite": {"testcase"}, "testcase": {"failure", "error", "skipped"}}
+_JUNIT_EXTRAS = {"properties", "system-out", "system-err"}
 _RUNNER_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@+/() -]{0,255}\Z")
+_PERSONAL_RE = re.compile(r"@|[0-9]{7}")
 _SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
 _REQUEST_KEYS = {
     "schema",
@@ -71,11 +75,14 @@ def _safe_runner_id(value: Any) -> str:
 def _runner_id(value: Any) -> str:
     """Return a runner's own test name, or a stable stand-in if a report must not repeat it.
 
-    Ordinary names hold quotes and commas, or words such as "password". One name is no reason to
-    reject every other result, so it is replaced by a digest that `case_map` can still match.
+    Ordinary names hold quotes and commas, or words such as "password". `test.each` puts values such as
+    an address or a phone number into them. One name is no reason to reject every other result, so it is
+    replaced by a digest that `case_map` can still match.
     """
 
     try:
+        if isinstance(value, str) and _PERSONAL_RE.search(value):
+            raise ValueError("runner test identifier may hold personal data")
         return _safe_runner_id(value)
     except ValueError:
         if not isinstance(value, str) or not value.strip():
@@ -98,6 +105,33 @@ def _safe_failure_type(value: Any) -> str | None:
     return "<redacted>"
 
 
+def _refuse_dtd(*_: Any) -> None:
+    raise ValueError("XML DTD and entity declarations are not allowed")
+
+
+def _declared(element: ET.Element, name: str) -> int | None:
+    raw = element.get(name)
+    if raw is None:
+        return None
+    if re.fullmatch(r"[0-9]{1,9}", raw) is None:
+        raise ValueError("JUnit counts must be non-negative integers")
+    return int(raw)
+
+
+def _check_totals(element: ET.Element, records: list[dict[str, Any]]) -> None:
+    """Reject a suite or report that announces more than it lists. It is cut off or misread."""
+
+    failed = sum(record["status"] in _FAILED for record in records)
+    errors = _declared(element, "errors") or 0
+    failures = _declared(element, "failures")
+    if (_declared(element, "tests") or 0) > len(records):
+        raise ValueError("JUnit report declares cases it does not list")
+    if (errors if failures is None else failures + errors) > failed:
+        raise ValueError("JUnit report declares failures it does not list")
+    if (_declared(element, "skipped") or 0) > sum(record["status"] == "skipped" for record in records):
+        raise ValueError("JUnit report declares skipped cases it does not list")
+
+
 def _parse_junit(raw_bytes: bytes, *, runner: str) -> list[dict[str, Any]]:
     if len(raw_bytes) > MAX_REPORT_BYTES:
         raise ValueError("external report exceeds size limit")
@@ -105,25 +139,27 @@ def _parse_junit(raw_bytes: bytes, *, runner: str) -> list[dict[str, Any]]:
         text = raw_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ValueError("external JUnit report must be valid UTF-8") from exc
-    if _XML_FORBIDDEN.search(text):
-        raise ValueError("XML DTD and entity declarations are not allowed")
+    # A text search would also find a web page that a test printed to the console.
+    scanner = expat.ParserCreate()
+    scanner.StartDoctypeDeclHandler = _refuse_dtd
     try:
+        scanner.Parse(text, True)
         root = ET.fromstring(text)
-    except ET.ParseError as exc:
+    except (ET.ParseError, expat.ExpatError) as exc:
         raise ValueError("malformed JUnit XML report") from exc
 
-    if root.tag == "testsuite":
-        suites = [root]
-    elif root.tag == "testsuites":
-        suites = list(root.findall("testsuite"))
-    else:
+    if root.tag not in {"testsuite", "testsuites"}:
         raise ValueError("expected <testsuite> or <testsuites> root element")
+    suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
+    for element in (root, *suites, *(case for suite in suites for case in suite.findall("testcase"))):
+        for child in element:
+            if child.tag not in _JUNIT_PARTS[element.tag] | _JUNIT_EXTRAS:
+                raise ValueError("nested JUnit test suites are not supported" if child.tag == "testsuite"
+                                 else "JUnit report holds an element that is not supported")
 
     records: list[dict[str, Any]] = []
     instant: set[int] = set()
     for suite in suites:
-        if suite.find("testsuite") is not None:
-            raise ValueError("nested JUnit test suites are not supported")
         before = len(records)
         for case in suite.findall("testcase"):
             name = (case.get("name") or "").strip()
@@ -175,11 +211,14 @@ def _parse_junit(raw_bytes: bytes, *, runner: str) -> list[dict[str, Any]]:
                 }
             )
         listed = records[before:]
+        _check_totals(suite, listed)
         uncounted = _uncounted_passes(suite, listed)
         passes = [index for index, record in enumerate(listed, before) if record["status"] == "passed"]
         never_ran = [index for index in passes if index in instant]
         for index in (never_ran if len(never_ran) == uncounted else passes) if uncounted else ():
             records[index]["status"] = "unknown"
+    if root.tag == "testsuites":
+        _check_totals(root, records)
     return records
 
 
@@ -187,25 +226,12 @@ def _uncounted_passes(suite: ET.Element, records: list[dict[str, Any]]) -> int:
     """Return how many listed cases the suite's own totals leave out although they show no failure.
 
     jest-junit lists a `test.todo` like a pass and does not count it. It also lists a failed
-    `afterAll` hook without counting it, which already reads as a failure. A suite that announces
-    more than it lists is cut off or misread.
+    `afterAll` hook without counting it, which already reads as a failure.
     """
 
-    def declared(name: str) -> int | None:
-        raw = suite.get(name)
-        if raw is None:
-            return None
-        if re.fullmatch(r"[0-9]{1,9}", raw) is None:
-            raise ValueError("JUnit suite counts must be non-negative integers")
-        return int(raw)
-
-    tests, failures, errors = declared("tests"), declared("failures"), declared("errors")
+    tests, failures = _declared(suite, "tests"), _declared(suite, "failures")
     failed = sum(record["status"] in _FAILED for record in records)
-    announced = failed if failures is None else failures + (errors or 0)
-    if tests is not None and tests > len(records):
-        raise ValueError("JUnit suite declares cases it does not list")
-    if announced > failed or (errors or 0) > failed:
-        raise ValueError("JUnit suite declares failures it does not list")
+    announced = failed if failures is None else failures + (_declared(suite, "errors") or 0)
     return 0 if tests is None else max(0, len(records) - tests - (failed - announced))
 
 
@@ -330,7 +356,7 @@ def _parse_xcresult(raw_bytes: bytes) -> list[dict[str, Any]]:
     budget = [MAX_XCRESULT_NODES]
     records: list[dict[str, Any]] = []
 
-    def add_case(value: dict[str, Any], bundle: str, depth: int) -> bool:
+    def add_case(value: dict[str, Any], bundle: str, depth: int) -> set[str]:
         _, _, own, children = _xcresult_node(value, depth, budget)
         native_id = value.get("nodeIdentifier")
         if not isinstance(native_id, str) or not bundle:
@@ -351,7 +377,7 @@ def _parse_xcresult(raw_bytes: bytes) -> list[dict[str, Any]]:
         reports = [_XCRESULT_STATUSES[node.get("result", "unknown")] for _, node in runs]
         if _worst(own, *reports) not in reports:
             reports = [own] * len(runs)  # No configuration explains the case's own result, so it counts for all.
-        failed = False
+        seen = set(reports)
         for (replica, node), reported in zip(runs, reports):
             for attempt, status in _xcresult_attempts(node, depth, budget):
                 records.append({
@@ -360,30 +386,31 @@ def _parse_xcresult(raw_bytes: bytes) -> list[dict[str, Any]]:
                     "failure_type": None, "reported": reported,
                 })
             # A recovered test does not explain a failed suite, so only the final result counts here.
-            failed = failed or status in _FAILED or reported in _FAILED
-        return failed
+            seen.add(status)
+        return seen
 
-    def walk(value: Any, path: tuple[str, ...], bundle: str, depth: int) -> bool:
+    def walk(value: Any, path: tuple[str, ...], bundle: str, depth: int) -> set[str]:
+        """Return the results found here and below."""
         kind, name, status, children = _xcresult_node(value, depth, budget)
         if kind == "Test Case":
             return add_case(value, bundle, depth)
         if kind in _XCRESULT_DETAILS:
-            return False
+            return set()
         if kind not in _XCRESULT_CONTAINERS:
             raise ValueError("unsupported xcresult test node type")
         if kind != "Test Plan":
             path = (*path, name)
             bundle = bundle or name
-        failed = False
+        seen: set[str] = set()
         for child in children:
-            failed = walk(child, path, bundle, depth + 1) or failed
-        if status in _FAILED and not failed:
+            seen |= walk(child, path, bundle, depth + 1)
+        if status != "passed" and status not in seen:
             # For example a crash in class setup: no case failed, but the suite did.
             suite_id = _runner_id("/".join(path) or name)
-            records.append({"runner_case_id": suite_id, "aliases": [suite_id], "status": "error",
-                            "attempt": None, "replica": 0, "failure_type": None})
-            failed = True
-        return failed
+            records.append({"runner_case_id": suite_id, "aliases": [suite_id], "attempt": None, "replica": 0,
+                            "failure_type": None, "status": "error" if status == "failed" else status,
+                            "unconfirmed_suite": status != "failed"})
+        return seen | {status}
 
     for node in payload["testNodes"]:
         walk(node, (), "", 1)
@@ -593,6 +620,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
     grouped: dict[tuple[str, int], list[dict[str, Any]]] = {key: [] for key in planned_keys}
     unexpected: list[str] = []
     unexpected_failures: list[str] = []
+    unconfirmed_suites: list[str] = []
     unplanned_replicas = False
 
     for rec in parsed_records:
@@ -612,6 +640,8 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
             unplanned_replicas = unplanned_replicas or mapped is not None
             if rec["status"] in _FAILED or rec.get("reported") in _FAILED:
                 unexpected_failures.append(rec["runner_case_id"])
+            if rec.get("unconfirmed_suite"):
+                unconfirmed_suites.append(rec["runner_case_id"])
             continue
         grouped[key].append(rec)
 
@@ -626,7 +656,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
 
     if not expected_cases:
         omissions.append("empty_selection")
-    if expected_cases and not parsed_records:
+    if expected_cases and all(rec.get("unconfirmed_suite") for rec in parsed_records):
         omissions.append("empty_report")
 
     for case, replica in planned_keys:
@@ -744,7 +774,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         outcome = "failed"
     elif "recovered" in case_outcomes:
         outcome = "recovered"
-    elif case_outcomes != {"passed"} or cleanup == "unknown" or retry_history == "unknown":
+    elif case_outcomes != {"passed"} or unconfirmed_suites or cleanup == "unknown" or retry_history == "unknown":
         outcome = "inconclusive"
     else:
         outcome = "passed"
@@ -775,6 +805,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         "collisions": collisions,
         "unexpected": sorted(set(unexpected)),
         "unexpected_failures": sorted(set(unexpected_failures)),
+        "unconfirmed_suites": sorted(set(unconfirmed_suites)),
         "omissions": omissions,
         "cleanup": cleanup,
         "coverage": coverage,

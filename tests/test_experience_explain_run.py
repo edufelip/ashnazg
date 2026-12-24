@@ -293,6 +293,56 @@ class ExplainRunTests(unittest.TestCase):
         self.assertEqual(explained_empty["outcome"], "incomplete")
         self.assertEqual(explained_empty["first_discrepancy"], "imported.empty_selection")
 
+    def test_an_import_that_did_not_pass_is_never_explained_as_passed(self):
+        def junit(xml, **changes):
+            return {"schema": 1, "runner": "detox", "run_id": "ext", "expected_cases": ["login"], "exit_code": 0,
+                    "executions": 1, "cleanup": "verified", "report": xml, **changes}
+
+        def apple(result, suite, case="Passed"):
+            leaf = {"name": "login()", "nodeType": "Test Case", "nodeIdentifier": "S/login()", "result": case}
+            return junit({"testPlanConfigurations": [], "devices": [], "testNodes": [
+                {"name": "Plan", "nodeType": "Test Plan", "result": result, "children": [
+                    {"name": "B", "nodeType": "UI test bundle", "result": suite, "children": [leaf]}]}]},
+                         runner="xctest", report_format="xcresult-tests", executions=None)
+
+        login = '<testcase name="login"/>'
+        for request, outcome, first, timeline_outcome in (
+                (junit(f"<testsuite>{login}</testsuite>"), "passed", None, "passed"),
+                (junit(f'<testsuite>{login}<testcase name="other"><failure/></testcase></testsuite>'),
+                 "failed", "imported.unexpected_failures", "inconclusive"),
+                (apple("Failed", "Failed"), "failed", "imported.unexpected_failures", "inconclusive"),
+                (apple("Passed", "unknown"), "inconclusive", "imported.unconfirmed_suites", "inconclusive"),
+                (apple("Passed", "Passed", "Expected Failure"), "inconclusive", "login", "inconclusive"),
+                (junit(f"<testsuite>{login}</testsuite>", executions=None), "inconclusive", "imported.retry_history",
+                 "inconclusive")):
+            request = {key: value for key, value in request.items() if value is not None}
+            with self.subTest(request=request), tempfile.TemporaryDirectory() as directory:
+                source, sidecar, out = (Path(directory) / name for name in ("request.json", "sidecar.json", "explain.json"))
+                source.write_bytes(encode(request))
+                with redirect_stdout(io.StringIO()):
+                    code = main(["import-results", str(source), "--out", str(sidecar)])
+                imported = decode(read(sidecar))
+                self.assertEqual((imported["outcome"], code), (outcome, int(outcome != "passed")))
+                out.write_bytes(encode({"schema": 1, "imported_results": imported}))
+                text = io.StringIO()
+                with redirect_stdout(text):
+                    self.assertEqual(main(["explain", str(out), "--text"]), code)
+                self.assertIn(f"Outcome: {outcome}", text.getvalue())
+                self.assertEqual(evaluate(decode(read(out)))["first_discrepancy"], first)
+                timeline = evaluate_timeline({
+                    "schema": 1, "imported_results": imported,
+                    "identity": {"run_id": "ext", "case_id": "login", "replica": 0, "attempt": 1, "generation": 1}})
+                self.assertEqual(timeline["outcome"], timeline_outcome)
+
+    def test_a_result_this_version_does_not_know_is_never_a_pass(self):
+        imported = evaluate_external({
+            "schema": 1, "runner": "detox", "run_id": "ext", "expected_cases": ["login"], "exit_code": 0,
+            "cleanup": "verified", "report_records": [{"id": "login", "status": "passed"}]})
+        self.assertEqual(evaluate({"schema": 1, "imported_results": imported})["outcome"], "passed")
+        for change in ({"outcome": "flaky"}, {"outcome": None}, {"cases": [{**imported["cases"][0], "outcome": "flaky"}]}):
+            with self.subTest(change=change):
+                self.assertEqual(evaluate({"schema": 1, "imported_results": {**imported, **change}})["outcome"], "inconclusive")
+
     def test_rejects_mismatched_outcome_report_and_redacts_expected_actual(self):
         case = save_case()
         outcome_report = evaluate_outcome(case)
