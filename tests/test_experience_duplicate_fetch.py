@@ -613,6 +613,26 @@ class DuplicateFetchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate request_id in events"):
             duplicate_fetch.evaluate(request)
 
+    def test_pagination_query_rejects_non_scalar_even_when_page_is_set(self) -> None:
+        request = {
+            "schema": 1,
+            "pagination_key": "cursor_token",
+            "events": [
+                {
+                    "request_id": "r1",
+                    "navigation_id": "n1",
+                    "focus_seq": 1,
+                    "method": "GET",
+                    "endpoint": "/items",
+                    "page": 1,
+                    "query": {"cursor_token": {"nested": "raw-value"}},
+                    "trigger": "effect",
+                }
+            ],
+        }
+        with self.assertRaises(ValueError):
+            duplicate_fetch.evaluate(request)
+
 
 if __name__ == "__main__":
     unittest.main()

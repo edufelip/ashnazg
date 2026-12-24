@@ -778,8 +778,14 @@ def run(
                         recovered = (
                             active_host == installed["host"]
                             and active_schema == installed["session_schema"]
+                            and schema_state_isolated
+                            and not newer_state_consumed
                         )
-                        partial_activation = not recovered or not schema_state_isolated
+                        partial_activation = (
+                            not recovered
+                            or not schema_state_isolated
+                            or newer_state_consumed
+                        )
                         _record_journal(journal, "restarted", last_verified_pointer)
                     elif fault == "after_staging":
                         # Migration breaks after staging; pointer never switches.
@@ -793,8 +799,14 @@ def run(
                         recovered = (
                             active_host == installed["host"]
                             and active_schema == installed["session_schema"]
+                            and schema_state_isolated
+                            and not newer_state_consumed
                         )
-                        partial_activation = not recovered or not schema_state_isolated
+                        partial_activation = (
+                            not recovered
+                            or not schema_state_isolated
+                            or newer_state_consumed
+                        )
                         _record_journal(journal, "restarted", last_verified_pointer)
                     else:
                         validated = adapter.validate_candidate(
@@ -814,8 +826,14 @@ def run(
                             recovered = (
                                 active_host == installed["host"]
                                 and active_schema == installed["session_schema"]
+                                and schema_state_isolated
+                                and not newer_state_consumed
                             )
-                            partial_activation = not recovered or not schema_state_isolated
+                            partial_activation = (
+                                not recovered
+                                or not schema_state_isolated
+                                or newer_state_consumed
+                            )
                             _record_journal(journal, "restarted", last_verified_pointer)
                         else:
                             migrated = adapter.migrate_schema(
@@ -855,8 +873,16 @@ def run(
                                 active_host == candidate["host"]
                                 and active_schema == candidate["session_schema"]
                             )
-                            partial_activation = not consistent or not schema_state_isolated
-                            recovered = consistent and schema_state_isolated
+                            partial_activation = (
+                                not consistent
+                                or not schema_state_isolated
+                                or newer_state_consumed
+                            )
+                            recovered = (
+                                consistent
+                                and schema_state_isolated
+                                and not newer_state_consumed
+                            )
                             _record_journal(journal, "restarted", last_verified_pointer)
 
                             if rollback_after_switch:
@@ -880,16 +906,28 @@ def run(
                                     )
                                     active_host = rb_state["active_host"]
                                     active_schema = rb_state["active_schema"]
-                                    schema_state_isolated = rb_state["state_isolated"]
-                                    newer_state_consumed = rb_state["newer_state_consumed"]
+                                    schema_state_isolated = (
+                                        schema_state_isolated and rb_state["state_isolated"]
+                                    )
+                                    newer_state_consumed = (
+                                        newer_state_consumed or rb_state["newer_state_consumed"]
+                                    )
                                     rb_consistent = (
                                         active_host == previous_manifest["host"]
                                         and active_schema == previous_manifest["session_schema"]
                                     )
                                     partial_activation = (
-                                        not rb_consistent or not schema_state_isolated
+                                        partial_activation
+                                        or not rb_consistent
+                                        or not schema_state_isolated
+                                        or newer_state_consumed
                                     )
-                                    recovered = rb_consistent and schema_state_isolated
+                                    recovered = (
+                                        rb_consistent
+                                        and not partial_activation
+                                        and schema_state_isolated
+                                        and not newer_state_consumed
+                                    )
                                     _record_journal(journal, "restarted", last_verified_pointer)
                 except Exception:
                     failure_reason = "adapter_error"

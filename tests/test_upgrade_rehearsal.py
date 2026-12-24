@@ -598,6 +598,70 @@ class UpgradeRehearsalTests(unittest.TestCase):
             )
             self.assertNotIn("Traceback", err.getvalue())
 
+    def test_newer_state_consumed_fails_and_sets_partial_activation(self) -> None:
+        class LeakyStateAdapter(upgrade_rehearsal.InMemoryUpgradeRehearsalAdapter):
+            def read_active_state(self, handle: dict) -> dict:
+                base = super().read_active_state(handle)
+                base["state_isolated"] = True
+                base["newer_state_consumed"] = True
+                return base
+
+        for fault in ("after_staging", "before_validation", "after_validation", "after_switch"):
+            with self.subTest(fault=fault):
+                req = _base_request(fault=fault, rollback_after_switch=(fault == "after_switch"))
+                adapter = LeakyStateAdapter(
+                    installed=req["installed"], previous_manifest=req["previous_manifest"]
+                )
+                report = upgrade_rehearsal.run(req, adapter)
+                self.assertEqual(report["outcome"], "failed")
+                self.assertTrue(report["partial_activation"])
+                self.assertFalse(report["recovered"])
+                self.assertTrue(report["newer_state_consumed"])
+
+        # after_switch without rollback
+        req_no_rb = _base_request(fault="after_switch", rollback_after_switch=False)
+        report_no_rb = upgrade_rehearsal.run(
+            req_no_rb,
+            LeakyStateAdapter(
+                installed=req_no_rb["installed"],
+                previous_manifest=req_no_rb["previous_manifest"],
+            ),
+        )
+        self.assertEqual(report_no_rb["outcome"], "failed")
+        self.assertTrue(report_no_rb["partial_activation"])
+        self.assertFalse(report_no_rb["recovered"])
+        self.assertTrue(report_no_rb["newer_state_consumed"])
+
+        # Switch checkpoint leaks, rollback checkpoint is clean -> leak must not be erased.
+        class LeakOnCallAdapter(upgrade_rehearsal.InMemoryUpgradeRehearsalAdapter):
+            def __init__(self, leak_call: int, **kwargs):
+                super().__init__(**kwargs)
+                self._leak_call = leak_call
+                self._read_count = 0
+
+            def read_active_state(self, handle: dict) -> dict:
+                self._read_count += 1
+                base = super().read_active_state(handle)
+                base["state_isolated"] = True
+                base["newer_state_consumed"] = self._read_count == self._leak_call
+                return base
+
+        for leak_call in (1, 2):
+            with self.subTest(leak_call=leak_call):
+                req_rb = _base_request(fault="after_switch", rollback_after_switch=True)
+                report_rb = upgrade_rehearsal.run(
+                    req_rb,
+                    LeakOnCallAdapter(
+                        leak_call=leak_call,
+                        installed=req_rb["installed"],
+                        previous_manifest=req_rb["previous_manifest"],
+                    ),
+                )
+                self.assertEqual(report_rb["outcome"], "failed")
+                self.assertTrue(report_rb["partial_activation"])
+                self.assertFalse(report_rb["recovered"])
+                self.assertTrue(report_rb["newer_state_consumed"])
+
 
 if __name__ == "__main__":
     unittest.main()

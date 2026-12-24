@@ -381,6 +381,8 @@ def _normalize_event(
     for key in sorted(merged_query):
         val = merged_query[key]
         if key in pagination_keys:
+            if val is not None:
+                val = _validate_page_value(val, f"events[{index}].query.{key}")
             query_redacted[key] = val
             canonical_query_all.append((key, val))
         else:

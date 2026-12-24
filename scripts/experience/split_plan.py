@@ -766,44 +766,66 @@ def _evaluate_rich(request: dict[str, Any]) -> dict[str, Any]:
                 reason="missing_universal_split",
                 missing_components=["role:universal"],
             )
-        chosen_universal = next(
-            (s for s in universal_splits if _sdk_compatible(s, sdk)), None
-        )
-        if chosen_universal is None:
+        sdk_compatible = [s for s in universal_splits if _sdk_compatible(s, sdk)]
+        if not sdk_compatible:
             return _failure_report(
                 mode=mode,
                 reason="incompatible_sdk",
                 missing_components=[f"sdk:{sdk}"],
             )
-        if chosen_universal["abi"] is not None and abis:
-            wanted = {_normalize_abi(a) for a in abis}
-            if _normalize_abi(chosen_universal["abi"]) not in wanted:
+        chosen_universal: dict[str, Any] | None = None
+        if abis:
+            for preferred_abi in abis:
+                wanted_norm = _normalize_abi(preferred_abi)
+                match = next(
+                    (
+                        s
+                        for s in sdk_compatible
+                        if s["abi"] is not None and _normalize_abi(s["abi"]) == wanted_norm
+                    ),
+                    None,
+                )
+                if match is not None:
+                    chosen_universal = match
+                    break
+            if chosen_universal is None:
+                chosen_universal = next((s for s in sdk_compatible if s["abi"] is None), None)
+            if chosen_universal is None:
                 return _failure_report(
                     mode=mode,
                     reason="missing_abi_split",
                     missing_abis=abis,
-                    available_incompatible_abis=[_normalize_abi(chosen_universal["abi"])],
+                    available_incompatible_abis=sorted(
+                        {_normalize_abi(s["abi"]) for s in sdk_compatible if s["abi"] is not None}
+                    ),
                 )
+        else:
+            chosen_universal = sdk_compatible[0]
         selected_artifacts = [chosen_universal]
         compressed_total = chosen_universal["compressed_bytes"]
         installed_total = chosen_universal["installed_bytes"]
         total_mib = _mib_from_bytes(compressed_total)
         parity = _compute_bundletool_parity(expected_files, selected_artifacts)
+        ok = parity["matches"] is not False
         return {
             "schema": SCHEMA_VERSION,
             "mode": mode,
-            "outcome": "passed" if parity["matches"] is not False else "failed",
-            "executable_plan": parity["matches"] is not False,
-            "reason": None if parity["matches"] is not False else "bundletool_parity_mismatch",
-            "selected": [chosen_universal["id"]],
-            "selected_artifacts": selected_artifacts,
-            "total_mib": total_mib,
-            "totals": {
-                "compressed_bytes": compressed_total,
-                "installed_bytes": installed_total,
-                "total_mib": total_mib,
-                "artifact_count": 1,
-            },
+            "outcome": "passed" if ok else "failed",
+            "executable_plan": ok,
+            "reason": None if ok else "bundletool_parity_mismatch",
+            "selected": [chosen_universal["id"]] if ok else [],
+            "selected_artifacts": selected_artifacts if ok else [],
+            "total_mib": total_mib if ok else 0,
+            "totals": (
+                {
+                    "compressed_bytes": compressed_total,
+                    "installed_bytes": installed_total,
+                    "total_mib": total_mib,
+                    "artifact_count": 1,
+                }
+                if ok
+                else _empty_totals()
+            ),
             "missing_modules": [],
             "missing_abis": [],
             "missing_locales": [],
@@ -1230,7 +1252,8 @@ def load_apks_inventory(apks_path: str | Path) -> dict[str, Any]:
                     metadata: dict[str, Any] = {}
                     for meta_name in ("toc.pb.json", "toc.json", "manifest.json"):
                         if meta_name in seen_names:
-                            raw_meta = archive.read(meta_name)
+                            with archive.open(meta_name) as meta_stream:
+                                raw_meta = meta_stream.read(_MAX_REQUEST_BYTES + 1)
                             if len(raw_meta) > _MAX_REQUEST_BYTES:
                                 raise ValueError("metadata entry exceeds 1 MiB limit")
                             parsed_meta = json.loads(

@@ -558,6 +558,89 @@ class SplitPlanTests(unittest.TestCase):
         self.assertEqual(report["selected"], ["base-old"])
         self.assertEqual(report["missing_modules"], [])
 
+    def test_load_apks_inventory_bounds_metadata_stream_read(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            apks = Path(tmp) / "oversized-meta.apks"
+            with zipfile.ZipFile(apks, "w", compression=zipfile.ZIP_STORED) as zf:
+                zf.writestr("manifest.json", '{"pad": "' + ("a" * (1024 * 1024 + 64)) + '"}')
+                zf.writestr("splits/base-master.apk", b"apk-bytes")
+            with mock.patch.object(
+                zipfile.ZipFile,
+                "read",
+                side_effect=AssertionError("unbounded ZipFile.read must not be called"),
+            ):
+                with self.assertRaisesRegex(ValueError, "metadata entry exceeds 1 MiB limit"):
+                    split_plan.load_apks_inventory(apks)
+
+    def test_universal_mode_parity_mismatch_clears_selected_and_totals(self) -> None:
+        request = {
+            "schema": 1,
+            "device": {"sdk": 34, "abis": ["x86_64"], "locales": ["en"], "density": "xxhdpi"},
+            "archive": {
+                "mode": "universal",
+                "package_name": "com.example.demo",
+                "version_code": 10,
+                "splits": [
+                    {
+                        "id": "universal",
+                        "path": "universal.apk",
+                        "module": "base",
+                        "role": "universal",
+                        "compressed_bytes": 1024,
+                        "installed_bytes": 2048,
+                    }
+                ],
+            },
+            "expected_bundletool_files": ["splits/other.apk"],
+        }
+        report = split_plan.evaluate(request)
+        self.assertEqual(report["outcome"], "failed")
+        self.assertFalse(report["executable_plan"])
+        self.assertEqual(report["reason"], "bundletool_parity_mismatch")
+        self.assertEqual(report["selected"], [])
+        self.assertEqual(report["selected_artifacts"], [])
+        self.assertEqual(report["total_mib"], 0)
+        self.assertEqual(report["totals"]["artifact_count"], 0)
+        self.assertEqual(report["totals"]["compressed_bytes"], 0)
+        self.assertEqual(report["totals"]["installed_bytes"], 0)
+
+    def test_universal_mode_selects_compatible_abi_when_incompatible_appears_first(self) -> None:
+        request = {
+            "schema": 1,
+            "device": {"sdk": 34, "abis": ["x86_64"], "locales": ["en"], "density": "xxhdpi"},
+            "archive": {
+                "mode": "universal",
+                "package_name": "com.example.demo",
+                "version_code": 10,
+                "splits": [
+                    {
+                        "id": "univ-arm64",
+                        "path": "universal-arm64.apk",
+                        "module": "base",
+                        "role": "universal",
+                        "abi": "arm64-v8a",
+                        "compressed_bytes": 1024,
+                        "installed_bytes": 2048,
+                    },
+                    {
+                        "id": "univ-x86_64",
+                        "path": "universal-x86_64.apk",
+                        "module": "base",
+                        "role": "universal",
+                        "abi": "x86_64",
+                        "compressed_bytes": 1024,
+                        "installed_bytes": 2048,
+                    },
+                ],
+            },
+        }
+        report = split_plan.evaluate(request)
+        self.assertEqual(report["outcome"], "passed")
+        self.assertTrue(report["executable_plan"])
+        self.assertEqual(report["selected"], ["univ-x86_64"])
+
 
 if __name__ == "__main__":
     unittest.main()
