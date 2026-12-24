@@ -551,6 +551,44 @@ class RealReportTests(unittest.TestCase):
             report = evaluate({**request, "expected_cases": ["other", "here"], "case_map": {key: "here"}})
             self.assertEqual((report["outcome"], report["unexpected"]), ("passed", []))
 
+    def test_a_personal_name_can_be_planned_in_every_format(self):
+        base = {"schema": 1, "run_id": "names", "exit_code": 0, "cleanup": "verified"}
+        for name in ("TC1234567", "login @smoke", "name-0123456789abcdef"):
+            requests = {
+                "junit": {"runner": "maestro", "report": f'<testsuite><testcase name="{name}"/></testsuite>'},
+                "records": {"runner": "detox", "report_records": [{"id": name, "status": "passed"}]},
+                "summary": {"runner": "xctest", "report": {"schema": 1, "format": "xctest-summary", "tests": [
+                    {"identifier": f"Suite/{name}", "status": "passed"}]}},
+            }
+            for kind, request in requests.items():
+                with self.subTest(name=name, kind=kind):
+                    [stand_in] = evaluate({**base, **request, "expected_cases": ["other"]})["unexpected"]
+                    self.assertRegex(stand_in, r"^name-[0-9a-f]{16}$")
+                    for key in (name, stand_in):
+                        report = evaluate({**base, **request, "expected_cases": ["here"], "case_map": {key: "here"}})
+                        self.assertEqual((report["outcome"], report["cases"][0]["runner_case_id"]), ("passed", stand_in))
+                    if " " not in name:
+                        self.assertEqual(evaluate({**base, **request, "expected_cases": [name]})["outcome"], "passed")
+
+        # These two formats are written for Ashnazg, so a name that looks like a credential is still a mistake in the file.
+        with self.assertRaisesRegex(ValueError, "credential-like"):
+            evaluate({**base, "runner": "detox", "expected_cases": ["a"], "report_records": [{"id": "password x", "status": "passed"}]})
+
+    def test_an_unplanned_test_without_a_clear_result_is_listed(self):
+        case = '<testcase name="a"/>'
+        for status, unclear in (("CANCELED", ["b"]), ("SUCCESS", [])):
+            report = evaluate({"schema": 1, "runner": "maestro", "run_id": "m", "expected_cases": ["a"], "exit_code": 0,
+                               "cleanup": "verified", "report": f'<testsuite>{case}<testcase name="b" status="{status}"/></testsuite>'})
+            self.assertEqual((report["outcome"], report["unconfirmed"]), ("inconclusive" if unclear else "passed", unclear))
+        for result, unclear in (("unknown", 1), ("Skipped", 0), ("Passed", 0)):
+            report = import_xcresult(xcresult(test_case("testOne", "Passed"), test_case("testTwo", result), result=result))
+            self.assertEqual((report["outcome"], len(report["unconfirmed"])), ("inconclusive" if unclear else "passed", unclear))
+        # The totals of the suite say that nothing failed, so an unplanned `test.todo` changes nothing.
+        report = evaluate({"schema": 1, "runner": "detox", "run_id": "d", "expected_cases": ["a"], "exit_code": 0, "executions": 1,
+                           "cleanup": "verified", "report": f'<testsuites><testsuite>{case}</testsuite><testsuite tests="0">'
+                           '<testcase name="later"/></testsuite></testsuites>'})
+        self.assertEqual((report["outcome"], report["unexpected"], report["unconfirmed"]), ("passed", ["later"], []))
+
     def test_reports_out_of_execution_order_are_rejected(self):
         request = load_request(EXAMPLES / "import-detox-recovered.json")
         self.assertEqual(evaluate(request)["outcome"], "recovered")
@@ -746,7 +784,7 @@ class XcresultTests(unittest.TestCase):
 
     def test_suite_failure_without_a_failed_case_is_visible(self):
         report = import_xcresult(xcresult(test_case("testOne", "Passed"), result="Failed"))
-        self.assertEqual((report["unexpected_failures"], report["unconfirmed_suites"]), (["Bundle/Suite"], []))
+        self.assertEqual((report["unexpected_failures"], report["unconfirmed"]), (["Bundle/Suite"], []))
         self.assertEqual(report["outcome"], "failed")
 
     def test_a_suite_that_did_not_pass_and_that_no_test_explains_is_never_a_pass(self):
@@ -764,16 +802,16 @@ class XcresultTests(unittest.TestCase):
                     report = import_xcresult(tree)
                     self.assertEqual((report["cases"][0]["outcome"], report["outcome"]), ("passed", "inconclusive"))
                     # Only the lowest one is listed, because it explains the ones above it.
-                    self.assertEqual(report["unconfirmed_suites"], report["unexpected"])
-                    self.assertEqual([name.rsplit("/")[-1] for name in report["unconfirmed_suites"]], [lowest])
+                    self.assertEqual(report["unconfirmed"], report["unexpected"])
+                    self.assertEqual([name.rsplit("/")[-1] for name in report["unconfirmed"]], [lowest])
         tree = xcresult(test_case("testOne", "Passed"))
         tree["testNodes"][0]["children"][0]["children"].append(node("Test Suite", "Empty", "unknown"))
-        self.assertEqual(import_xcresult(tree)["unconfirmed_suites"], ["Bundle/Empty"])
+        self.assertEqual(import_xcresult(tree)["unconfirmed"], ["Bundle/Empty"])
         # A skipped test that was not planned explains its skipped suite.
         tree["testNodes"][0]["children"][0]["children"][1] = node(
             "Test Suite", "Other", "Skipped", [node("Test Case", "testTwo()", "Skipped", identifier="Other/testTwo()")])
         report = import_xcresult(tree)
-        self.assertEqual((report["unconfirmed_suites"], report["outcome"]), ([], "passed"))
+        self.assertEqual((report["unconfirmed"], report["outcome"]), ([], "passed"))
 
     def test_empty_plan_is_incomplete(self):
         tree = {"testPlanConfigurations": [], "devices": [],

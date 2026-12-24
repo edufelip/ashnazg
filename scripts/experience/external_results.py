@@ -44,6 +44,7 @@ _JUNIT_PARTS = {"testsuites": {"testsuite"}, "testsuite": {"testcase"}, "testcas
 _JUNIT_EXTRAS = {"properties", "system-out", "system-err"}
 _RUNNER_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@+/() -]{0,255}\Z")
 _PERSONAL_RE = re.compile(r"@|[0-9]{7}")
+_STAND_IN_RE = re.compile(r"name-[0-9a-f]{16}\Z")
 _SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
 _REQUEST_KEYS = {
     "schema",
@@ -81,7 +82,7 @@ def _runner_id(value: Any) -> str:
     """
 
     try:
-        if isinstance(value, str) and _PERSONAL_RE.search(value):
+        if isinstance(value, str) and _PERSONAL_RE.search(value) and _STAND_IN_RE.match(value) is None:
             raise ValueError("runner test identifier may hold personal data")
         return _safe_runner_id(value)
     except ValueError:
@@ -216,7 +217,7 @@ def _parse_junit(raw_bytes: bytes, *, runner: str) -> list[dict[str, Any]]:
         passes = [index for index, record in enumerate(listed, before) if record["status"] == "passed"]
         never_ran = [index for index in passes if index in instant]
         for index in (never_ran if len(never_ran) == uncounted else passes) if uncounted else ():
-            records[index]["status"] = "unknown"
+            records[index].update(status="unknown", uncounted=True)
     if root.tag == "testsuites":
         _check_totals(root, records)
     return records
@@ -260,7 +261,8 @@ def _parse_xctest(raw_bytes: bytes) -> list[dict[str, Any]]:
     for entry in tests:
         if not isinstance(entry, dict):
             raise ValueError("XCTest test entry must be an object")
-        runner_case_id = _safe_runner_id(entry.get("identifier"))
+        native_id = _safe_runner_id(entry.get("identifier"))
+        runner_case_id = _runner_id(native_id)
         status = entry.get("status")
         if status not in RECORD_STATUSES:
             raise ValueError("unsupported XCTest test status")
@@ -273,7 +275,7 @@ def _parse_xctest(raw_bytes: bytes) -> list[dict[str, Any]]:
         records.append(
             {
                 "runner_case_id": runner_case_id,
-                "aliases": [runner_case_id, runner_case_id.rsplit("/", 1)[-1]],
+                "aliases": [runner_case_id, _runner_id(native_id.rsplit("/", 1)[-1] or native_id)],
                 "status": status,
                 "attempt": attempt,
                 "replica": replica,
@@ -480,7 +482,7 @@ def _normalize_records(records: Any) -> tuple[list[dict[str, Any]], str]:
     for entry in records:
         if not isinstance(entry, dict) or not {"id", "status"} <= entry.keys() or entry.keys() - allowed:
             raise ValueError("invalid report record")
-        runner_case_id = _safe_runner_id(entry["id"])
+        runner_case_id = _runner_id(_safe_runner_id(entry["id"]))
         status = entry["status"]
         if status not in RECORD_STATUSES:
             raise ValueError("invalid report record status")
@@ -617,10 +619,12 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
 
     planned_keys = [(case, replica) for case in expected_cases for replica in range(replicas)]
     planned_set = set(planned_keys)
+    # A report's names went through `_runner_id`, so a planned name is looked up the same way.
+    planned_names = {_runner_id(case): case for case in expected_cases}
     grouped: dict[tuple[str, int], list[dict[str, Any]]] = {key: [] for key in planned_keys}
     unexpected: list[str] = []
     unexpected_failures: list[str] = []
-    unconfirmed_suites: list[str] = []
+    unconfirmed: list[str] = []
     unplanned_replicas = False
 
     for rec in parsed_records:
@@ -631,8 +635,8 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
                 break
         if mapped is None:
             for alias in rec["aliases"]:
-                if alias in seen_expected:
-                    mapped = alias
+                if alias in planned_names:
+                    mapped = planned_names[alias]
                     break
         key = (mapped, rec["replica"]) if mapped is not None else None
         if key is None or key not in planned_set:
@@ -640,8 +644,10 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
             unplanned_replicas = unplanned_replicas or mapped is not None
             if rec["status"] in _FAILED or rec.get("reported") in _FAILED:
                 unexpected_failures.append(rec["runner_case_id"])
-            if rec.get("unconfirmed_suite"):
-                unconfirmed_suites.append(rec["runner_case_id"])
+            # An uncounted case is a `test.todo`: the suite's own totals say that it did not fail.
+            if rec.get("unconfirmed_suite") or (
+                    "unknown" in (rec["status"], rec.get("reported")) and not rec.get("uncounted")):
+                unconfirmed.append(rec["runner_case_id"])
             continue
         grouped[key].append(rec)
 
@@ -774,7 +780,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         outcome = "failed"
     elif "recovered" in case_outcomes:
         outcome = "recovered"
-    elif case_outcomes != {"passed"} or unconfirmed_suites or cleanup == "unknown" or retry_history == "unknown":
+    elif case_outcomes != {"passed"} or unconfirmed or cleanup == "unknown" or retry_history == "unknown":
         outcome = "inconclusive"
     else:
         outcome = "passed"
@@ -805,7 +811,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         "collisions": collisions,
         "unexpected": sorted(set(unexpected)),
         "unexpected_failures": sorted(set(unexpected_failures)),
-        "unconfirmed_suites": sorted(set(unconfirmed_suites)),
+        "unconfirmed": sorted(set(unconfirmed)),
         "omissions": omissions,
         "cleanup": cleanup,
         "coverage": coverage,

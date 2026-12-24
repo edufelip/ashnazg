@@ -14,6 +14,7 @@ from .discrepancy import (
     sanitize_terminal_text,
     select_first_discrepancy,
 )
+from .external_results import PARSER_VERSION
 from .flight_recorder import redact
 from .replay import contains_credential_literal
 
@@ -341,7 +342,8 @@ def _extract_imported_candidates(
         seq += 1
 
     for omission in imported.get("omissions", []):
-        if omission in {"empty_selection", "empty_report", "missing_attempts"}:
+        # These three name their cases above. Any other gap can hide a result of every case.
+        if omission not in {"missing_cases", "skipped_cases", "collisions"}:
             candidates.append(
                 build_candidate(
                     f"imported.{omission}",
@@ -370,8 +372,15 @@ def _extract_imported_candidates(
             )
         )
         seq += 1
-    for name, unclear in (("unconfirmed_suites", bool(imported.get("unconfirmed_suites"))),
-                          ("retry_history", imported.get("retry_history") == "unknown")):
+    rows = [row for row in imported.get("cases", []) if isinstance(row, dict)]
+    elsewhere = any(row.get("outcome") != "passed" for row in rows if not _matches_scope(row.get("case"), row.get("replica", 0)))
+    for name, unclear in (
+            ("unconfirmed", bool(imported.get("unconfirmed"))),
+            ("retry_history", imported.get("retry_history") == "unknown"),
+            # An older version did not record everything that is checked here.
+            ("parser_version", origin.get("parser_version") != PARSER_VERSION),
+            ("outcome", imported.get("outcome") != "passed" and cleanup == "verified" and exit_code == 0
+             and seq == seq_start and not elsewhere)):
         if unclear:
             candidates.append(
                 build_candidate(f"imported.{name}", "missing_proof", "imported", "inconclusive", sequence=seq, reason_code=name)
@@ -550,7 +559,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("explain request requires a case_id or evidence identity")
     provenance = provenance or "fixture_evidence"
 
-    if "cleanup" in request:
+    if "cleanup" in request and imported_cleanup != "failed":  # Nothing in the request can undo a failed cleanup.
         cleanup = _normalize_cleanup(request["cleanup"])
     elif imported_cleanup is not None:
         cleanup = imported_cleanup

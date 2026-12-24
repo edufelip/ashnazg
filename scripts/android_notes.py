@@ -523,13 +523,16 @@ def check_route_coverage(device: NotesDevice) -> list[dict[str, Any]]:
                 if route == "ui":
                     device.type_draft("draft-F07")
                     device.tap("save", expect="Saved")
-                screen = device.wait_for("the saved note", lambda screen: screen.get("stored") == "draft-F07"
-                                         and screen.get("pending") == "0" and bool(service.commits()))
+                try:
+                    screen = device.wait_for("the saved note", lambda screen: screen.get("stored") == "draft-F07"
+                                             and screen.get("pending") == "0" and bool(service.commits()))
+                except WaitTimeout:  # The state it did reach is the finding.
+                    screen = device.screen()
                 device.stop()
                 stored = [row[3] for row in device.database()["notes"] if row[:2] == ("A", 17)]
                 states[route] = {
                     "service": [[row["actor"], row["note"], row["body"]] for row in service.commits()],
-                    "screen": screen["stored"], "pending": screen["pending"], "device": stored}
+                    "screen": screen.get("stored"), "pending": screen.get("pending"), "device": stored}
             finally:
                 _unreverse(device, name)
         runs.append({"run_id": route.replace("_", "-"), "label": f"route {route}", "adapter_events": [
@@ -586,7 +589,7 @@ def verify(harness: DeviceHarness, client: RpcClient, artifact_dir: Path | None 
         with tempfile.TemporaryDirectory(prefix="ashnazg-notes-") as directory:
             device = NotesDevice(harness, client, Path(directory))
             try:
-                for name in checks:
+                for name in dict.fromkeys(checks):
                     started = time.monotonic()
                     cases = CHECKS[name](device)
                     report["checks"][name] = {"seconds": round(time.monotonic() - started, 1), "cases": cases}

@@ -311,7 +311,7 @@ class ExplainRunTests(unittest.TestCase):
                 (junit(f'<testsuite>{login}<testcase name="other"><failure/></testcase></testsuite>'),
                  "failed", "imported.unexpected_failures", "inconclusive"),
                 (apple("Failed", "Failed"), "failed", "imported.unexpected_failures", "inconclusive"),
-                (apple("Passed", "unknown"), "inconclusive", "imported.unconfirmed_suites", "inconclusive"),
+                (apple("Passed", "unknown"), "inconclusive", "imported.unconfirmed", "inconclusive"),
                 (apple("Passed", "Passed", "Expected Failure"), "inconclusive", "login", "inconclusive"),
                 (junit(f"<testsuite>{login}</testsuite>", executions=None), "inconclusive", "imported.retry_history",
                  "inconclusive")):
@@ -334,14 +334,57 @@ class ExplainRunTests(unittest.TestCase):
                     "identity": {"run_id": "ext", "case_id": "login", "replica": 0, "attempt": 1, "generation": 1}})
                 self.assertEqual(timeline["outcome"], timeline_outcome)
 
+    def test_a_gap_in_the_import_is_never_a_pass_in_the_timeline(self):
+        identity = {"run_id": "ext", "case_id": "retry", "replica": 0, "attempt": 1, "generation": 1}
+        real = Path(__file__).resolve().parents[1] / "examples/external/real/detox-recovered-2.xml"
+        base = {"schema": 1, "runner": "detox", "run_id": "ext", "expected_cases": ["retry"], "exit_code": 0, "cleanup": "verified"}
+        # The first of two executions failed, and its report was lost.
+        lost = {**base, "executions": 2, "reports": [real.read_text()], "case_map": {"recovery passes on retry": "retry"}}
+        extra = {**base, "report_records": [{"id": "retry", "status": "passed"}, {"id": "retry", "status": "passed", "replica": 1}]}
+        for request, gap in ((lost, "missing_execution_reports"), (extra, "unplanned_replicas")):
+            imported = evaluate_external(request)
+            with self.subTest(gap=gap):
+                self.assertEqual((imported["outcome"], imported["omissions"]), ("incomplete", [gap]))
+                for report in (evaluate({"schema": 1, "imported_results": imported}),
+                               evaluate_timeline({"schema": 1, "imported_results": imported, "identity": identity})):
+                    self.assertEqual((report["outcome"], [row["step_id"] for row in report["discrepancies"]]),
+                                     ("incomplete", [f"imported.{gap}"]))
+        # The same holds for a gap that only a later version knows.
+        imported = {**evaluate_external({**lost, "executions": 1}), "omissions": ["other_gap"]}
+        self.assertEqual(evaluate_timeline({"schema": 1, "imported_results": imported, "identity": identity})["outcome"], "incomplete")
+
+    def test_a_request_cannot_undo_the_failed_cleanup_of_an_import(self):
+        identity = {"run_id": "ext", "case_id": "login", "replica": 0, "attempt": 1, "generation": 1}
+        base = {"schema": 1, "runner": "detox", "run_id": "ext", "expected_cases": ["login"], "exit_code": 0,
+                "report_records": [{"id": "login", "status": "passed"}]}
+        failed = evaluate_external({**base, "cleanup": "failed"})
+        for report in (evaluate({"schema": 1, "imported_results": failed, "cleanup": "verified"}),
+                       evaluate_timeline({"schema": 1, "imported_results": failed, "cleanup": "verified", "identity": identity})):
+            self.assertEqual((report["outcome"], report["cleanup"], report["first_discrepancy"]), ("failed", "failed", "cleanup.verify"))
+        # A cleanup that the import did not check can still be supplied for one case.
+        unknown = evaluate_external(base)
+        self.assertEqual(evaluate_timeline({"schema": 1, "imported_results": unknown, "cleanup": "verified", "identity": identity})[
+            "outcome"], "passed")
+
     def test_a_result_this_version_does_not_know_is_never_a_pass(self):
         imported = evaluate_external({
             "schema": 1, "runner": "detox", "run_id": "ext", "expected_cases": ["login"], "exit_code": 0,
             "cleanup": "verified", "report_records": [{"id": "login", "status": "passed"}]})
         self.assertEqual(evaluate({"schema": 1, "imported_results": imported})["outcome"], "passed")
-        for change in ({"outcome": "flaky"}, {"outcome": None}, {"cases": [{**imported["cases"][0], "outcome": "flaky"}]}):
+        identity = {"run_id": "ext", "case_id": "login", "replica": 0, "attempt": 1, "generation": 1}
+        older = {key: value for key, value in imported["origin"].items() if key != "parser_version"}
+        for change, first in (({"outcome": "flaky"}, "imported.outcome"), ({"outcome": None}, "imported.outcome"),
+                              ({"cases": [{**imported["cases"][0], "outcome": "flaky"}]}, "login"),
+                              ({"origin": older}, "imported.parser_version"),
+                              ({"origin": {**older, "parser_version": "1"}}, "imported.parser_version")):
+            changed = {**imported, **change}
             with self.subTest(change=change):
-                self.assertEqual(evaluate({"schema": 1, "imported_results": {**imported, **change}})["outcome"], "inconclusive")
+                for report in (evaluate({"schema": 1, "imported_results": changed}),
+                               evaluate_timeline({"schema": 1, "imported_results": changed, "identity": identity})):
+                    self.assertEqual((report["outcome"], [row["step_id"] for row in report["discrepancies"]]), ("inconclusive", [first]))
+        # A planned case without a row has no result at all.
+        report = evaluate_timeline({"schema": 1, "imported_results": {**imported, "cases": []}, "identity": identity})
+        self.assertEqual(report["outcome"], "inconclusive")
 
     def test_rejects_mismatched_outcome_report_and_redacts_expected_actual(self):
         case = save_case()

@@ -254,7 +254,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
     raw_cleanup = request.get("cleanup")
     if isinstance(raw_cleanup, dict) and any(k in raw_cleanup for k in ATTEMPT_FIELDS):
         _assert_same_attempt(identity, raw_cleanup, partial=True)
-    if "cleanup" in request:
+    if "cleanup" in request and imported_cleanup != "failed":  # Nothing in the request can undo a failed cleanup.
         cleanup = _normalize_cleanup(raw_cleanup)
     elif imported_cleanup is not None:
         cleanup = imported_cleanup
@@ -397,7 +397,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         or any(c["category"] == "missing_proof" for c in ranked)
     ):
         outcome = "inconclusive"
-    elif runner == "passed" and cleanup == "verified":
+    elif runner == "passed" and cleanup == "verified" and (imported_results is None or imported_scoped_outcome == "passed"):
         outcome = "passed"
     else:
         outcome = "inconclusive"

@@ -101,6 +101,12 @@ was repeated with the same result.
 If a route reaches another state, the report now keeps both states instead of
 stopping with a message.
 
+### 2026-12-24 · Third review · Unreleased
+
+That was only true for a state that looked right on screen. A wrong text on screen, or
+a save that stayed pending, still stopped the check. Both are reported as a state now,
+and the other route still runs. A tap on Save that shows nothing still stops the check.
+
 ## References
 
 - [MobileWorld](https://arxiv.org/abs/2512.19432) — User interaction and tool-augmented evaluation.

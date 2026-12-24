@@ -255,6 +255,25 @@ class CheckTests(unittest.TestCase):
         results = self.run_check("route_coverage", "sends-as-other-owner")
         self.assertEqual({case: (result["as_expected"], result["decision"]["outcome"]) for case, result in results.items()},
                          {"ui": (False, "failed"), "service-write": (True, "inconclusive")})
+        # A state that never becomes the wanted one is kept as well, and the other route still runs.
+        results = self.run_check("route_coverage", "shows-other-text")
+        self.assertEqual({case: (result["decision"]["outcome"], result["decision"]["final_state"]["screen"])
+                          for case, result in results.items()}, {"ui": ("failed", "other"), "service-write": ("inconclusive", "draft-F07")})
+
+
+    def test_a_screen_that_is_gone_is_a_state_too(self):
+        wait_for = NotesDevice.wait_for
+
+        def gone(device, what, *args):
+            if what != "the saved note":
+                return wait_for(device, what, *args)
+            device.screen = lambda: device.__dict__.pop("screen") and {}  # Nothing of the app is shown, once.
+            raise android_notes.WaitTimeout("timed out")
+
+        with patch.object(NotesDevice, "wait_for", gone):
+            results = self.run_check("route_coverage")
+        self.assertEqual({(result["decision"]["outcome"], result["decision"]["final_state"]["screen"]) for result in results.values()},
+                         {("failed", None)})
 
 
 class RecordedJourneyTests(unittest.TestCase):
@@ -293,6 +312,13 @@ class VerdictTests(unittest.TestCase):
             with self.subTest(decision=decision):
                 report = self.verify(process_restore=("wrong-owner", wanted, decision))
                 self.assertEqual((report["status"], report["mismatches"]), ("failed", ["process_restore/wrong-owner"]))
+
+    def test_a_check_that_is_named_twice_runs_once(self):
+        harness, client, detour = Mock(launched_fixtures=set()), Mock(), Mock(return_value=[])
+        client.call.return_value = {"apiLevel": 35}
+        with patch.dict(android_notes.CHECKS, detour=detour):
+            report = android_notes.verify(harness, client, None, ("detour", "detour"))
+        self.assertEqual((report["status"], list(report["checks"]), detour.call_count), ("passed", ["detour"], 1))
 
     def test_a_check_that_stops_still_leaves_the_finished_ones(self):
         harness, client = Mock(launched_fixtures=set()), Mock()
