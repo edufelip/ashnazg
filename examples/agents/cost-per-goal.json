@@ -1,0 +1,131 @@
+{
+  "schema": 1,
+  "pricing_version": "example-rates-2026-12-v1",
+  "pricing": {
+    "model-lite-r1": {
+      "input_per_1m_tokens": 0.5,
+      "output_per_1m_tokens": 1.5,
+      "currency": "USD"
+    },
+    "model-vision-r2": {
+      "input_per_1m_tokens": 2.0,
+      "output_per_1m_tokens": 6.0,
+      "currency": "USD"
+    }
+  },
+  "attempts": [
+    {
+      "attempt_id": "sem-g1-a1",
+      "policy": "semantic_only",
+      "goal_id": "goal-checkout",
+      "seed": 101,
+      "status": "failed",
+      "verified": false,
+      "device_time_ms": 4200
+    },
+    {
+      "attempt_id": "sem-g1-a2",
+      "policy": "semantic_only",
+      "goal_id": "goal-checkout",
+      "seed": 101,
+      "status": "verified",
+      "verified": true,
+      "device_time_ms": 3800
+    },
+    {
+      "attempt_id": "sem-g2-a1",
+      "policy": "semantic_only",
+      "goal_id": "goal-filter",
+      "seed": 202,
+      "status": "verified",
+      "verified": true,
+      "device_time_ms": 2900
+    },
+    {
+      "attempt_id": "img-g1-a1",
+      "policy": "image_assisted",
+      "goal_id": "goal-checkout",
+      "seed": 101,
+      "status": "verified",
+      "verified": true,
+      "device_time_ms": 5100
+    },
+    {
+      "attempt_id": "img-g2-a1",
+      "policy": "image_assisted",
+      "goal_id": "goal-filter",
+      "seed": 202,
+      "status": "verified",
+      "verified": true,
+      "device_time_ms": 4600
+    }
+  ],
+  "calls": [
+    {
+      "call_id": "call-sem-1",
+      "attempt_id": "sem-g1-a1",
+      "policy": "semantic_only",
+      "model_revision": "model-lite-r1",
+      "tool_calls": 3,
+      "serialized_bytes": 18400,
+      "input_tokens": 1200,
+      "output_tokens": 300,
+      "wall_time_ms": 950
+    },
+    {
+      "call_id": "call-sem-1",
+      "attempt_id": "sem-g1-a1",
+      "policy": "semantic_only",
+      "model_revision": "model-lite-r1",
+      "tool_calls": 3,
+      "serialized_bytes": 18400,
+      "input_tokens": 1200,
+      "output_tokens": 300,
+      "wall_time_ms": 950
+    },
+    {
+      "call_id": "call-sem-2",
+      "attempt_id": "sem-g1-a2",
+      "policy": "semantic_only",
+      "model_revision": "model-lite-r1",
+      "tool_calls": 2,
+      "serialized_bytes": 14200,
+      "input_tokens": 900,
+      "output_tokens": 250,
+      "wall_time_ms": 820
+    },
+    {
+      "call_id": "call-sem-3",
+      "attempt_id": "sem-g2-a1",
+      "policy": "semantic_only",
+      "model_revision": "model-lite-r1",
+      "tool_calls": 2,
+      "serialized_bytes": 12800,
+      "input_tokens": 800,
+      "output_tokens": 200,
+      "wall_time_ms": 740
+    },
+    {
+      "call_id": "call-img-1",
+      "attempt_id": "img-g1-a1",
+      "policy": "image_assisted",
+      "model_revision": "model-vision-r2",
+      "tool_calls": 2,
+      "serialized_bytes": 248000,
+      "input_tokens": 2400,
+      "output_tokens": 400,
+      "wall_time_ms": 1450
+    },
+    {
+      "call_id": "call-img-2",
+      "attempt_id": "img-g2-a1",
+      "policy": "image_assisted",
+      "model_revision": "model-vision-r2",
+      "tool_calls": 2,
+      "serialized_bytes": 212000,
+      "input_tokens": 2100,
+      "output_tokens": 350,
+      "wall_time_ms": 1320
+    }
+  ]
+}

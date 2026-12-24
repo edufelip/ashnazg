@@ -258,6 +258,18 @@ def _parser() -> argparse.ArgumentParser:
     command = sub.add_parser("duplicate-fetch", help="detect duplicate network requests within a screen focus while separating intentional refreshes")
     command.add_argument("request", type=Path)
 
+    command = sub.add_parser("transient-privacy", help="check transient privacy violations and observation gaps across account switches")
+    command.add_argument("request", type=Path)
+
+    command = sub.add_parser("action-reconcile", help="reconcile an uncertain lost-reply action via read-only observer receipts without extra mutations")
+    command.add_argument("request", type=Path)
+
+    command = sub.add_parser("cost-per-goal", help="measure tokens, bytes, device time, and cost per distinct verified goal by policy")
+    command.add_argument("request", type=Path)
+
+    command = sub.add_parser("route-coverage", help="expose mixed UI, fixture setup, and service route coverage separately from outcome proof")
+    command.add_argument("request", type=Path)
+
     command = sub.add_parser("media-preview", help="project local media bounds onto platform safe areas and optional SVG")
     command.add_argument("request", type=Path)
     command.add_argument("--svg", type=Path, help="write an escaped, zero-network SVG safe-area overlay")
@@ -453,11 +465,26 @@ def main(argv: list[str] | None = None) -> int:
             if "results" in report:
                 return 0 if all(item["result"].get("decision") == "resolve" for item in report["results"]) else 1
             return 0 if report.get("decision") == "resolve" else 1
-        elif args.command in {"split-plan", "duplicate-fetch"}:
+        elif args.command in {
+            "split-plan",
+            "duplicate-fetch",
+            "transient-privacy",
+            "action-reconcile",
+            "cost-per-goal",
+            "route-coverage",
+        }:
             if args.command == "split-plan":
                 from .split_plan import evaluate, load_request
-            else:
+            elif args.command == "duplicate-fetch":
                 from .duplicate_fetch import evaluate, load_request
+            elif args.command == "transient-privacy":
+                from .transient_privacy import evaluate, load_request
+            elif args.command == "action-reconcile":
+                from .action_reconcile import evaluate, load_request
+            elif args.command == "cost-per-goal":
+                from .cost_per_goal import evaluate, load_request
+            else:
+                from .route_coverage import evaluate, load_request
             try:
                 report = evaluate(load_request(args.request))
             except (ValueError, TypeError, RecursionError) as exc:

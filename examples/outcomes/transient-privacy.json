@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "owners": {
+    "alias_alpha": ["marker-alpha-1", "marker-alpha-2"],
+    "alias_beta": ["marker-beta-1", "marker-beta-2"]
+  },
+  "transitions": [
+    {
+      "transition_id": "switch-alpha-to-beta",
+      "from_owner": "alias_alpha",
+      "to_owner": "alias_beta",
+      "logout_at": 100,
+      "switch_at": 120,
+      "settled_at": 300
+    }
+  ],
+  "sampling": {
+    "expected_interval_ms": 50,
+    "max_gap_ms": 100,
+    "capture_kind": "synthetic"
+  },
+  "frames": [
+    {
+      "frame_id": "f-000",
+      "frame_index": 0,
+      "timestamp_ms": 50,
+      "visible_markers": ["marker-alpha-1"],
+      "owner": "alias_alpha"
+    },
+    {
+      "frame_id": "f-001",
+      "frame_index": 1,
+      "timestamp_ms": 100,
+      "visible_markers": [],
+      "transition_event": "logout"
+    },
+    {
+      "frame_id": "f-002",
+      "frame_index": 2,
+      "timestamp_ms": 150,
+      "visible_markers": ["marker-alpha-2"],
+      "owner": "alias_alpha"
+    },
+    {
+      "frame_id": "f-003",
+      "frame_index": 3,
+      "timestamp_ms": 200,
+      "visible_markers": ["marker-beta-1"],
+      "owner": "alias_beta"
+    },
+    {
+      "frame_id": "f-004",
+      "frame_index": 4,
+      "timestamp_ms": 250,
+      "visible_markers": ["marker-beta-1", "marker-beta-2"],
+      "owner": "alias_beta"
+    },
+    {
+      "frame_id": "f-005",
+      "frame_index": 5,
+      "timestamp_ms": 300,
+      "visible_markers": ["marker-beta-1", "marker-beta-2"],
+      "owner": "alias_beta",
+      "transition_event": "settled"
+    }
+  ]
+}

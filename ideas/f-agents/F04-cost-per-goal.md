@@ -6,12 +6,12 @@ Track model calls, context bytes, billed tokens when available, device time and 
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Later |
 | Effort | M · 4–10 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-24 |
+| Evidence | `tests/test_experience_cost_per_goal.py` |
 
 **Required when implementing F04.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -48,19 +48,19 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/experience/cost_per_goal.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
-2. [ ] In `tests/test_experience_cost_per_goal.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Join unique call IDs to attempt identities. Record model revision, tool calls, actual serialized bytes, token counters and pricing version separately. Avoid storing prompts or screen content.
-4. [ ] Account for failed, repeated and abandoned work in the numerator. Divide by distinct correctly verified goals and mark zero denominators undefined. Show partial usage separately from known charges.
-5. [ ] Compare semantic-only and image-assisted policies on exactly the same frozen seeds. Include device occupancy, total calls and missing price coverage alongside cost.
-6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+1. [x] Create `scripts/experience/cost_per_goal.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
+2. [x] In `tests/test_experience_cost_per_goal.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [x] Join unique call IDs to attempt identities. Record model revision, tool calls, actual serialized bytes, token counters and pricing version separately. Avoid storing prompts or screen content.
+4. [x] Account for failed, repeated and abandoned work in the numerator. Divide by distinct correctly verified goals and mark zero denominators undefined. Show partial usage separately from known charges.
+5. [x] Compare semantic-only and image-assisted policies on exactly the same frozen seeds. Include device occupancy, total calls and missing price coverage alongside cost.
+6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [ ] **Acceptance** · Compare semantic-only and image-assisted runs on identical cases. Unknown token use stays unknown.
-- [ ] **Failure case** · A runner omitting token usage cannot produce a zero-dollar estimate. A duplicate receipt must not double-charge a call.
-- [ ] **[Project independence](../README.md#project-independence)** · Run two task catalogs and model pricing tables. Results must follow supplied rates and verified goals.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · Compare semantic-only and image-assisted runs on identical cases. Unknown token use stays unknown.
+- [x] **Failure case** · A runner omitting token usage cannot produce a zero-dollar estimate. A duplicate receipt must not double-charge a call.
+- [x] **[Project independence](../README.md#project-independence)** · Run two task catalogs and model pricing tables. Results must follow supplied rates and verified goals.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_flight_recorder.py).
 
@@ -72,6 +72,8 @@ python3 -B -m unittest -v tests.test_experience_flight_recorder
 ## Progress log
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+- 2026-12-24 · Implemented `scripts/experience/cost_per_goal.py` (`evaluate`, `load_request`, `write_report_atomic`), `examples/agents/cost-per-goal.json`, and `tests/test_experience_cost_per_goal.py` using fail-then-pass TDD. Confirmed `tests.test_experience_cost_per_goal` failed first (`ModuleNotFoundError: No module named 'scripts.experience.cost_per_goal'`), then passed (`Ran 11 tests in 0.004s — OK`), and regression suite `tests.test_experience_flight_recorder` passed (`Ran 14 tests in 0.028s — OK`). Offline only (`live_execution: "not_performed"`); no live device/provider runs were performed.
 
 ## References
 

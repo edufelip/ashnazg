@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "flow": {
+    "schema": 1,
+    "case_id": "item-save-route-coverage",
+    "requires": ["ui.tree", "ui.tap"],
+    "steps": [
+      {
+        "id": "step-save-item",
+        "op": "tap",
+        "target": {
+          "testId": "item-save-btn"
+        }
+      },
+      {
+        "id": "step-verify-item",
+        "op": "assert_visible",
+        "target": {
+          "testId": "item-saved-badge"
+        }
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "step_id": "step-save-item",
+      "goal_id": "goal-save-item",
+      "required_route": "ui",
+      "allowed_routes": ["ui"],
+      "required_actions": ["tap:item-save-btn"],
+      "outcome_observed": true
+    }
+  ],
+  "runs": [
+    {
+      "run_id": "service-shortcut",
+      "label": "Direct service write shortcut reaching same final fixture state",
+      "adapter_events": [
+        {
+          "event_id": "evt-shortcut-1",
+          "step_id": "step-save-item",
+          "goal_id": "goal-save-item",
+          "recorded_by": "adapter_boundary",
+          "route": "service_write",
+          "action": "POST /items",
+          "is_seeding": false,
+          "observed_effect": true
+        },
+        {
+          "event_id": "evt-shortcut-2",
+          "step_id": "step-verify-item",
+          "goal_id": "goal-save-item",
+          "recorded_by": "adapter_boundary",
+          "route": "service_read",
+          "action": "GET /items/1",
+          "is_seeding": false,
+          "observed_effect": true
+        }
+      ]
+    },
+    {
+      "run_id": "ui-save-tap",
+      "label": "Real UI Save button tap reaching same final fixture state",
+      "adapter_events": [
+        {
+          "event_id": "evt-ui-1",
+          "step_id": "step-save-item",
+          "goal_id": "goal-save-item",
+          "recorded_by": "adapter_boundary",
+          "route": "ui",
+          "action": "tap:item-save-btn",
+          "is_seeding": false,
+          "observed_effect": true
+        },
+        {
+          "event_id": "evt-ui-2",
+          "step_id": "step-verify-item",
+          "goal_id": "goal-save-item",
+          "recorded_by": "adapter_boundary",
+          "route": "ui",
+          "action": "assert_visible:item-saved-badge",
+          "is_seeding": false,
+          "observed_effect": true
+        }
+      ]
+    }
+  ]
+}

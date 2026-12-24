@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "dispatch_record": {
+    "operation_id": "op9",
+    "persisted_before_attempt": true,
+    "actor": "actor-a",
+    "app": "fixture-app",
+    "case_id": "case-checkout-9",
+    "ack_status": "lost",
+    "dispatch_status": "unknown",
+    "mutation_calls": 1,
+    "dispatched_at_ms": 1000
+  },
+  "observer_query": {
+    "max_records": 25,
+    "now_ms": 1500,
+    "max_staleness_ms": 1000,
+    "expires_at_ms": 3000,
+    "trusted_observer_id": "ledger-observer-1",
+    "observer_available": true,
+    "window_complete": true
+  },
+  "observer_receipts": [
+    {
+      "receipt_id": "rcpt-op9-1",
+      "observer_id": "ledger-observer-1",
+      "trusted": true,
+      "actor": "actor-a",
+      "app": "fixture-app",
+      "case_id": "case-checkout-9",
+      "operation_id": "op9",
+      "commit_id": "commit-9001",
+      "observed_at_ms": 1400,
+      "expires_at_ms": 3000,
+      "ledger_fresh": true,
+      "status": "committed"
+    },
+    {
+      "receipt_id": "rcpt-unrelated-1",
+      "observer_id": "ledger-observer-1",
+      "trusted": true,
+      "actor": "actor-a",
+      "app": "fixture-app",
+      "case_id": "case-checkout-9",
+      "operation_id": "op-other",
+      "commit_id": "commit-8888",
+      "observed_at_ms": 1450,
+      "expires_at_ms": 3000,
+      "ledger_fresh": true,
+      "status": "committed"
+    }
+  ]
+}
