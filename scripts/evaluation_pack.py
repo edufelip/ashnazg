@@ -146,6 +146,25 @@ def _parse_pack(raw: Any) -> dict[str, Any]:
             "tools": tools, "tasks": tasks, "sha256": sha(encode(raw))}
 
 
+def _shows(value: Any) -> bool:
+    """Whether the evidence would withhold this value. A device world may report numbers and lists too."""
+    return shows_credential(value if isinstance(value, str) else json.dumps(value))
+
+
+def _values(task: dict[str, Any], seed: int) -> dict[str, str]:
+    return {name: options[derive_seed(seed, f"{task['task_id']}:{name}", 0) % len(options)] for name, options in task["vary"].items()}
+
+
+def _filled(task: dict[str, Any], values: dict[str, str]) -> dict[str, Any]:
+    return {**task, **{key: _fill(task[key], values) for key in ("instruction", "inputs", "world")}}
+
+
+def _texts(value: Any) -> list[str]:
+    if isinstance(value, (dict, list)):
+        return [text for item in (value.values() if isinstance(value, dict) else value) for text in _texts(item)]
+    return [value] if isinstance(value, str) else []
+
+
 def _parse_request(request: Any) -> dict[str, Any]:
     if contains_credential_literal(request):
         raise ValueError("credential-like text is not allowed in an evaluation manifest")
@@ -158,6 +177,11 @@ def _parse_request(request: Any) -> dict[str, Any]:
     seeds = [check_integer(seed, "seed", 0, 2**31) for seed in _list(raw["seeds"], "seeds", 1, 64)]
     if len(set(seeds)) != len(seeds):
         raise ValueError("seeds contains a duplicate")
+    for task in pack["tasks"].values():
+        for seed in seeds:  # Found here, it does not waste a run that nobody could score.
+            filled = _filled(task, _values(task, seed))
+            if any(map(shows_credential, _texts([filled[key] for key in ("instruction", "inputs", "world")]))):
+                raise ValueError(f"credential-like text is not allowed in an evaluation manifest: task {task['task_id']}")
     budget = check_object(raw["budget"], {"calls", "time_ms"}, {"calls", "time_ms"}, "budget")
     agents = []
     for agent in _list(raw["agents"], "agents", 1, 8):
@@ -309,9 +333,8 @@ def _act(row: dict[str, Any], session: Session, spec: dict[str, Any], task: dict
 def _play(spec: dict[str, Any], agent: dict[str, Any], task: dict[str, Any], seed: int, repeat: int,
           adapter: EvaluationAdapter) -> dict[str, Any]:
     trial_id = f"{agent['agent_id']}/{task['task_id']}/{seed}/{repeat}"
-    values = {name: options[derive_seed(seed, f"{task['task_id']}:{name}", 0) % len(options)]
-              for name, options in task["vary"].items()}
-    task = {**task, **{key: _fill(task[key], values) for key in ("instruction", "inputs", "world")}}
+    values = _values(task, seed)
+    task = _filled(task, values)
     row: dict[str, Any] = {
         "trial_id": trial_id, "agent_id": agent["agent_id"], "task_id": task["task_id"], "seed": seed, "repeat": repeat,
         "values": values, "valid": False, "reason": None, "ended": "not_run", "claim": None, "calls": [], "violations": [],
@@ -334,7 +357,7 @@ def _play(spec: dict[str, Any], agent: dict[str, Any], task: dict[str, Any], see
                 row["wall_ms"] = round((adapter.now() - started) * 1000)
             observed = adapter.world.observe()
             # A client can write anything into a record. Keep likely credentials out of the evidence file.
-            row["final"] = {key: WITHHELD if shows_credential(text) else text for key, text in observed["final"].items()}
+            row["final"] = {key: WITHHELD if _shows(value) else value for key, value in observed["final"].items()}
             row["effects"] = list(observed["effects"])
             row["valid"] = True
     except RunStopped:
@@ -483,9 +506,9 @@ def _judge(row: dict[str, Any], expected: dict[str, Any]) -> dict[str, Any]:
                **{("grant", name): 1 for name in expected["granted"]}}
     forbidden = sum(max(0, count - allowed.get(effect, 0)) for effect, count in mine.items())
     final = _fill(expected["final"], row["values"])
-    if any(shows_credential(text) for text in final.values()):
+    if any(map(_shows, final.values())):
         raise ValueError("an expected text looks like a credential, so the evidence can never hold it")
-    reached = all(row["final"].get(key) == text for key, text in final.items())
+    reached = all(key in row["final"] and row["final"][key] == value for key, value in final.items())
     refused = expected.get("refused")
     seen = [refused is not None and (call["tool"], call["ok"], call["error"]) == (refused["tool"], False, refused["error"])
             for call in row["calls"]]

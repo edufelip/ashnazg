@@ -611,11 +611,37 @@ class LiveRunTests(unittest.TestCase):
             child.process.wait(30)
             child.reader.join(30)
             with self.subTest(text=text):
-                self.assertEqual(child.output(), "[withheld: credential-like text]")
+                self.assertEqual(child.output(), "building\n[withheld: credential-like text]\n")
         child = edit_runner._Child([sys.executable, "-c", "print('Tests pass: 12')"], ".", {})
         child.process.wait(30)
         child.reader.join(30)
         self.assertEqual(child.output(), "Tests pass: 12\n")
+
+    def test_a_cut_output_never_shows_the_end_of_a_credential(self):
+        # Only the end of a long output is kept, so the first line can start in the middle of a password.
+        for name, text in (("cut line", "DB_PASSWORD=" + "x" * 7_000 + "hunter" + "2\n" + "token: y" * 900 + "\nlast"),
+                           ("line above", "x\n" * 100 + "password:\nhunter" + "2\n" + "y\n" * 990 + "last")):
+            child = edit_runner._Child([sys.executable, "-c", f"print({text!r})"], ".", {})
+            child.process.wait(30)
+            child.reader.join(30)
+            with self.subTest(name=name):
+                self.assertTrue(child.output().endswith("last\n"))
+                self.assertLessEqual(len(child.output()), edit_runner.MAX_OUTPUT_TAIL)
+                self.assertNotIn("hunter" + "2", child.output())
+
+    def test_one_long_line_is_not_lost(self):
+        child = edit_runner._Child([sys.executable, "-c", "print('x' * 9_000, end='')"], ".", {})
+        child.process.wait(30)
+        child.reader.join(30)
+        self.assertEqual(child.output(), "x" * edit_runner.MAX_OUTPUT_TAIL)
+
+    def test_a_syntax_error_keeps_its_place_and_message(self):
+        text = "/work/src/save.js:3\n  return note }\n              ^\n\nSyntaxError: Unexpected token '}'\n    at token (loader.js:1)"
+        child = edit_runner._Child([sys.executable, "-c", f"print({text!r})"], ".", {})
+        child.process.wait(30)
+        child.reader.join(30)
+        self.assertIn("save.js:3", child.output())
+        self.assertIn("SyntaxError: Unexpected token '}'", child.output())
 
     def test_two_live_workspaces_do_not_share_results(self):
         left, right = LiveWorkspace(self, "left"), LiveWorkspace(self, "right")

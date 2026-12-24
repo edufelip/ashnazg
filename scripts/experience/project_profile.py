@@ -104,7 +104,8 @@ _OTHER_PLUGINS = {"com.android.library": "library", "com.android.test": "test",
                   "com.android.dynamic-feature": "dynamic_feature", "com.android.asset-pack": "asset_pack",
                   "com.android.kotlin.multiplatform.library": "library"}
 # Next to a plugin that is not known, any of these can mean that the module builds an app.
-_ANDROID_WORDS = {"android", "ApplicationExtension", "applicationId", "applicationIdSuffix"}
+_ANDROID_WORD = re.compile(r"android(?:[A-Z]\w*)?|applicationId(?:Suffix)?"
+                           r"|(?:App|Application|ApplicationAndroidComponents|Base|BaseAppModule|Common)Extension")
 # Published plugins that do not add flavors or set an application ID.
 _KNOWN_PLUGIN = re.compile(
     r"(?:com\.android|androidx|com\.facebook\.react|com\.google\.(?:android|dagger|devtools|firebase|gms|protobuf)"
@@ -485,7 +486,7 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
                     add(item, named[2:])
             elif at > 1 and _is(statement[at - 2], "plugins", "pluginManager"):
                 add(item, rest)
-            elif rest and isinstance(rest[0], Block):  # Also project.apply { }. Kotlin's own apply { } holds neither word.
+            elif rest and isinstance(rest[0], Block) and (not script.kotlin or _on_a_project(statement[:at])):
                 for inner in rest[0]:
                     if _is(inner[0], "from"):
                         script.note(inner[0], "included_script", FIELDS)
@@ -494,6 +495,18 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
             elif rest and (at == 0 or (at > 1 and _is(statement[at - 2], "project", "rootProject"))):
                 found.append((item, None, False))
     return found
+
+
+def _on_a_project(before: list) -> bool:
+    """Tell Gradle's apply { } from Kotlin's own, as in ``tasks.jar.apply { from("raw") }``. A plain name can be a project."""
+    if not before or not _is(before[-1], ".", "?."):
+        return not before
+    end = len(before) - 2
+    if end >= 0 and _is(before[end], ")"):
+        while end >= 0 and not _is(before[end], "("):
+            end -= 1
+        return end > 0 and _is(before[end - 1], "project", "getProject", "getRootProject")
+    return end >= 0 and not isinstance(before[end], Block) and (end == 0 or not _is(before[end - 1], ".", "?."))
 
 
 def _check_plugins(script: _Script, plugins: list[tuple[Token, str | None, bool]], local: bool) -> None:
@@ -878,7 +891,7 @@ class _Project:
         plugins = _applied_plugins(script)
         applied = {plugin for _, plugin, _ in plugins}
         others = {kind for plugin, kind in _OTHER_PLUGINS.items() if plugin in applied}
-        unclear = any(plugin is None or not _KNOWN_PLUGIN.fullmatch(plugin) for _, plugin, _ in plugins)
+        unknown = [plugin for _, plugin, _ in plugins if plugin is None or not _KNOWN_PLUGIN.fullmatch(plugin)]
         # An included script can apply the plugin. A script without a module scope already withholds every module.
         includes = script.module is not None and any(
             entry["reason"] == "included_script" and entry["file"] == script.path for entry in self.review)
@@ -888,10 +901,11 @@ class _Project:
         elif _APP_PLUGIN in applied or android.declares_id:
             kind = "app"
         elif android.blocks or includes or (
-                unclear and (local or any(token.value in _ANDROID_WORDS for token in script.tokens))):
+                unknown and (local or any("android" in (plugin or "").lower() for plugin in unknown)
+                             or any(_ANDROID_WORD.fullmatch(str(token.value)) for token in script.tokens))):
             kind = "unknown"
+        _check_plugins(script, plugins, local)
         if script.module is None or kind in {"app", "unknown"}:
-            _check_plugins(script, plugins, local)
             _check_leftovers(script)
         if kind == "unknown":
             self.review.add("application_plugin_unknown", script.path, build=script.build, module=module, withholds=FIELDS)

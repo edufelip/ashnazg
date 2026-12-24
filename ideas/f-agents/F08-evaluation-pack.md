@@ -161,6 +161,12 @@ A second review found two more ways to pass without doing anything, and one leak
 - A record that a client filled with `DB_PASSWORD=…`, a token or a password in a URL was stored in the evidence. It is
   withheld now. `score` refuses an expected text that would be withheld.
 
+A third review found two problems with that last change. Each got a failing test first.
+
+- A run with a text such as "arcade tokens and milk" finished, and only then `score` refused it. Such a manifest is
+  refused before the run now, also when the text appears only after the seed's values are filled in.
+- A world that reports a number, a list or `null` made every trial invalid. Such values are kept and compared now.
+
 ```sh
 python3 -B -m unittest -v tests.test_evaluation_pack
 python3 -B -m unittest -v tests.test_suite_plan

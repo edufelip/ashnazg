@@ -396,6 +396,9 @@ class ReviewTests(unittest.TestCase):
                     if item["build_type"] in {"bench", "last"}:
                         self.assertEqual((item["application_id"], item["launch_component"], item["status"], item["review"]),
                                          (None, None, "review", ["init_with"]))
+        # So does a later copy of a build type whose suffix is known.
+        report = android(BASE + "buildTypes { " + computed + "own { initWith debug; initWith release } }", variant="own")
+        self.assertEqual((report["outcome"], report["profile"]["application_id"]), ("passed", "com.demo"))
         # A literal suffix that comes later replaces the copied one.
         report = android(BASE + "buildTypes { " + computed + "own { initWith debug; applicationIdSuffix '.own' } }", variant="own")
         self.assertEqual((report["outcome"], report["profile"]["application_id"]), ("passed", "com.demo.own"))
@@ -505,6 +508,9 @@ class ReviewTests(unittest.TestCase):
         for text in ("apply from: rootProject.file('gradle/android-app.gradle')",
                      alias + "extensions.configure<ApplicationExtension> { namespace = \"com.x\" }",
                      alias + "if (x) {\n android { namespace 'com.x' }\n}",
+                     "plugins { alias(libs.plugins.acme.app) }\nextensions.configure<ApplicationExtension> { }",
+                     "plugins { alias(libs.plugins.acme.app) }\nconfigure<BaseAppModuleExtension> { }",
+                     "plugins { alias(libs.plugins.androidApplication) }", "plugins { id('com.company.android-app') version '2' }",
                      "plugins { id 'com.example.app' }\nextensions.configure('android') { }"):
             files = {"settings.gradle": "include ':mobile', ':other'", "other/build.gradle": text}
             with self.subTest(text=text):
@@ -519,12 +525,37 @@ class ReviewTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(android(BASE, extra=files, variant="debug")["outcome"], "passed")
 
+        # A plugin that was not checked is listed, whatever its module builds.
+        for text, reason in (("plugins { alias(libs.plugins.acme.app) }", "version_catalog"), ("plugins { id 'com.company.app' }", "other_plugin")):
+            report = android(BASE, extra={"settings.gradle": "include ':mobile', ':other'", "other/build.gradle": text}, variant="debug")
+            with self.subTest(text=text):
+                self.assertEqual((report["outcome"], [(item["module"], item["reason"], item["withholds"]) for item in report["review"]]),
+                                 ("passed", [(":other", reason, [])]))
+
+    def test_kotlins_own_apply_is_not_an_included_script(self):
+        def kotlin(tail):
+            return android('namespace = "com.demo"\ndefaultConfig { applicationId = "com.demo" }',
+                           head='plugins { id("com.android.application") }\n', tail=tail, kotlin=True, variant="debug")
+
+        for tail in ('create<MavenPublication>("release").apply { from(components["release"]) }', 'tasks.jar.apply { from("raw") }',
+                     'tasks.named<Copy>("raw").get().apply { from("raw") }'):
+            with self.subTest(tail=tail):
+                self.assertEqual((kotlin(tail)["outcome"], kotlin(tail)["review"]), ("passed", []))
+        for tail in ('apply { from("more.gradle") }', 'project.apply { from("more.gradle") }', 'rootProject.apply { from("more.gradle") }',
+                     'project(":mobile").apply { from("more.gradle") }', 'getProject().apply { from("more.gradle") }',
+                     'val p = project.apply { from("more.gradle") }', 'project?.apply { from("more.gradle") }'):
+            with self.subTest(tail=tail):
+                self.assertIn("included_script", reasons(kotlin(tail)))
+        # Groovy has no apply { } of its own.
+        self.assertIn("included_script", reasons(android(BASE, tail="project.owner.apply { from 'more.gradle' }", variant="debug")))
+
     def test_plugins_applied_through_the_project(self):
         for tail in ("project.apply { plugin 'team.flavors' }", "project.apply plugin: 'team.flavors'"):
             with self.subTest(tail=tail):
                 self.assertWithheld(android(BASE, tail=tail, variant="debug", present=("gradlew", "buildSrc")), "project_plugin",
                                     ("variants",))
-        self.assertIn("computed_value", reasons(android(BASE, tail="project.apply(options)", variant="debug")))
+        for name in ("project", "rootProject"):
+            self.assertIn("computed_value", reasons(android(BASE, tail=name + ".apply(options)", variant="debug")))
 
     def test_flavors_that_are_reached_through_a_reference(self):
         for tail in ("def f = android.productFlavors\nf.create('free') { }", "with(android.productFlavors) { create('free') }",

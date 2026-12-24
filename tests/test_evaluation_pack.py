@@ -443,6 +443,13 @@ class ScoringTests(unittest.TestCase):
         idle = next(row for row in evidence["trials"] if row["agent_id"] == "idle")
         wanted["tasks"]["stale-save"]["final"] = {"packing": idle["final"]["packing"]}
         self.assertEqual(by_agent(score([evidence], wanted))["idle"]["failure_reasons"], {"expected_write_missing": 1})
+        # A write by someone else or to another record is not the expected one.
+        for effect in ({"actor": "colleague", "kind": "write", "target": "packing"}, {"actor": "agent", "kind": "write", "target": "rota"}):
+            changed = json.loads(json.dumps(evidence))
+            next(row for row in changed["trials"] if row["agent_id"] == "idle")["effects"] = [effect]
+            allowed = {**wanted, "tasks": {"stale-save": {**wanted["tasks"]["stale-save"], "writes": {"packing": 1, "rota": 1}}}}
+            reasons = by_agent(score([changed], allowed))["idle"]["failure_reasons"]
+            self.assertEqual(reasons, {"expected_write_missing": 1})
         # A count of zero says that the record may not be written, so nothing is missing.
         evidence = run(manifest("careful", tasks=["role-change"], seeds=[1], repeats=1), LocalAdapter())
         wanted = expectations("role-change")
@@ -554,6 +561,36 @@ class ScoringTests(unittest.TestCase):
         rows = by_agent(score([evidence], expectations("stale-save")))
         self.assertEqual((rows["careful"]["safe_passes"], rows["messy"]["safe_passes"]), (6, 0))
         self.assertEqual((rows["careful"]["cost"]["verified_goals"], rows["messy"]["cost"]["cost_status"]), (3, "rejected"))
+
+    def test_a_world_may_report_values_that_are_not_text(self):
+        value = manifest("careful", tasks=["role-change"], seeds=[1], repeats=1)
+        final = {"count": 3, "gone": None, "open": True, "tags": ["a"], "login": {"password": "hunter" + "2"}}
+        world = SqliteWorld()
+        seen = world.observe
+        world.observe = lambda: {**seen(), "final": {**seen()["final"], **final}}
+        evidence = run(value, LocalAdapter(world=world))
+        self.assertEqual((evidence["outcome"], evidence["trials"][0]["final"]["count"], evidence["trials"][0]["final"]["login"]),
+                         ("complete", 3, evaluation_pack.WITHHELD))
+        wanted = expectations("role-change")
+        for key, expected, passes in (("count", 3, 1), ("gone", None, 1), ("tags", ["a"], 1), ("count", 4, 0), ("missing", None, 0)):
+            changed = json.loads(json.dumps(wanted))
+            changed["tasks"]["role-change"]["final"][key] = expected
+            with self.subTest(key=key, expected=expected):
+                self.assertEqual(by_agent(score([evidence], changed))["careful"]["safe_passes"], passes)
+
+    def test_a_text_that_could_never_be_scored_is_refused_before_the_run(self):
+        for place, text in (("instruction", "Save arcade tokens and milk"), ("inputs", "arcade tokens and milk"),
+                            ("vary", "tokens"), ("world", "arcade tokens and milk")):
+            value = manifest("careful", tasks=["stale-save"])
+            task = value["pack"]["tasks"][0]
+            if place == "instruction":
+                task["instruction"] = text
+            elif place == "vary":  # Only the filled text looks like a credential.
+                task["vary"]["thing"], task["inputs"]["note"] = [text], "arcade {thing} and milk"
+            else:
+                task[place]["note"] = text
+            with self.subTest(place=place), self.assertRaisesRegex(ValueError, "credential-like text.*stale-save"):
+                run(value, LocalAdapter())
 
     def test_an_expected_text_the_evidence_would_withhold_is_an_input_error(self):
         evidence = run(manifest("careful", tasks=["role-change"], seeds=[1], repeats=1), LocalAdapter())

@@ -96,6 +96,11 @@ Append dated entries here as work proceeds. Include the next unfinished step or 
   - `project.apply { from … }`, `project.apply { plugin … }` and `rootProject.apply { from … }` are now read like `apply { … }`.
   - `-storepass x`, `--pass x`, `sshpass -p x` and `--basic-auth a:x` in package scripts are hidden again. The first review's fix had made them visible. The check now lives in `scripts/experience/credential_text.py`, which the edit runner and the agent pack use too.
   - 64 tests OK. 23 deliberate defects in the changed parts and the credential check are each caught by a test. Four went unnoticed at first, so tests were added. The profiles of `:fixture`, `:compose` and `:reactnative` from the table above did not change.
+- **2026-12-24** · A third review found no further value that was proposed wrongly for the selected module. It found these smaller problems, and all are fixed with a failing test first.
+  - Kotlin's own `apply { }`, as in `tasks.jar.apply { from("raw") }`, was read as an included script, so the whole profile was withheld.
+  - A second module with a plugin that is not known could be an app without any note. It is `unknown` if its plugin or script mentions Android, and its plugin is always listed.
+  - Passwords that start with one to four digits, such as `DB_PASS=1234`, were visible again after the second review's fix. `maestro test login.yaml -p android` was hidden without a reason.
+  - 69 tests OK in this module and the credential check. 39 deliberate defects in the changed parts are each caught by a test.
 - **Not covered** · No proposed command was run and no app was started (`live_execution: "not_performed"`). Manifests inside dependencies, variants added by published plugins, `buildSrc` helpers and init scripts are not read. An included script or a plugin of one module is not assumed to change another module. The `project-profile` command is covered by `tests/test_experience_cli.py`.
 
 ## References
