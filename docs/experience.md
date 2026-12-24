@@ -1061,15 +1061,19 @@ the reason. The tool never downgrades a physical-device case: list
 `physical_device` in `supported_hardware_features` only if you have one.
 
 An unknown required option blocks translation. So does requirement-like metadata
-at any depth: a field whose name starts with `require`, or a misplaced dimension
-such as `sdk` or `testType`, unless its value is `false`, `null` or empty. If an
-entry field or a supported option holds only labels or history, for example
+at any depth, unless its value is `false`, `null` or empty: a field whose name
+starts with `require` or mentions a physical or real device, or a misplaced
+dimension such as `sdk` or `testType`. Other vendor spellings, such as `api_level`
+or `language`, are not recognized. They are kept in `preserved_unknown_fields`, so
+check that list before you trust a match.
+
+If an entry field or a supported option holds only labels or history, for example
 `requirement_id` or `last_run`, list it in the top-level `informational_fields`.
 Nothing inside a listed field is checked, in any entry, and each entry summary
-repeats the names it relied on. Dimension and hardware names cannot be listed.
-Other vendor spellings, such as `api_level` or `language`, are not recognized:
-they are kept in `preserved_unknown_fields`, so check that list before you trust a
-match.
+repeats the names it relied on. For a nested name, list the outer field. The exact
+dimension and hardware names, such as `sdk` or `physical_device`, cannot be
+listed. A vendor name such as `physical_device_required` can, so set
+`requires_physical_device` first.
 
 Dimensions the export leaves out are listed in `unspecified_dimensions`. Local
 capabilities are matched one dimension at a time, so a `local_executable` row can

@@ -282,6 +282,7 @@ class TestLabImportSourceFidelity(unittest.TestCase):
             ({"realDevice": True}, "realDevice"),
             ({"physical_device_required": True}, "physical_device_required"),
             ({"needsPhysicalDevice": True}, "needsPhysicalDevice"),
+            ({"needs_real_device": True}, "needs_real_device"),
             ({"hardware": ["nfc"]}, "hardware"),
             ({"SDK": 26}, "SDK"),
             ({"Locale": "ar-SA"}, "Locale"),
@@ -368,7 +369,11 @@ class TestLabImportSourceFidelity(unittest.TestCase):
         req["entries"][0]["required_options"]["runner_args"] = {"device": "any"}
         self.assertEqual(lab_import.evaluate(req)["untranslatable"], 2)
         req["informational_fields"] = ["runner_args"]
-        self.assertEqual(lab_import.evaluate(req)["outcome"], "passed")
+        passed = lab_import.evaluate(req)
+        self.assertEqual(passed["outcome"], "passed")
+        self.assertEqual(
+            passed["entry_summaries"][0]["informational_fields"], ["runner_args"]
+        )
         # The declaration covers the value, not whether the lab supports the option.
         req["local_capabilities"]["supported_options"].remove("runner_args")
         self.assertEqual(
@@ -466,6 +471,11 @@ class TestLabImportSourceFidelity(unittest.TestCase):
         req["locales"] = ["en"]
         with self.assertRaises(ValueError):
             lab_import.evaluate(req)
+        with self.assertRaises(ValueError):
+            lab_import.evaluate({
+                "schema": 1, "locales": ["en"], "devices": ["phone"], "local_supported": 1,
+                "informational_fields": ["last_run"],
+            })
         unknown_capability = _rich_green_request()
         unknown_capability["local_capabilities"]["supported_phones"] = ["pixel"]
         with self.assertRaises(ValueError):
