@@ -104,7 +104,7 @@ _ID_SELECTOR = re.compile(r"""id=(?:"([^\s"'\\|]+)"|'([^\s"'\\|]+)'|([^\s"'\\|=]
 _SCRIPT_TOKEN = re.compile(r"""'([^'\\]*)'|([^\s"'\\]+(?:"[^\s"'\\]*")?)""")
 # "secretary" and "tokenizer" are ordinary words. "secretKey" is not.
 _CREDENTIAL_WORD = re.compile(
-    r"(?i)pass(?:word|wd|code|phrase)|(?:secret|token)(?:s|(?-i:(?![a-z])))|authoriz|credential"
+    r"(?i)pass(?:word|wd|code|phrase)|pwd|(?:secret|token)(?:s|(?-i:(?![a-z])))|authoriz|credential"
     r"|(?:access|api|private|signing)[-_ ]?key|(?<![a-z])(?:pin|otp|cvv)(?![a-z])")
 _USER_INFO = re.compile(r"://[^/\s:@]{1,256}:[^/\s@]{1,256}@")
 _TYPING = {"inputText", "pasteText", "setClipboard", "type", "fill"}

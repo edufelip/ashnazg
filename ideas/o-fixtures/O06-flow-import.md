@@ -80,6 +80,7 @@ Append dated entries here as work proceeds. Include the next unfinished step or 
 - **2026-12-24** · An independent review found that a step could hide in a comment behind a character that YAML reads as a line break and most editors do not show (a lone carriage return, U+0085, U+2028, U+2029). The importer took it for a comment, so a shorter flow could pass. Such a line now blocks with `hidden_line_break`, and a comment with a character that YAML refuses blocks with `control_character`. The preview also showed secrets of unsupported steps, such as an `env` value or a password in a URL. They are redacted now.
   - `python3 -B -m unittest tests.test_experience_flow_import` → 30 tests OK in 0.04 s. 11 more deliberate defects are each caught by a test. Three went unnoticed at first, so tests were added.
   - The comparison with PyYAML 6.0.3 was repeated with those characters: 2,573,089 random sources, 577,183 of them with a rare line break. The importer accepted 102,690 and read each of them the same way. PyYAML is not the parser that Maestro uses.
+- **2026-12-24** · A second review found that a field named `pwd` was not treated as a password field, so the text typed into it was shown. It is redacted now and blocks like `password`.
 - **Not covered** · Neither Maestro nor agent-device was run, and no imported flow ran on a device (`live_execution: "not_performed"`). Their behavior was taken from the documentation and source of the pinned versions. The `import-flow` command is covered by `tests/test_experience_cli.py`.
 
 ## References

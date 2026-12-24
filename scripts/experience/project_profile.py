@@ -22,8 +22,7 @@ from xml.etree import ElementTree
 from scripts.suite_io import MIB, decode, encode, persist, read, sha
 
 from .contracts import SCHEMA_VERSION, is_relative_path
-from .duplicate_fetch import _TOKEN_PREFIX_RE
-from .replay import contains_credential_literal
+from .credential_text import shows_credential
 
 MAX_FILE_BYTES = MIB
 MAX_SCRIPT_CHARS = MIB // 4
@@ -99,18 +98,13 @@ _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*", re.ASCII)
 _MODULE = re.compile(r":?[A-Za-z0-9_][A-Za-z0-9_.-]*(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)*")
 _SCRIPT_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/@-]*")
 _PACKAGE_MANAGER = re.compile(r"(npm|pnpm|yarn|bun)@[0-9][0-9A-Za-z.+-]*")
-# Every repeat is bounded, so a long command cannot make the search slow.
-_CREDENTIAL = re.compile(
-    r"(?i)(?:pass(?:word|wd|phrase|code)|secret|token|(?:access|api|encryption|private|signing)[-_]?key|credentials?|bearer)"
-    r"[\w-]{0,64}[\"']?\s{0,8}[=:\s]\s{0,8}\S"
-    r"|(?:pass|pwd|auth|authorization)[\"']?\s{0,8}[=:]\s{0,8}\S"
-    r"|(?<!\S)(?:-u|--user|--proxy-user)[=\s]{0,8}[\"']?(?!\d{1,10}:\d{1,10}(?!\S))[^\s:\"']{1,256}:\S"
-    r"|://[^/\s:@]{1,256}:[^/\s@]{1,256}@")
 
 _APP_PLUGIN = "com.android.application"
 _OTHER_PLUGINS = {"com.android.library": "library", "com.android.test": "test",
                   "com.android.dynamic-feature": "dynamic_feature", "com.android.asset-pack": "asset_pack",
                   "com.android.kotlin.multiplatform.library": "library"}
+# Next to a plugin that is not known, any of these can mean that the module builds an app.
+_ANDROID_WORDS = {"android", "ApplicationExtension", "applicationId", "applicationIdSuffix"}
 # Published plugins that do not add flavors or set an application ID.
 _KNOWN_PLUGIN = re.compile(
     r"(?:com\.android|androidx|com\.facebook\.react|com\.google\.(?:android|dagger|devtools|firebase|gms|protobuf)"
@@ -491,13 +485,13 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
                     add(item, named[2:])
             elif at > 1 and _is(statement[at - 2], "plugins", "pluginManager"):
                 add(item, rest)
-            elif at == 0 and rest and isinstance(rest[0], Block):
+            elif rest and isinstance(rest[0], Block):  # Also project.apply { }. Kotlin's own apply { } holds neither word.
                 for inner in rest[0]:
                     if _is(inner[0], "from"):
                         script.note(inner[0], "included_script", FIELDS)
                     elif _is(inner[0], "plugin"):
                         add(inner[0], inner[1:])
-            elif at == 0 and rest:
+            elif rest and (at == 0 or (at > 1 and _is(statement[at - 2], "project", "rootProject"))):
                 found.append((item, None, False))
     return found
 
@@ -517,6 +511,7 @@ class _Part:
     def __init__(self) -> None:
         self.application_id: str | None = None
         self.suffix: str | None = None
+        self.suffix_unknown = False
         self.dimension: str | None = None
 
 
@@ -585,6 +580,7 @@ class _Android:
 
     def _part(self, block: Block, part: _Part, name: str | None, lazy: bool = False) -> None:
         script, flavor = self.script, name in self.flavors
+        copied: Token | None = None  # An initWith of a build type whose own suffix is not known.
         for statement in block:
             head, rest = statement[0], statement[1:]
             if not rest:
@@ -593,16 +589,21 @@ class _Android:
                 self.declares_id = True
                 part.application_id = script.literal(statement, _PACKAGE.fullmatch, IDENTITY, name)
             elif _is(head, "applicationIdSuffix"):
-                part.suffix = script.literal(statement, _is_suffix, IDENTITY, name)
+                part.suffix, copied = script.literal(statement, _is_suffix, IDENTITY, name), None
+                part.suffix_unknown = part.suffix is None
             elif _is(head, "dimension") and flavor:
                 part.dimension = script.literal(statement, bool, FIELDS)
             elif _is(head, "initWith"):
                 source = None if lazy or name is None or flavor else self._source(rest)
                 if source is None:
                     script.note(head, "init_with", IDENTITY, name)
+                    part.suffix_unknown = True
                 else:
                     script.understood.update(item.index for item in statement if isinstance(item, Token))
-                    part.suffix = source.suffix
+                    part.suffix, part.suffix_unknown = source.suffix, source.suffix_unknown
+                    copied = head if source.suffix_unknown else None
+        if copied is not None:
+            script.note(copied, "init_with", IDENTITY, name)
 
     def _source(self, items: list) -> _Part | None:
         """Read ``debug``, ``getByName("debug")`` or ``buildTypes.debug``, with or without parentheses."""
@@ -878,12 +879,16 @@ class _Project:
         applied = {plugin for _, plugin, _ in plugins}
         others = {kind for plugin, kind in _OTHER_PLUGINS.items() if plugin in applied}
         unclear = any(plugin is None or not _KNOWN_PLUGIN.fullmatch(plugin) for _, plugin, _ in plugins)
+        # An included script can apply the plugin. A script without a module scope already withholds every module.
+        includes = script.module is not None and any(
+            entry["reason"] == "included_script" and entry["file"] == script.path for entry in self.review)
         kind = "other"
         if others:
             kind = "unknown" if len(others) > 1 or _APP_PLUGIN in applied else others.pop()
         elif _APP_PLUGIN in applied or android.declares_id:
             kind = "app"
-        elif android.blocks or (unclear and local):
+        elif android.blocks or includes or (
+                unclear and (local or any(token.value in _ANDROID_WORDS for token in script.tokens))):
             kind = "unknown"
         if script.module is None or kind in {"app", "unknown"}:
             _check_plugins(script, plugins, local)
@@ -1005,7 +1010,7 @@ class _Project:
             if not isinstance(command, str):
                 self.review.add("invalid_json", path, subject=name[:128])
                 command = None
-            elif contains_credential_literal(command) or _TOKEN_PREFIX_RE.search(command) or _CREDENTIAL.search(command):
+            elif shows_credential(command):
                 self.review.add("credential_like_value", path, subject=name[:128])
                 command = None
             yield {"file": path, "cwd": _label(directory), "name": name, "command": command,

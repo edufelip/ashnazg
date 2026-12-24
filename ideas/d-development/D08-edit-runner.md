@@ -107,7 +107,11 @@ Each problem got a failing test first. 43 tests pass, also in six copies at once
 - A process group that survives is reported once and stays in the report.
 - 21 more deliberate faults in the changed parts are all caught.
 
-**Remaining gap** · In a folder that can hold ignored files, a file added and deleted between two checks is missed.
+A second review found that the end of a failed command's output could show `DB_PASSWORD=…`, a GitHub token or a
+password in a URL. It is withheld now, with the same check as the project profile. That check can still miss one.
+
+**Remaining gap** · With any `ignore_names`, or in a folder that can hold a file from `ignore_paths`, changes undone
+between two checks are missed: a file added and deleted, or a folder swapped out and back.
 
 ```sh
 python3 -B -m unittest -v tests.test_edit_runner

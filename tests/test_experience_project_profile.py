@@ -335,6 +335,7 @@ class ReviewTests(unittest.TestCase):
     def test_variants_that_cannot_be_listed(self):
         cases = {
             "included_script": [("", "apply from: '../common.gradle'"), ("", "apply { from('../common.gradle') }"),
+                                ("", "project.apply { from '../common.gradle' }"), ("", "project.apply from: '../common.gradle'"),
                                 ("", "if (x) {\n apply from: rootProject.file('common.gradle')\n}")],
             "variant_filter": [("variantFilter { setIgnore(true) }", ""),
                                ("", "androidComponents { beforeVariants { it.enable = false } }")],
@@ -383,6 +384,21 @@ class ReviewTests(unittest.TestCase):
                 self.assertIn("init_with", reasons(android(BASE + body)))
                 self.assertNotIn("com.demo", {item["application_id"] for item in android(BASE + body)["candidates"]
                                               if "bench" in item["variant"] or "b" in item["flavors"]})
+
+    def test_init_with_of_a_source_whose_suffix_is_not_known(self):
+        computed = "debug { applicationIdSuffix \".${System.getenv('USER')}\" }\n"
+        for body in (computed + "bench { initWith debug }", computed + "bench { initWith debug }\nlast { initWith bench }",
+                     "bench { initWith pick() }\nlast { initWith bench }"):
+            with self.subTest(body=body):
+                report = android(BASE + "buildTypes { " + body + " }", variant="last" if "last" in body else "bench")
+                self.assertNotEqual(report["outcome"], "passed")
+                for item in report["candidates"]:
+                    if item["build_type"] in {"bench", "last"}:
+                        self.assertEqual((item["application_id"], item["launch_component"], item["status"], item["review"]),
+                                         (None, None, "review", ["init_with"]))
+        # A literal suffix that comes later replaces the copied one.
+        report = android(BASE + "buildTypes { " + computed + "own { initWith debug; applicationIdSuffix '.own' } }", variant="own")
+        self.assertEqual((report["outcome"], report["profile"]["application_id"]), ("passed", "com.demo.own"))
 
     def test_init_with_outside_the_build_types_block(self):
         tail = "android.buildTypes.getByName('debug').initWith(android.buildTypes.release)"
@@ -484,6 +500,32 @@ class ReviewTests(unittest.TestCase):
         head = PLUGIN + "".join(f"apply plugin: '{name}'\n" for name in ("kotlin-android", "kotlin-kapt", "kotlin-parcelize"))
         self.assertEqual(android(BASE, head=head, variant="debug")["review"], [])
 
+    def test_another_module_that_may_build_an_app_blocks_the_choice(self):
+        alias = "plugins { alias(libs.plugins.android.application) }\n"
+        for text in ("apply from: rootProject.file('gradle/android-app.gradle')",
+                     alias + "extensions.configure<ApplicationExtension> { namespace = \"com.x\" }",
+                     alias + "if (x) {\n android { namespace 'com.x' }\n}",
+                     "plugins { id 'com.example.app' }\nextensions.configure('android') { }"):
+            files = {"settings.gradle": "include ':mobile', ':other'", "other/build.gradle": text}
+            with self.subTest(text=text):
+                report = android(BASE, extra=files, variant="debug")
+                self.assertEqual((report["selection"]["status"], [item["kind"] for item in report["other_modules"]]),
+                                 ("incomplete", ["unknown"]))
+                self.assertEqual(android(BASE, extra=files, variant="debug", module=":mobile")["outcome"], "passed")
+                self.assertEqual(android(BASE, extra=files, variant="debug", module=":other")["selection"]["status"], "incomplete")
+        # These surely build no app.
+        for text in ("plugins { alias(libs.plugins.kotlin.jvm) }", "plugins { id 'com.android.library' }\napply from: '../publish.gradle'"):
+            files = {"settings.gradle": "include ':mobile', ':other'", "other/build.gradle": text}
+            with self.subTest(text=text):
+                self.assertEqual(android(BASE, extra=files, variant="debug")["outcome"], "passed")
+
+    def test_plugins_applied_through_the_project(self):
+        for tail in ("project.apply { plugin 'team.flavors' }", "project.apply plugin: 'team.flavors'"):
+            with self.subTest(tail=tail):
+                self.assertWithheld(android(BASE, tail=tail, variant="debug", present=("gradlew", "buildSrc")), "project_plugin",
+                                    ("variants",))
+        self.assertIn("computed_value", reasons(android(BASE, tail="project.apply(options)", variant="debug")))
+
     def test_flavors_that_are_reached_through_a_reference(self):
         for tail in ("def f = android.productFlavors\nf.create('free') { }", "with(android.productFlavors) { create('free') }",
                      "addTiers(android.productFlavors)", "configure(android.buildTypes) { create('extra') }",
@@ -497,10 +539,13 @@ class ReviewTests(unittest.TestCase):
     def test_root_scripts_can_change_every_module(self):
         for text, reason in (("subprojects { android { defaultConfig { applicationIdSuffix '.all' } } }", "declared_elsewhere"),
                              ("apply from: 'shared.gradle'", "included_script"),
+                             ("rootProject.apply { from(\"shared.gradle\") }", "included_script"),
                              ("subprojects { afterEvaluate { android { buildTypes { extra { } } } } }", "declared_elsewhere"),
                              ("allprojects {", "build_script_syntax")):
             with self.subTest(text=text):
-                self.assertWithheld(android(BASE, extra={"build.gradle": text}, variant="debug"), reason)
+                report = android(BASE, extra={"build.gradle": text}, variant="debug")
+                self.assertWithheld(report, reason)
+                self.assertEqual(report["other_modules"], [])  # The root project itself is not reported as a second app.
         harmless = "plugins { id 'com.android.application' version '8.9.1' apply false }\nsubprojects { repositories { google() } }"
         self.assertEqual(android(BASE, extra={"build.gradle": harmless}, variant="debug")["outcome"], "passed")
 
@@ -684,13 +729,18 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(len(report["review"]), 1)
         for secret in ("API_TOKEN=abc123 node run.js", "curl -H 'Authorization: Bearer abc.def.ghi' x", "x ghp_0123456789abcdef",
                        "curl -u me:hunter2 https://example.org", "curl --user me:hunter2 x", "KEYSTORE_PWD=hunter2 ./sign",
-                       "PRIVATE_KEY=hunter2 ./sign", "ACCESS_KEY=hunter2 x", "SIGNING_KEY=hunter2 x", "tool --password hunter2",
+                       "PRIVATE_KEY=hunter2 ./sign", "ACCESS_KEY=hunter2 x", "SIGNING_KEY=hunter2 x", "tool --password " + "hunter2",
                        "x glpat-" + "0123456789abcdefghij", "x npm_" + "0123456789abcdefghij", "git clone https://me:hunter2@example.org/x"):
             report = scripts({"packageManager": "npm@1", "scripts": {"up": secret}})
             self.assertEqual((report["scripts"][0]["command"], reasons(report)), (None, {"credential_like_value"}))
         self.assertEqual(reasons(scripts({"scripts": ["x"]})), {"invalid_json"})
+        for options in ("jarsigner -storepass {0} -keypass {0} app.jar x", "sshpass -p '{0}' ssh host", "tool --pass {0}",
+                        "curl --basic-auth admin:{0} x", "http --auth me:{0} x", "docker login -u me -p {0}", "tool --pwd={0}",
+                        "npm config set //registry.example.org/:_authToken {0}"):
+            report = scripts({"packageManager": "npm@1", "scripts": {"up": options.format("hunter2")}})
+            self.assertEqual((report["scripts"][0]["command"], reasons(report)), (None, {"credential_like_value"}), options)
         for command in ("jest --passWithNoTests src", "npm run auth server", "node author.js: x", "tsc -u a",
-                        "docker run -u 1000:1000 image"):
+                        "docker run -u 1000:1000 -p 80:80 image", "npm run pass through", "npm run login && serve -s -l 80"):
             report = scripts({"packageManager": "npm@1", "scripts": {"test": command}})
             self.assertEqual((report["scripts"][0]["command"], report["review"]), (command, []))
 
