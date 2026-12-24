@@ -961,3 +961,46 @@ prefetches, and intentional refreshes from unintended effect duplicates, and
 routes events missing a focus ID into `unclassified` (`inconclusive`). All
 three tools run offline (`live_execution: "not_performed"`) and exit 0 on
 `passed`, 1 on `failed`/`blocked`/`inconclusive`, and 2 on invalid input.
+
+## Check transient privacy, reconcile uncertain actions, measure cost per goal and expose route coverage
+
+From a source checkout, scan account-switch frame sequences for transient leaks
+using [transient-privacy.json](../examples/outcomes/transient-privacy.json),
+reconcile an uncertain lost-reply action via read-only receipts using
+[action-reconcile.json](../examples/outcomes/action-reconcile.json), compare
+policy token/cost coverage per verified goal using
+[cost-per-goal.json](../examples/agents/cost-per-goal.json), or verify UI vs.
+service/setup route proof using
+[route-coverage.json](../examples/agents/route-coverage.json):
+
+```sh
+python3 -B -m scripts.experience transient-privacy examples/outcomes/transient-privacy.json
+python3 -B -m scripts.experience action-reconcile examples/outcomes/action-reconcile.json
+python3 -B -m scripts.experience cost-per-goal examples/agents/cost-per-goal.json
+python3 -B -m scripts.experience route-coverage examples/agents/route-coverage.json
+```
+
+`transient-privacy` scans every sampled frame across declared owner transitions
+for forbidden prior-owner opaque markers, records `first_offending_frame_id`
+even when the final screen settles on the new owner, computes `sample_rate_hz`
+and `coverage_ratio`, and returns `inconclusive` (`continuous_safety_proven:
+false`) whenever dropped intervals leave an observation gap.
+
+`action-reconcile` uses a read-only `ReadOnlyObserver` boundary (zero extra
+mutations or taps), preserves `dispatch: "unknown"` immutably on lost replies
+and timeouts, rejects unrelated, untrusted, stale, or expired receipts, reuses
+`effect_count` to classify `once`, `duplicate`, `absent`, or `unresolved`, and
+appends a `linked_observation` record.
+
+`cost-per-goal` deduplicates identical `call_id` receipts (failing on
+conflicting duplicates), includes failed, repeated, and abandoned work in the
+numerator, divides by distinct verified `(goal_id, seed)` pairs (marking zero
+denominators undefined), keeps missing token counts and unpriced models unknown
+rather than estimating `$0`, and compares policies on frozen seeds.
+
+`route-coverage` validates companion route requirements against the frozen flow,
+records routes only from `adapter_boundary` events (ignoring `agent_claim`
+entries), keeps seeding and `service_write` shortcuts separate from UI-required
+steps, and reports `outcome_proven` and `route_proven` independently. All four
+tools run offline (`live_execution: "not_performed"`) and exit 0 on `passed`, 1
+on `failed`/`inconclusive`, and 2 on invalid input.
