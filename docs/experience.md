@@ -842,3 +842,45 @@ observability, inactivity, and rollback docs, and returns an advisory `keep` or
 Both tools run offline (`live_execution: "not_performed"`) and return exit code
 0 for passed/eligible, 1 for failed/locked/keep/inconclusive, and 2 for invalid
 input.
+
+## Verify map viewport results, version fixture people and check target reachability
+
+From a source checkout, verify map viewport result refresh using
+[map-results-stale.json](../examples/native/map-results-stale.json) and
+[map-results-pass.json](../examples/native/map-results-pass.json), build and
+compare seeded synthetic people and relationships using
+[fixture-people.json](../examples/fixtures/fixture-people.json), or check
+target reachability under overlays and IME bounds using
+[reachable-target.json](../examples/accessibility/reachable-target.json):
+
+```sh
+python3 -B -m scripts.map_results examples/native/map-results-stale.json
+python3 -B -m scripts.map_results examples/native/map-results-pass.json
+python3 -B -m scripts.experience fixture-people examples/fixtures/fixture-people.json
+python3 -B -m scripts.experience reachable-target examples/accessibility/reachable-target.json
+```
+
+`scripts.map_results.run(request, adapter, *, live=False)` pans a map adapter,
+triggers an optional configured refresh control or auto-refresh, reconciles
+paginated results against the seeded dataset and explicit edge-inclusion rules,
+verifies detail selection identity, records optional tile diagnostics via
+`scripts.map_evidence.crop` / `changed_ratio`, emits separate `movement`,
+`tile_evidence`, `list_refresh`, and `detail_selection` verdicts (failing
+stale lists even when counts and tiles match), and cleans up only acquired
+handles in `finally:`.
+
+`fixture-people` builds deterministic opaque IDs from `(namespace, seed)`,
+validates referential integrity for actors and resources, derives expected
+visibility matrices (keeping pending invites and private resources isolated),
+compares restored platform snapshots strictly by logical IDs, checks distinct
+workspace storage roots, and provides atomic `export_fixture_bundle` and
+`hydrate_platform_store` helpers.
+
+`reachable-target` normalizes rotation and scale into one half-open coordinate
+system, clips targets to `app_window` and `insets`, subtracts opaque overlays
+and visible keyboard bounds via exact 2D rectangle decomposition, invalidates
+stale sampled geometry on generation/frame/keyboard changes, distinguishes
+`visible`, `partly_covered`, `fully_covered`, and `unknown`, and separates
+geometry advice from permitted `action_probe` touchability proof. All three
+tools run offline (`live_execution: "not_performed"`) and return exit code 0
+for `passed`, 1 for `failed` or `inconclusive`, and 2 for invalid input.

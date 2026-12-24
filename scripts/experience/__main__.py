@@ -239,6 +239,12 @@ def _parser() -> argparse.ArgumentParser:
     command = sub.add_parser("retirement-audit", help="check legacy emulator and runner retirement readiness across live branches")
     command.add_argument("request", type=Path)
 
+    command = sub.add_parser("fixture-people", help="build and verify seeded synthetic actors, relationships, and platform snapshots")
+    command.add_argument("request", type=Path)
+
+    command = sub.add_parser("reachable-target", help="check whether a UI target is unobstructed and reachable under overlays and IME")
+    command.add_argument("request", type=Path)
+
     command = sub.add_parser("media-preview", help="project local media bounds onto platform safe areas and optional SVG")
     command.add_argument("request", type=Path)
     command.add_argument("--svg", type=Path, help="write an escaped, zero-network SVG safe-area overlay")
@@ -372,6 +378,8 @@ def main(argv: list[str] | None = None) -> int:
             "verified-time",
             "provider-matrix",
             "retirement-audit",
+            "fixture-people",
+            "reachable-target",
         }:
             from scripts.suite_io import decode, read
             if args.command == "outcome":
@@ -398,8 +406,12 @@ def main(argv: list[str] | None = None) -> int:
                 from .verified_time import evaluate
             elif args.command == "provider-matrix":
                 from .provider_matrix import evaluate
-            else:
+            elif args.command == "retirement-audit":
                 from .retirement_audit import evaluate
+            elif args.command == "fixture-people":
+                from .fixture_people import evaluate
+            else:
+                from .reachable_target import evaluate
             try:
                 report = evaluate(decode(read(args.request)))
             except (ValueError, TypeError, RecursionError) as exc:

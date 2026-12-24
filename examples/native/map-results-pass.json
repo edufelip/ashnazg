@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "run_id": "j01-pass-auto-demo",
+  "allow_live_execution": false,
+  "dataset": [
+    {"id": 11, "lat": 12.0, "lon": 12.0},
+    {"id": 12, "lat": 18.0, "lon": 18.0},
+    {"id": 15, "lat": 15.0, "lon": 20.0},
+    {"id": 21, "lat": 12.0, "lon": 22.0},
+    {"id": 22, "lat": 18.0, "lon": 28.0}
+  ],
+  "edge_inclusion": {
+    "south": "inclusive",
+    "north": "exclusive",
+    "west": "exclusive",
+    "east": "exclusive"
+  },
+  "initial_viewport": {
+    "south": 10.0,
+    "north": 20.0,
+    "west": 10.0,
+    "east": 20.0
+  },
+  "target_viewport": {
+    "south": 10.0,
+    "north": 20.0,
+    "west": 20.0,
+    "east": 30.0
+  },
+  "refresh_mode": "auto",
+  "selected_result_id": 21,
+  "fixture": {
+    "initial_query_generation": 1,
+    "post_pan_query_generation": 2,
+    "pages": [
+      {
+        "page": 1,
+        "items": [21],
+        "total_count": 2,
+        "next_page": 2,
+        "query_generation": 2
+      },
+      {
+        "page": 2,
+        "items": [22],
+        "total_count": 2,
+        "next_page": null,
+        "query_generation": 2
+      }
+    ],
+    "detail_map": {
+      "21": 21,
+      "22": 22
+    }
+  }
+}
