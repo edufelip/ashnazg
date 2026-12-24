@@ -9,7 +9,7 @@ Show crop, subtitle and cover overlays against configurable format guides before
 | Status | In review |
 | Priority | Next |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [tests/test_experience_media_preview.py](../../tests/test_experience_media_preview.py) |
 
@@ -48,7 +48,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [x] In `tests/test_experience_media_preview.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [x] Start with one user-supplied still frame. Normalize orientation, calculate scale-to-cover and scale-to-fit separately and project the source rectangles into each target frame. Version the guide dimensions.
 4. [x] Render SVG overlays for visible crop, reserved controls, logo and caption bounds. Escape labels. Flag a clipped source or intersecting region with coordinates. Avoid uploading or editing the source.
-5. [x] Build a synthetic 1080 by 1920 frame with a handle at the edge and a subtitle crossing the lower safe area. Verify crop warnings and a clean centered control in a network-disabled browser.
+5. [ ] Build a synthetic 1080 by 1920 frame with a handle at the edge and a subtitle crossing the lower safe area. Verify crop warnings and a clean centered control in a network-disabled browser.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
@@ -74,6 +74,10 @@ Append dated entries here as work proceeds. Include the next unfinished step or 
   - Red step: `python3 -B -m unittest -v tests.test_experience_media_preview` failed with `ModuleNotFoundError: No module named 'scripts.experience.media_preview'`.
   - Green step: `python3 -B -m unittest -v tests.test_experience_media_preview tests.test_experience_divergence` covers worked example (`overlap_px: 80`), clipped handle + overlapping subtitle acceptance, clean centered control, unknown guide (`unassessed`), absent caption bounds (`unassessed`), 90°/180°/270° rotation normalization, separate `scale_to_cover`/`scale_to_fit` projections, escaped offline SVG + atomic `0o600` write + symlink refusal, two custom guides (project independence), strict validation/secret rejection, and zero-network/zero-subprocess determinism.
   - Untested path: visual inspection in a live network-disabled browser remains untested (verified offline via SVG/DOM structure and coordinate assertions).
+
+### 2026-12-24 · Release review · v0.4.0
+
+Reopened step 5. The crop warnings were checked by coordinates and SVG text, not in a browser. Next: open the frame in a browser with networking disabled.
 
 ## References
 

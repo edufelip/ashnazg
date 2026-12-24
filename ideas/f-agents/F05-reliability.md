@@ -6,10 +6,10 @@ Report the fraction of seeded tasks passing every planned repetition next to fir
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [tests/test_experience_reliability.py](../../tests/test_experience_reliability.py) |
 

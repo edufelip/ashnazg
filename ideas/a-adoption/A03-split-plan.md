@@ -9,9 +9,9 @@ Give a per-device split install plan with required language, density and ABI pie
 | Status | In review |
 | Priority | Later |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-24 |
-| Evidence | tests/test_experience_split_plan.py |
+| Evidence | [tests/test_experience_split_plan.py](../../tests/test_experience_split_plan.py) |
 
 **Required when implementing A03.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -53,7 +53,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [x] In `tests/test_experience_split_plan.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [x] Read bounded bundletool metadata from an approved local .apks or exported inventory. Index base, features and configuration splits by module. Verify identical package and version before selection.
 4. [x] Resolve required feature dependencies, choose compatible ABI and density splits and merge configured locales. Count each selected artifact once. Refuse unsupported delivery modes.
-5. [x] Use one universal and one split fixture. Compare the selected files against bundletool extraction for a pinned device spec. Distinguish compressed bytes from installed size.
+5. [ ] Use one universal and one split fixture. Compare the selected files against bundletool extraction for a pinned device spec. Distinguish compressed bytes from installed size.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
@@ -79,6 +79,10 @@ Append dated entries here as work proceeds. Include the next unfinished step or 
     - `timeout 60s python3 -B -m unittest -v tests.test_experience_split_plan` → `Ran 16 tests in 0.011s` / `OK`.
     - `timeout 60s python3 -B -m unittest -v tests.test_android_bundle_check` → `Ran 5 tests in 0.002s` / `OK`.
   - Live execution (`bundletool` CLI invocation and device installation) was not exercised (`live_execution: "not_performed"`). Status set to `In review` (`Version added: Unreleased`).
+
+### 2026-12-24 · Release review · v0.4.0
+
+Reopened step 5. The selection was checked against a file list written into the fixture. `bundletool` was never run. Next: compare with its extraction for one pinned device spec.
 
 ## References
 

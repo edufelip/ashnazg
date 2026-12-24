@@ -6,10 +6,10 @@ Offer read-only, disposable fixture and attended profiles with an allowed app li
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Now |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-22 |
 | Evidence | [Policy and dispatch](../../rust-tests/action_scope.rs) · [CLI and MCP](../../rust-tests/action_scope_transport.rs) · [Android](../../agent-android/agent/src/test/java/dev/ashnazg/agent/ActionScopeTest.java) |
 
@@ -88,7 +88,7 @@ python3 -B -m unittest tests.test_integration
 
 On Linux, 64 focused Rust tests passed with recording loopback guests, real CLI processes, stdio and authenticated HTTP. The read-only case observed one snapshot, four denied writes and zero mutations. Rebinding after the foreground probe caused zero mutations. Rebinding in flight discarded the stale success and reported an unknown outcome without retrying. Two leases on one transport enforced different package lists. The scoped lifecycle handshake succeeded while the unlisted app snapshot was refused. The Android JVM checks, lint and debug APK build passed, as did five Python integration-harness tests.
 
-The [device check](../../scripts/integration.py) uses the owned Android counter fixture. Local tests did not exercise a device or a live account. Hosted Android and macOS results belong to the PR. The separate [E01 Android adapter](../../docs/experience.md#explore-a-live-android-fixture) uses a single-package fixture lease. Replace `Unreleased` when a release is assigned.
+The [device check](../../scripts/integration.py) uses the owned Android counter fixture. Local tests did not exercise a device or a live account. Hosted Android and macOS results belong to the PR. The separate [E01 Android adapter](../../docs/experience.md#explore-a-live-android-fixture) uses a single-package fixture lease.
 
 ## References
 

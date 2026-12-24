@@ -6,12 +6,12 @@ Read existing lab definitions and explain what can be executed locally, what nee
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Later |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-24 |
-| Evidence | `tests/test_experience_lab_import.py` |
+| Evidence | [tests/test_experience_lab_import.py](../../tests/test_experience_lab_import.py) |
 
 **Required when implementing N05.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 

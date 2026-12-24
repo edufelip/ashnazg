@@ -6,10 +6,10 @@ Intersect target bounds with the visible window and overlays, then verify an all
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [tests/test_experience_reachable_target.py](../../tests/test_experience_reachable_target.py) |
 

@@ -6,10 +6,10 @@ Run deliberate app defects against the same assertions and report how many defec
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [tests/test_experience_check_sensitivity.py](../../tests/test_experience_check_sensitivity.py) |
 

@@ -6,10 +6,10 @@ Observe committed fixture events when the UI loses a response. Distinguish none,
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [Tests](../../tests/test_experience_effect_count.py) |
 

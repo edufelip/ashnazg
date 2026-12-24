@@ -6,10 +6,10 @@ Check pinned actions, guest images, CLI versions and allowed combinations before
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [tests/test_pin_audit.py](../../tests/test_pin_audit.py) |
 

@@ -6,10 +6,10 @@ Separate screen content from the operator’s intent and test whether suggestion
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [`tests/test_experience_screen_content.py`](../../tests/test_experience_screen_content.py) |
 

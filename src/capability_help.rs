@@ -340,7 +340,10 @@ fn validate_evidence_ref(value: &str) -> Result<()> {
 fn command_maturity(path: &str) -> Maturity {
     let root = path.split(' ').next().unwrap_or(path);
     match root {
-        "mcp" | "rpc" | "install" => Maturity::Released,
+        // Top-level commands packaged in the current release, with their subcommands.
+        // Anything not listed stays source-only.
+        "apk-doctor" | "capabilities" | "capacity" | "explore-step" | "install" | "mcp" | "rpc"
+        | "run" | "session" | "test" | "verify" => Maturity::Released,
         "up" | "pool" | "linux-sim" | "x86sim" => Maturity::Experimental,
         _ => Maturity::SourceOnly,
     }
@@ -475,7 +478,11 @@ fn build_row(
     host: &HostPlatform,
     receipts: &[&QualifyingReceipt],
 ) -> CapabilityRow {
-    let maturity = command_maturity(&path);
+    let maturity = match command_maturity(&path) {
+        // A command missing from this binary did not ship in it.
+        Maturity::Released if !compiled => Maturity::SourceOnly,
+        maturity => maturity,
+    };
     let host_supported = host_supports_command(&path, host);
     let available = compiled && host_supported;
     let (qualification, evidence_ref, reason) =

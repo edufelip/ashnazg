@@ -278,6 +278,73 @@ fn pinned_v031_transcript_never_suggests_source_only_test_and_makes_zero_backend
 }
 
 #[test]
+fn commands_packaged_in_v040_are_not_labelled_source_only() {
+    let report = |commands: &[&str]| {
+        evaluate(&CapabilityRequest {
+            binary: BinaryIdentity {
+                package_version: "0.4.0".into(),
+                release: Some("v0.4.0".into()),
+                runtime_source_sha: Some(SAMPLE_SHA.into()),
+                manifest_sha256: Some(SAMPLE_MANIFEST_SHA.into()),
+            },
+            host: HostPlatform::new("linux", "x86_64"),
+            commands: commands.iter().map(|name| (*name).to_owned()).collect(),
+            receipts: vec![],
+            query: None,
+        })
+        .unwrap()
+    };
+
+    for row in report(&[
+        "apk-doctor",
+        "capabilities",
+        "capacity",
+        "explore-step",
+        "install",
+        "mcp",
+        "rpc",
+        "run",
+        "session start",
+        "test",
+        "verify",
+    ])
+    .commands
+    {
+        assert_eq!(row.maturity, Maturity::Released, "{}", row.path);
+        // Shipping a command is not evidence that it qualified on this host.
+        assert_eq!(row.qualification, QualificationStatus::Unknown);
+    }
+    for row in report(&["linux-sim", "pool", "up", "x86sim"]).commands {
+        assert_eq!(row.maturity, Maturity::Experimental, "{}", row.path);
+    }
+    // A command added after this release must not inherit the released label.
+    let later = report(&["added-later"]);
+    assert_eq!(later.commands[0].maturity, Maturity::SourceOnly);
+}
+
+#[test]
+fn commands_missing_from_the_binary_are_never_labelled_released() {
+    for (version, query) in [("0.3.1", "test"), ("0.4.0", "session bogus")] {
+        let report = evaluate(&CapabilityRequest {
+            binary: BinaryIdentity {
+                package_version: version.into(),
+                release: Some(format!("v{version}")),
+                runtime_source_sha: Some(SAMPLE_SHA.into()),
+                manifest_sha256: None,
+            },
+            host: HostPlatform::new("linux", "x86_64"),
+            commands: vec!["mcp".into(), "session start".into()],
+            receipts: vec![],
+            query: Some(query.into()),
+        })
+        .unwrap();
+        let row = &report.query.unwrap().row;
+        assert!(!row.compiled);
+        assert_eq!(row.maturity, Maturity::SourceOnly, "{query}");
+    }
+}
+
+#[test]
 fn cli_inventory_matches_help_and_is_project_independent_across_empty_homes() {
     let empty_home_a = tempfile::tempdir().unwrap();
     let empty_home_b = tempfile::tempdir().unwrap();

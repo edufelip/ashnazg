@@ -9,7 +9,7 @@ Package a static walkthrough with changed steps, redacted screenshots, version a
 | Status | In review |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [tests/test_experience_static_review.py](../../tests/test_experience_static_review.py) |
 
@@ -52,12 +52,12 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [x] In `tests/test_experience_static_review.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [x] Use diff_bundles on approved artifacts. Preserve build identity, original verification status and changed step ordering. Source media from the reviewed export only.
 4. [x] Emit one static HTML document with escaped strings and bundled assets. Include first divergence, side-by-side selected frames, missing evidence and a prominent offline label. Avoid runner URLs or credentials.
-5. [x] Open with networking disabled on narrow and desktop layouts. Navigate from each difference to the exact assertion and verify the unchanged case is still discoverable.
+5. [ ] Open with networking disabled on narrow and desktop layouts. Navigate from each difference to the exact assertion and verify the unchanged case is still discoverable.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [x] **Acceptance** · An offline reviewer opens the package without any runner credential and can locate a seeded regression.
+- [ ] **Acceptance** · An offline reviewer opens the package without any runner credential and can locate a seeded regression.
 - [x] **Failure case** · An HTML-shaped log entry must render as text. A missing image must not fall back to fetching the live runner.
 - [x] **[Project independence](../README.md#project-independence)** · Open a report from a different workspace offline without the app source or a local device. Preserve the failed step and attachment status.
 - [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
@@ -74,6 +74,10 @@ python3 -B -m unittest -v tests.test_experience_divergence
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
 
 - **2026-12-23** · Implemented `scripts/experience/static_review.py` (`evaluate`, `render_html`, `write_html_atomic`), worked fixture `examples/debugging/static-review.json`, and unit tests `tests/test_experience_static_review.py`. Offline unit/HTML tests passed (`timeout 60s python3 -B -m unittest -v tests.test_experience_static_review tests.test_experience_divergence`). Interactive browser rendering on a physical narrow/desktop viewport remains untested.
+
+### 2026-12-24 · Release review · v0.4.0
+
+Reopened step 5 and the acceptance check. The page has not been opened in a browser. Next: check narrow and desktop layouts offline and follow each difference to its assertion.
 
 ## References
 

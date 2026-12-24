@@ -6,10 +6,10 @@ Mark evidence with its producer and underlying data origin, so copies of one sou
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [Tests](../../tests/test_experience_observer_lineage.py) |
 

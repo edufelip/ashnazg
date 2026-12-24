@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import tempfile
 import unittest
 import zipfile
@@ -14,6 +15,31 @@ def populate_ios_fixture(root: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(f"// fixture {rel}\n".encode())
     return root
+
+
+class ReleaseNotesTests(unittest.TestCase):
+    def test_links_work_outside_the_docs_directory(self):
+        # release.yml ships docs/releases.md as README-SETUP.md in each ZIP and as the
+        # GitHub release body. Relative links resolve in neither place.
+        repo = Path(__file__).resolve().parents[1]
+        version = re.search(r'^version = "([^"]+)"$', (repo / "Cargo.toml").read_text(), re.M)[1]
+        targets = re.findall(r"\]\(([^)\s]+)\)", (repo / "docs/releases.md").read_text())
+        self.assertTrue(targets)
+        self.assertEqual([t for t in targets if not t.startswith(("https://", "#"))], [])
+
+        prefix = "https://github.com/edufelip/ashnazg/blob/"
+        for target in targets:
+            if not target.startswith(prefix):
+                continue
+            ref, _, path = target.removeprefix(prefix).partition("/")
+            path, _, anchor = path.partition("#")
+            with self.subTest(target=target):
+                self.assertIn(ref, {"main", f"v{version}"})
+                self.assertTrue((repo / path).is_file())
+                if anchor:
+                    headings = re.findall(r"^#+ (.+)$", (repo / path).read_text(), re.M)
+                    slugs = {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in headings}
+                    self.assertIn(anchor, slugs)
 
 
 class PackageReleaseTests(unittest.TestCase):
@@ -49,7 +75,7 @@ class PackageReleaseTests(unittest.TestCase):
             self.inputs["ios_fixture"] if platform.startswith("macos-") else None,
         )
         return package_release(
-            version="0.3.2",
+            version="0.4.0",
             source_sha="a" * 40,
             platform=platform,
             output=self.root / "release.zip",
@@ -88,7 +114,7 @@ class PackageReleaseTests(unittest.TestCase):
             )
             self.assertFalse(any(name.startswith("/") or ".." in Path(name).parts for name in names))
             manifest = json.loads(archive.read("manifest.json"))
-            self.assertEqual(manifest["version"], "0.3.2")
+            self.assertEqual(manifest["version"], "0.4.0")
             self.assertEqual(manifest["source_sha"], "a" * 40)
             self.assertEqual(manifest["platform"], "linux-x86_64")
             payloads = manifest["files"]
@@ -119,7 +145,7 @@ class PackageReleaseTests(unittest.TestCase):
                             agent_apk=self.inputs["agent"], fixture_apk=self.inputs["fixture"],
                             license_file=self.inputs["license"], setup_file=self.inputs["setup"], third_party_notices=self.inputs["notices"])
         with self.assertRaisesRegex(ValueError, "source"):
-            package_release(version="0.3.2", source_sha="not-a-sha", platform="linux-x86_64",
+            package_release(version="0.4.0", source_sha="not-a-sha", platform="linux-x86_64",
                             output=self.root / "other.zip", host_binary=self.inputs["host"],
                             vm_helper=None,
                             agent_apk=self.inputs["agent"], fixture_apk=self.inputs["fixture"],

@@ -6,10 +6,10 @@ List branch-specific dependencies, fallback paths and the last qualifying Androi
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [tests/test_experience_retirement_audit.py](../../tests/test_experience_retirement_audit.py) |
 
