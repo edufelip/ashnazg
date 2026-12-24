@@ -57,7 +57,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 ## Verification
 
-- [x] **Acceptance** · An offline reviewer opens the package without any runner credential and can locate a seeded regression.
+- [ ] **Acceptance** · An offline reviewer opens the package without any runner credential and can locate a seeded regression.
 - [x] **Failure case** · An HTML-shaped log entry must render as text. A missing image must not fall back to fetching the live runner.
 - [x] **[Project independence](../README.md#project-independence)** · Open a report from a different workspace offline without the app source or a local device. Preserve the failed step and attachment status.
 - [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
@@ -77,7 +77,7 @@ Append dated entries here as work proceeds. Include the next unfinished step or 
 
 ### 2026-12-24 · Release review · v0.4.0
 
-Reopened step 5. The page has not been opened in a browser. Next: check narrow and desktop layouts offline and follow each difference to its assertion.
+Reopened step 5 and the acceptance check. The page has not been opened in a browser. Next: check narrow and desktop layouts offline and follow each difference to its assertion.
 
 ## References
 

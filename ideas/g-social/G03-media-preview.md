@@ -77,7 +77,7 @@ Append dated entries here as work proceeds. Include the next unfinished step or 
 
 ### 2026-12-24 · Release review · v0.4.0
 
-Reopened step 5. The crop warnings were checked in the SVG structure only. Next: open the frame in a browser with networking disabled.
+Reopened step 5. The crop warnings were checked by coordinates and SVG text, not in a browser. Next: open the frame in a browser with networking disabled.
 
 ## References
 

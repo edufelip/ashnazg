@@ -16,7 +16,7 @@ The `v0.4.0` prerelease follows [v0.3.1](https://github.com/edufelip/ashnazg/rel
 
 ### Requirements that changed
 
-- Install the agent and fixture APKs from this package over the older ones. Action scopes need a host and agent from the same release.
+- On an external Android device, uninstall `dev.ashnazg.agent` and `dev.ashnazg.fixture` before installing the APKs from this package. Release builds do not share a signing key, so Android rejects an update in place. Action scopes need a host and agent from the same release.
 - `run`, `test`, `verify` and `pool` need Python 3 on the host. Executing a suite also needs Pillow for its pixel checks.
 
 ### What needs a source checkout
@@ -101,7 +101,7 @@ The historical 0.1.0 package does not carry a matching native runtime distributi
 1. Download the ZIP matching the host operating system and architecture shown in its filename and manifest, then extract it.
 2. Verify the checksums from the extracted directory with `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS.
 3. Run `bin/ashnazg --help` on the matching host.
-4. Select one Android 14 or later device explicitly with `ANDROID_SERIAL`, then install the fixture and agent APKs. A previous development build may use a different debug certificate; Android rejects an incompatible update. Use a fresh test device or remove only the old Ashnazg test packages before reinstalling.
+4. Select one Android 14 or later device explicitly with `ANDROID_SERIAL`, then install the fixture and agent APKs. A previous release or development build may use a different debug certificate; Android rejects an incompatible update. Use a fresh test device or remove only the old Ashnazg test packages before reinstalling.
 
 ```sh
 export ANDROID_SERIAL=emulator-5554  # Replace with your test device from adb devices.

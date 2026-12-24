@@ -136,8 +136,9 @@ and qualification status before selecting any backend, socket, or download.
 `ashnazg --help` reuses the same formatter.
 
 `released` means that the command ships in the release package. It is not a
-qualification result. `source_only` commands need a source checkout.
-`experimental` commands are opt-in and can need files outside the package.
+qualification result. `source_only` commands are not part of the release: they
+need a source checkout or are missing from this binary. `experimental` commands
+are opt-in and can need files outside the package.
 
 - Availability is derived from the actual compiled command inventory and host
   platform (`os`/`arch`), never from the Cargo package version alone.
