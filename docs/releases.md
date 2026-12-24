@@ -8,7 +8,7 @@ The `v0.4.0` prerelease follows [v0.3.1](https://github.com/edufelip/ashnazg/rel
 
 - **Isolated Android sessions.** [`session`](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/sessions.md) gives each owner a separate lease. [`capacity`](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/sessions.md) reports and reserves local slots. On macOS it always reports one.
 - **Pinned test runs.** `run`, `test` and `verify` plan, execute and re-check [Android fixture suites](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/parallel-testing.md), including split and repeated runs.
-- **MCP tools.** `ui_act` can wait for a visible result with `expect`. Each action response includes `dispatch.outcome`, which tells a client when it must not retry. Targets can be limited to one row, dialog or ancestor. Snapshots support deltas and a size limit, and Android screenshots can be cropped to a target. `mcp --ui-extensions` adds `ui_wait`. See the [API guide](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/api.md).
+- **MCP tools.** `ui_act` can wait for a visible result with `expect`. Each action response includes `dispatch.outcome`, which tells a client when it must not retry. Targets can be limited to one row, dialog or ancestor. Snapshots support deltas and a size limit, and Android screenshots can be cropped to a target. With an external device, `mcp --ui-extensions` adds `ui_wait`. See the [API guide](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/api.md).
 - **Action scopes.** An external Android session can be [limited to approved packages and operations](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/api.md#session-action-scopes). `explore-step` makes one bounded observation or tap under such a lease.
 - **Offline inspection.** [`apk-doctor`](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/android-apk-doctor.md) examines an APK without a device. [`capabilities`](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/api.md#binary-capabilities) lists what the binary contains, what this host supports and what has been qualified.
 - **Fixes first prepared for 0.3.2.** SpringBoard Open-sheet handling for iOS `deep_link`, host ADB relay rebinding across rapid VM restarts, tolerance of zero-byte install probes in the guest session, and clearer JSON-RPC errors in native CLI acceptance.
@@ -17,6 +17,8 @@ The `v0.4.0` prerelease follows [v0.3.1](https://github.com/edufelip/ashnazg/rel
 ### Requirements that changed
 
 - On an external Android device, uninstall `dev.ashnazg.agent` and `dev.ashnazg.fixture` before installing the APKs from this package. Release builds do not share a signing key, so Android rejects an update in place. Action scopes need a host and agent from the same release.
+- A Linux development session that keeps its data has the same problem. [Remove the old APKs](https://github.com/edufelip/ashnazg/blob/v0.4.0/docs/ubuntu-development.md#upgrade-a-retained-session) before its first start with this package.
+- On Apple Silicon, each release uses its own VM. Apps and data from an earlier release are not carried over. The old VM's directory stays under `~/Library/Application Support/ashnazg/native-mcp/`.
 - `run`, `test`, `verify` and `pool` need Python 3 on the host. Executing a suite also needs Pillow for its pixel checks.
 
 ### What needs a source checkout
