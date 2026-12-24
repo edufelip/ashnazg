@@ -12,7 +12,7 @@ The driver taps each control once. It never retries an input.
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
+from contextlib import ExitStack, closing
 import json
 import os
 from pathlib import Path
@@ -27,21 +27,28 @@ from typing import Any
 from . import commit_disconnect, process_restore
 from .experience import detour_invariant, durable_result, route_coverage
 from .harness import DeviceHarness
-from .integration import IntegrationFailure, RpcClient, act, artifact_apks
+from .integration import IntegrationFailure, RpcClient, RpcFailure, act, artifact_apks
 from .notes_service import NotesService
 from .suite_io import encode, sha
 
 PACKAGE = "dev.ashnazg.fixture"
 ACTIVITY = f"{PACKAGE}/.NotesActivity"
 SEED = 31
+BLUE_COATS = [32, 37]  # what `NotesRules.catalog` holds for this seed
 WAIT_SECONDS = 20.0
-ALLOWED_DEADLINE_MS = 15_000
-STUCK_DEADLINE_MS = 3_000
+# Healthy and stuck apps get the same time, so "stuck" never means "slower than we allowed the others".
+DEADLINE_MS = 8_000
+NO_WINDOW = "no active accessibility window"
+MAX_ERROR = 500
 _TABLES = {"catalog": "SELECT id, word, color FROM catalog ORDER BY id",
            "notes": "SELECT actor, id, revision, body FROM notes ORDER BY actor, id",
            "submissions": "SELECT sequence, actor, id FROM submissions ORDER BY sequence",
            "outbox": "SELECT operation FROM outbox ORDER BY rowid",
            "meta": "SELECT key, value FROM meta ORDER BY key"}
+
+
+class WaitTimeout(IntegrationFailure):
+    """The app never showed the awaited state. Any other failure says nothing about the app."""
 
 
 class NotesDevice:
@@ -92,13 +99,18 @@ class NotesDevice:
         deadline = time.monotonic() + seconds
         while not (value := ready()):
             if time.monotonic() >= deadline:
-                raise IntegrationFailure(f"timed out waiting for {what}")
+                raise WaitTimeout(f"timed out waiting for {what}")
             time.sleep(0.2)
         return value
 
     def wait_for(self, what: str, matches, seconds: float = WAIT_SECONDS) -> dict[str, str]:
         def ready():
-            screen = self.screen()
+            try:
+                screen = self.screen()
+            except RpcFailure as exc:
+                if exc.error.get("message") != NO_WINDOW:
+                    raise
+                return None  # Android has no active window for a moment while one screen replaces another.
             return screen if screen and matches(screen) else None
         return self._until(what, ready, seconds)
 
@@ -147,9 +159,12 @@ class NotesDevice:
 
     def background(self) -> None:
         self.shell("input", "keyevent", "KEYCODE_HOME")
-        resumed = re.compile(r"topResumedActivity=.*" + re.escape(PACKAGE))
-        self._until("the notes app to leave the foreground",
-                    lambda: not resumed.search(self.shell("dumpsys", "activity", "activities")))
+
+        def left():
+            front = re.findall(r"topResumedActivity=ActivityRecord\{[^}\n]*?([\w.]+)/",
+                               self.shell("dumpsys", "activity", "activities"))
+            return bool(front) and PACKAGE not in front
+        self._until("the notes app to leave the foreground", left)
 
     def kill_background_process(self) -> None:
         """`am kill` ends only background processes and keeps the task and its saved state."""
@@ -185,43 +200,81 @@ def _inventory(tables: dict[str, list[tuple]]) -> dict[str, Any]:
 
 
 def check_durable_result(device: NotesDevice) -> list[dict[str, Any]]:
-    """B01 and B02: does the save survive, and did anything else change?"""
+    """B01 and B02: does the saved text survive a restart, and did anything else change?"""
     assignment = {"run_id": "live-notes", "manifest_sha256": sha(encode({"seed": SEED})), "case_id": "notes.save",
                   "replica": 0, "attempt": 1, "worker_id": "android-notes", "session_id": "live-notes",
                   "generation": 1, "backend": "adb", "mode": "fresh"}
     deleted = {"outcome": "failed", "forbidden": [["B", "notes", 17, "text", "delete"]], "missing": []}
-    results = []
+    draft, results = "draft-B01", []
     for fault, observed, expected in (
-            ("none", True, {"outcome": "passed"}),
-            ("discard-write", True, {"outcome": "failed", "ui": "passed", "persistence": "failed", "matching_rows": 0}),
-            ("collateral-delete", True, {"outcome": "failed", "persistence": "passed", "changes": deleted}),
-            ("none", False, {"outcome": "inconclusive", "reason": "unavailable"})):
+            ("none", True, {"outcome": "passed", "reopened_screen": "passed"}),
+            ("discard-write", True, {"outcome": "failed", "ui": "passed", "persistence": "failed", "matching_rows": 0,
+                                     "reopened_screen": "failed"}),
+            ("collateral-delete", True, {"outcome": "failed", "persistence": "passed", "changes": deleted,
+                                         "reopened_screen": "passed"}),
+            ("none", False, {"outcome": "inconclusive", "reason": "unavailable", "reopened_screen": "passed"})):
         device.reset()
         device.start(actor="A", note=17, seed=SEED, fault=fault)
+        first_process = device.process()
         change = ["A", "notes", 17, "text", "insert"]
         check = durable_result.freeze({
             "assignment": assignment, "ui_assertion": "ui.saved", "ui_source": "notes-screen",
             "observer": "host-database-copy", "actor": "A", "resource_key": 17,
             "expected_revision": 2, "expected_count": 1,
             "changes": {"before": _inventory(device.database()), "allow": [change], "required": [change]}})
-        device.type_draft("draft-B01")
+        device.type_draft(draft)
         device.tap("save", expect="Saved")
         shown = device.screen()
+        device.stop()
+        # A new process can show only what was stored, so the copy is taken after it has opened the note.
+        device.start(actor="A", note=17, seed=SEED)
+        reopened, reopened_text = device.process() != first_process, device.screen()["stored"]
         device.stop()
         observation = None
         if observed:
             tables = device.database()
             revision = int(dict(tables["meta"])["revision"])
-            count = sum(row[:3] == ("A", 17, revision) for row in tables["notes"])
-            observation = {"assignment": assignment, "source": "host-database-copy", "reopened": True, "actor": "A",
+            count = tables["notes"].count(("A", 17, revision, draft))
+            observation = {"assignment": assignment, "source": "host-database-copy", "reopened": reopened, "actor": "A",
                            "resource_key": 17, "revision": revision, "count": count, "after": _inventory(tables)}
         decision = check(dict(assignment, status="passed", assertions=[{"id": "ui.saved", "status": "passed"}]),
                          observation)
-        device.start(actor="A", note=17, seed=SEED)
+        decision["reopened_screen"] = "passed" if reopened_text == draft else "failed"
+        if reopened_text != draft:
+            decision["outcome"] = "failed"
         results.append(_result(fault if observed else "observer-unavailable", expected, decision, {
             "screen_after_save": {key: shown[key] for key in ("status", "stored")},
-            "screen_after_reopening": {"stored": device.screen()["stored"]}}))
+            "screen_after_reopening": {"stored": reopened_text}}))
     return results
+
+
+class _Recorded:
+    """Keep the text of each failed step.
+
+    The evaluators record only an error's type, because another adapter's message could carry private
+    text. The messages kept here are about the fixture alone.
+    """
+
+    offline_only = False
+
+    def __init__(self, adapter):
+        self.adapter = adapter
+        self.failed_steps: list[str] = []
+
+    def __getattr__(self, name):
+        step = getattr(self.adapter, name)
+
+        def run(*arguments):
+            try:
+                return step(*arguments)
+            except Exception as exc:
+                self.failed_steps.append(f"{name}: {exc}"[:MAX_ERROR])
+                raise
+        return run
+
+    @property
+    def observed(self) -> dict[str, Any] | None:
+        return {"failed_steps": self.failed_steps} if self.failed_steps else None
 
 
 class LiveDisconnect:
@@ -235,14 +288,20 @@ class LiveDisconnect:
         self.socket = f"ashnazg-notes-{os.getpid()}"
 
     def setup_session(self, run_id, fault):
-        self.temporary = tempfile.TemporaryDirectory(prefix="ashnazg-notes-service-")
-        self.service = NotesService(Path(self.temporary.name), fault)
-        _reverse(self.device, self.socket, self.service)
-        self.device.reset()
-        self.device.start(actor="A", note=17, seed=SEED, fault=self.fault, service=self.socket)
+        # Every step is undone in reverse order, even if this method or another undo step fails.
+        with ExitStack() as undo:
+            directory = undo.enter_context(tempfile.TemporaryDirectory(prefix="ashnazg-notes-service-"))
+            self.service = undo.enter_context(NotesService(Path(directory), fault))
+            undo.callback(_unreverse, self.device, self.socket)
+            _reverse(self.device, self.socket, self.service)
+            undo.callback(self.device.stop)
+            self.device.reset()
+            self.device.start(actor="A", note=17, seed=SEED, fault=self.fault, service=self.socket)
+            self.undo = undo.pop_all()
         return {"run_id": run_id}
 
     def submit_edit(self, session, edit):
+        self.wanted = edit["value"]
         self.device.type_draft(edit["value"])
         self.device.tap("save", expect="Saved")
         return {"driver_writes": sum(action == "tap:notes_save" for _, action in self.device.events)}
@@ -252,12 +311,16 @@ class LiveDisconnect:
                 if self.service.wait_cut(deadline_ms / 1000) else "timeout")
 
     def observe(self, session):
-        screen = self.device.screen()
-        return {"pending": int(screen["pending"]), "value": screen["stored"],
-                "outbox": [row[0] for row in self.device.database()["outbox"]]}
+        screen, tables = self.device.screen(), self.device.database()
+        stored = next((body for actor, note, _, body in tables["notes"] if (actor, note) == ("A", 17)), None)
+        # The app's data and its screen must both hold the edit. Report whichever is wrong.
+        return {"pending": int(screen["pending"]), "value": screen["stored"] if stored == self.wanted else stored,
+                "outbox": [row[0] for row in tables["outbox"]]}
 
     def read_commits(self, session):
-        return [{"operation_id": row["operation"], "resource_key": row["note"], "value": row["body"]}
+        # A commit for another owner is another note, even if its number and text are the same.
+        return [{"operation_id": row["operation"], "value": row["body"],
+                 "resource_key": row["note"] if row["actor"] == "A" else f"{row['actor']}:{row['note']}"}
                 for row in self.service.commits()]
 
     def reconnect(self, session):
@@ -266,41 +329,39 @@ class LiveDisconnect:
     def wait_settled(self, session, deadline_ms):
         try:
             self.device.wait_for("the outbox to clear", lambda screen: screen.get("pending") == "0", deadline_ms / 1000)
-        except IntegrationFailure:
+        except WaitTimeout:
             return False
         return True
 
     def cleanup_session(self, session):
-        self.device.stop()
-        self.service.close()
-        self.temporary.cleanup()
-        return _unreverse(self.device, self.socket)
+        self.undo.close()
+        return True
 
 
 def _reverse(device: NotesDevice, name: str, service: NotesService) -> None:
     device.harness.adb_cmd("reverse", "--no-rebind", f"localabstract:{name}", f"tcp:{service.port}")
 
 
-def _unreverse(device: NotesDevice, name: str) -> bool:
+def _unreverse(device: NotesDevice, name: str) -> None:
     device.harness.adb_cmd("reverse", "--remove", f"localabstract:{name}", check=False)
-    return name not in device.harness.adb_cmd("reverse", "--list").stdout
+    if name in device.harness.adb_cmd("reverse", "--list").stdout:
+        raise IntegrationFailure("the test socket was not removed")
 
 
 def check_commit_disconnect(device: NotesDevice) -> list[dict[str, Any]]:
     results = []
-    for fault, recovery, expected, deadline in (
-            ("none", "reconcile", {"outcome": "passed"}, ALLOWED_DEADLINE_MS),
-            ("disconnect_after_commit", "reconcile", {"outcome": "passed"}, ALLOWED_DEADLINE_MS),
-            ("disconnect_before_commit", "reconcile", {"outcome": "passed"}, ALLOWED_DEADLINE_MS),
-            ("disconnect_after_commit", "resend-new-operation",
-             {"outcome": "failed", "reasons": ["duplicate_commit"]}, ALLOWED_DEADLINE_MS),
-            ("disconnect_after_commit", "never-reconcile",
-             {"outcome": "failed", "reasons": ["stuck_pending"]}, STUCK_DEADLINE_MS)):
+    for fault, recovery, expected in (
+            ("none", "reconcile", {"outcome": "passed"}),
+            ("disconnect_after_commit", "reconcile", {"outcome": "passed"}),
+            ("disconnect_before_commit", "reconcile", {"outcome": "passed"}),
+            ("disconnect_after_commit", "resend-new-operation", {"outcome": "failed", "reasons": ["duplicate_commit"]}),
+            ("disconnect_after_commit", "never-reconcile", {"outcome": "failed", "reasons": ["stuck_pending"]})):
+        adapter = _Recorded(LiveDisconnect(device, recovery))
         report = commit_disconnect.run({
             "schema": 1, "run_id": "live-disconnect", "allow_live_execution": True,
             "edit": {"id": "E", "type": "save_note", "resource_key": 17, "value": "draft-E"},
-            "fault": fault, "reconnect": True, "deadline_ms": deadline}, LiveDisconnect(device, recovery), live=True)
-        results.append(_result(f"{fault}/{recovery}", expected, report))
+            "fault": fault, "reconnect": True, "deadline_ms": DEADLINE_MS}, adapter, live=True)
+        results.append(_result(f"{fault}/{recovery}", expected, report, adapter.observed))
     return results
 
 
@@ -353,12 +414,15 @@ class LiveRestore:
 def check_process_restore(device: NotesDevice) -> list[dict[str, Any]]:
     request = {"schema": 1, "run_id": "live-restore", "allow_live_execution": True,
                "draft": {"owner": "A", "resource_key": 17, "route": "Editor", "marker": "draft-D"}}
-    return [_result(fault, expected, process_restore.run(request, LiveRestore(device, fault), live=True))
-            for fault, expected in (("none", {"outcome": "passed"}),
-                                    ("wrong-owner", {"outcome": "failed", "reasons": ["wrong_owner"]}),
-                                    ("lose-draft", {"outcome": "failed", "reasons": ["lost_draft"]}),
-                                    ("resubmit-on-restore",
-                                     {"outcome": "failed", "reasons": ["unexpected_submission"]}))]
+    results = []
+    for fault, expected in (("none", {"outcome": "passed"}),
+                            ("wrong-owner", {"outcome": "failed", "reasons": ["wrong_owner"]}),
+                            ("lose-draft", {"outcome": "failed", "reasons": ["lost_draft"]}),
+                            ("resubmit-on-restore", {"outcome": "failed", "reasons": ["unexpected_submission"]})):
+        adapter = _Recorded(LiveRestore(device, fault))
+        report = process_restore.run(request, adapter, live=True)
+        results.append(_result(fault, expected, report, adapter.observed))
+    return results
 
 
 class RecordedJourney:
@@ -385,16 +449,18 @@ class RecordedJourney:
 
 def _search_state(device: NotesDevice) -> dict[str, Any]:
     screen, tables = device.screen(), device.database()
-    results = screen.get("results")
-    fields = {"draft": screen.get("query"), "filter": screen.get("filter"),
-              "entities": [] if results in (None, "none") else [int(item) for item in results.split(",")]}
+    # A control that is not on screen has no value. Two missing lists must not compare as equal.
+    fields: dict[str, Any] = {field: screen[control] for control, field in (("query", "draft"), ("filter", "filter"))
+                              if control in screen}
+    if "results" in screen:
+        fields["entities"] = [int(item) for item in screen["results"].split(",") if item != "none"]
     return {"screen": screen["screen"], "seed": int(dict(tables["meta"])["seed"]),
             "dataset_sha256": sha(encode([tables["catalog"], tables["notes"], tables["submissions"]])),
             "fields": fields}
 
 
 def check_detour(device: NotesDevice) -> list[dict[str, Any]]:
-    """E02: opening Help on the way must not change the search."""
+    """E02: opening Help on the way must not change the search, which must be right to begin with."""
     shown = {"notes_query_coat": "Query: coat", "notes_filter_blue": "Filter: blue", "notes_help": "Help",
              "notes_help_back": "Search", "notes_search": "Results"}
     base = ["notes_query_coat", "notes_filter_blue", "notes_search"]
@@ -409,6 +475,7 @@ def check_detour(device: NotesDevice) -> list[dict[str, Any]]:
                    for name, tap in zip(("help", "return"), detour)],
         "fixture": {"app": PACKAGE, "panel": [*detour, "Help"]}}
     results = []
+    correct = {"draft": "coat", "filter": "blue", "entities": BLUE_COATS}
     for fault, expected in (("none", {"outcome": "passed"}),
                             ("help-resets-filter", {"outcome": "failed", "first_difference": "filter"})):
         journeys = []
@@ -422,8 +489,10 @@ def check_detour(device: NotesDevice) -> list[dict[str, Any]]:
             journeys.append(RecordedJourney(taps, states, (*detour, "Help")))
         recorded = iter(journeys)
         decision = detour_invariant.evaluate(request, fork=lambda data, seed: next(recorded))
-        results.append(_result(fault, expected, decision, {
-            "baseline_result": journeys[0].states[-1]["fields"], "detour_result": journeys[1].states[-1]["fields"]}))
+        baseline, detoured = (journey.states[-1]["fields"] for journey in journeys)
+        if decision["outcome"] != "inconclusive" and baseline != correct:
+            decision.update(outcome="inconclusive", reason="wrong_baseline")
+        results.append(_result(fault, expected, decision, {"baseline_result": baseline, "detour_result": detoured}))
     return results
 
 
@@ -434,8 +503,8 @@ def check_route_coverage(device: NotesDevice) -> list[dict[str, Any]]:
         name = f"ashnazg-routes-{os.getpid()}"
         with tempfile.TemporaryDirectory(prefix="ashnazg-notes-service-") as directory, \
                 NotesService(Path(directory)) as service:
-            _reverse(device, name, service)
             try:
+                _reverse(device, name, service)
                 device.reset()
                 if route == "service_write":
                     device.service_write(service, "A", 17, "draft-F07")
@@ -451,14 +520,13 @@ def check_route_coverage(device: NotesDevice) -> list[dict[str, Any]]:
                     "service": [[row["actor"], row["note"], row["body"]] for row in service.commits()],
                     "screen": screen["stored"], "pending": screen["pending"], "device": stored}
             finally:
-                removed = _unreverse(device, name)
-            if not removed:
-                raise IntegrationFailure("the test socket was not removed")
+                _unreverse(device, name)
         runs.append({"run_id": route.replace("_", "-"), "label": f"route {route}", "adapter_events": [
             {"event_id": f"{route}-{index}", "step_id": "save", "goal_id": "save-note", "recorded_by": "adapter_boundary",
              "route": used, "action": action, "is_seeding": False, "observed_effect": True}
             for index, (used, action) in enumerate(device.events)]})
-    if states["ui"] != states["service_write"] or states["ui"]["service"] != [["A", 17, "draft-F07"]]:
+    wanted = {"service": [["A", 17, "draft-F07"]], "screen": "draft-F07", "pending": "0", "device": ["draft-F07"]}
+    if any(state != wanted for state in states.values()):
         raise IntegrationFailure("the two routes did not reach the same fixture state")
     decision = route_coverage.evaluate({
         "schema": 1,
@@ -491,25 +559,33 @@ CHECKS = {"durable_result": check_durable_result, "commit_disconnect": check_com
 
 def verify(harness: DeviceHarness, client: RpcClient, artifact_dir: Path | None = None,
            checks: tuple[str, ...] = tuple(CHECKS)) -> dict[str, Any]:
-    """Run the selected checks. The caller owns the harness, the agent and the device."""
+    """Run the selected checks. The caller owns the harness, the agent and the device.
+
+    If a check stops, the report still holds the ones that finished, with the status `stopped`.
+    """
     report: dict[str, Any] = {"schema": 1, "execution_kind": "live_android_notes", "live_execution": "performed",
-                              "api_level": client.call("ping")["apiLevel"], "seed": SEED, "checks": {}}
-    with tempfile.TemporaryDirectory(prefix="ashnazg-notes-") as directory:
-        device = NotesDevice(harness, client, Path(directory))
-        try:
-            for name in checks:
-                started = time.monotonic()
-                cases = CHECKS[name](device)
-                report["checks"][name] = {"seconds": round(time.monotonic() - started, 1), "cases": cases}
-        finally:
-            harness.adb_cmd("shell", "am", "force-stop", PACKAGE, check=False)
-    mismatches = [f"{name}/{case['case']}" for name, check in report["checks"].items() for case in check["cases"]
-                  if not case["as_expected"]]
-    report["status"] = "failed" if mismatches else "passed"
-    report["mismatches"] = mismatches
-    if artifact_dir is not None:
-        artifact_dir.mkdir(parents=True, exist_ok=True)
-        (artifact_dir / "live-notes.json").write_text(json.dumps(report, indent=2) + "\n")
+                              "api_level": client.call("ping")["apiLevel"], "seed": SEED, "checks": {},
+                              "status": "stopped", "mismatches": []}
+    name = None
+    try:
+        with tempfile.TemporaryDirectory(prefix="ashnazg-notes-") as directory:
+            device = NotesDevice(harness, client, Path(directory))
+            try:
+                for name in checks:
+                    started = time.monotonic()
+                    cases = CHECKS[name](device)
+                    report["checks"][name] = {"seconds": round(time.monotonic() - started, 1), "cases": cases}
+                    report["mismatches"] += [f"{name}/{case['case']}" for case in cases if not case["as_expected"]]
+            finally:
+                harness.adb_cmd("shell", "am", "force-stop", PACKAGE, check=False)
+        report["status"] = "failed" if report["mismatches"] else "passed"
+    except BaseException as exc:
+        report["stopped"] = {"check": name, "error": f"{type(exc).__name__}: {exc}"[:MAX_ERROR]}
+        raise
+    finally:
+        if artifact_dir is not None:
+            artifact_dir.mkdir(parents=True, exist_ok=True)
+            (artifact_dir / "live-notes.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
 

@@ -12,8 +12,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -30,7 +30,8 @@ final class NotesSync {
     private final String actor;
     private final String fault;
     private final Runnable changed;
-    private ScheduledExecutorService worker;
+    private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
+    private ScheduledFuture<?> steps;
     private boolean pulled;
 
     NotesSync(NotesStore store, String service, String actor, String fault, Runnable changed) {
@@ -42,21 +43,22 @@ final class NotesSync {
     }
 
     void start() {
-        worker = Executors.newSingleThreadScheduledExecutor();
-        worker.scheduleWithFixedDelay(this::step, 0, RETRY_MS, TimeUnit.MILLISECONDS);
+        steps = worker.scheduleWithFixedDelay(this::step, 0, RETRY_MS, TimeUnit.MILLISECONDS);
     }
 
     void sendSoon() {
-        try {
-            if (worker != null) worker.execute(this::step);
-        } catch (RejectedExecutionException stopping) {
-            // The next start sends whatever is still in the outbox.
-        }
+        worker.execute(this::step);
     }
 
     void stop() {
-        if (worker != null) worker.shutdownNow();
-        worker = null;
+        if (steps != null) steps.cancel(false);
+        steps = null;
+    }
+
+    /** A step can still be waiting for its reply, so the worker closes the store after its last step. */
+    void close() {
+        worker.execute(store::close);
+        worker.shutdown();
     }
 
     private void step() {

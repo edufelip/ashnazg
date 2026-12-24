@@ -86,8 +86,14 @@ final class NotesStore extends SQLiteOpenHelper {
     void merge(int note, String body) {
         SQLiteDatabase db = getWritableDatabase();
         String[] key = {actor, Integer.toString(note)};
-        if ("0".equals(text(db, "SELECT count(*) FROM outbox WHERE actor=? AND id=?", key))) {
-            put(db, actor, note, Integer.parseInt(text(db, "SELECT value FROM meta WHERE key='revision'")), body);
+        db.beginTransaction(); // The user can save on the main thread between the question and the write.
+        try {
+            if ("0".equals(text(db, "SELECT count(*) FROM outbox WHERE actor=? AND id=?", key))) {
+                put(db, actor, note, Integer.parseInt(text(db, "SELECT value FROM meta WHERE key='revision'")), body);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
         }
     }
 

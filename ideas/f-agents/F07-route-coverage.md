@@ -92,6 +92,12 @@ text on screen and in the app's database, and nothing pending. The driver
 recorded each route where it acted. The tap proved the Save goal. The service
 write proved the outcome but not the button, so its run failed.
 
+### 2026-12-24 · Review corrections · Unreleased
+
+The live check compared the two routes with each other. It now compares both with
+the wanted text in the service, in the app's database and on screen. The live run
+was repeated with the same result.
+
 ## References
 
 - [MobileWorld](https://arxiv.org/abs/2512.19432) — User interaction and tool-augmented evaluation.

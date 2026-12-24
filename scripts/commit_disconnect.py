@@ -175,6 +175,10 @@ def run(request: dict[str, Any], adapter: CommitDisconnectAdapter, *, live: bool
         outcome, reasons = "inconclusive", [str(exc)]
     except Exception as exc:  # The adapter is a trust boundary: its failure is never a verdict on the app.
         outcome, reasons = "inconclusive", [f"adapter_error:{type(exc).__name__}"]
+    except BaseException:  # Ctrl-C must not leave the session behind either.
+        if session is not None:
+            adapter.cleanup_session(session)
+        raise
     if session is not None:
         try:
             report["cleanup_verified"] = adapter.cleanup_session(session) is True
