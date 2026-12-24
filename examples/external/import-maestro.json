@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "runner": "maestro",
+  "run_id": "maestro-counter-01",
+  "expected_cases": [
+    "counter-increments",
+    "counter-wrong-total"
+  ],
+  "exit_code": 1,
+  "cleanup": null,
+  "report_path": "real/maestro-two-flows.xml"
+}

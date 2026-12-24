@@ -1,0 +1,113 @@
+{
+  "testPlanConfigurations": [
+    {
+      "configurationId": "1",
+      "configurationName": "Test Scheme Action"
+    }
+  ],
+  "devices": [
+    {
+      "deviceId": "00000000-0000-0000-0000-000000000000",
+      "deviceName": "Example Simulator",
+      "architecture": "arm64",
+      "modelName": "Example",
+      "platform": "iOS Simulator",
+      "osVersion": "0.0"
+    }
+  ],
+  "testNodes": [
+    {
+      "name": "Example",
+      "nodeType": "Test Plan",
+      "result": "Passed",
+      "children": [
+        {
+          "name": "ExampleUITests",
+          "nodeType": "UI test bundle",
+          "result": "Passed",
+          "children": [
+            {
+              "name": "CounterTests",
+              "nodeType": "Test Suite",
+              "result": "Passed",
+              "children": [
+                {
+                  "name": "testIncrement()",
+                  "nodeIdentifier": "CounterTests/testIncrement()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/Example/ExampleUITests/CounterTests/testIncrement",
+                  "nodeType": "Test Case",
+                  "result": "Passed",
+                  "duration": "1s",
+                  "durationInSeconds": 1.0
+                },
+                {
+                  "name": "testPersistAfterReopen()",
+                  "nodeIdentifier": "CounterTests/testPersistAfterReopen()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/Example/ExampleUITests/CounterTests/testPersistAfterReopen",
+                  "nodeType": "Test Case",
+                  "result": "Passed",
+                  "duration": "1s",
+                  "durationInSeconds": 1.0,
+                  "children": [
+                    {
+                      "name": "First Run",
+                      "nodeIdentifier": "1",
+                      "nodeType": "Repetition",
+                      "result": "Failed",
+                      "duration": "1s",
+                      "durationInSeconds": 1.0,
+                      "children": [
+                        {
+                          "name": "CounterTests.swift:12: XCTAssertEqual failed",
+                          "nodeType": "Failure Message"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "Retry 1",
+                      "nodeIdentifier": "2",
+                      "nodeType": "Repetition",
+                      "result": "Passed",
+                      "duration": "1s",
+                      "durationInSeconds": 1.0
+                    }
+                  ]
+                },
+                {
+                  "name": "testOnlyOnPad()",
+                  "nodeIdentifier": "CounterTests/testOnlyOnPad()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/Example/ExampleUITests/CounterTests/testOnlyOnPad",
+                  "nodeType": "Test Case",
+                  "result": "Skipped",
+                  "duration": "1s",
+                  "durationInSeconds": 1.0,
+                  "children": [
+                    {
+                      "name": "Test skipped - needs a wide screen",
+                      "nodeType": "Skip Message"
+                    }
+                  ]
+                },
+                {
+                  "name": "testKnownRotationBug()",
+                  "nodeIdentifier": "CounterTests/testKnownRotationBug()",
+                  "nodeIdentifierURL": "test://com.apple.xcode/Example/ExampleUITests/CounterTests/testKnownRotationBug",
+                  "nodeType": "Test Case",
+                  "result": "Expected Failure",
+                  "duration": "1s",
+                  "durationInSeconds": 1.0,
+                  "children": [
+                    {
+                      "name": "CounterTests.swift:40: known rotation bug",
+                      "nodeType": "Expected Failure"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

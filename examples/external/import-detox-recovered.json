@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "runner": "detox",
+  "run_id": "detox-recovery-01",
+  "expected_cases": [
+    "recovery.retry"
+  ],
+  "case_map": {
+    "recovery passes on retry": "recovery.retry"
+  },
+  "executions": 2,
+  "exit_code": 0,
+  "cleanup": null,
+  "report_paths": [
+    "real/detox-recovered-1.xml",
+    "real/detox-recovered-2.xml"
+  ]
+}

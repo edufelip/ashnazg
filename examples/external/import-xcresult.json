@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "runner": "xctest",
+  "report_format": "xcresult-tests",
+  "run_id": "xcresult-synthetic-01",
+  "expected_cases": [
+    "testIncrement",
+    "testPersistAfterReopen",
+    "testOnlyOnPad",
+    "testKnownRotationBug"
+  ],
+  "exit_code": 0,
+  "cleanup": null,
+  "report_path": "synthetic/xcresult-tests.json"
+}

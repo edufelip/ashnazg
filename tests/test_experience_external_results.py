@@ -1,7 +1,9 @@
+import copy
 import hashlib
 import io
 import json
 import os
+import re
 import tempfile
 import threading
 import unittest
@@ -10,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.experience.__main__ import main
-from scripts.experience.external_results import evaluate, load_request, write_sidecar
+from scripts.experience.external_results import evaluate, load_request, parse_report, write_sidecar
 from scripts.suite_evidence import verify
 from scripts.suite_io import encode
 from scripts.suite_runner import run_suite
@@ -18,6 +20,42 @@ from tests.fixtures.experience.checks import repeat
 from tests.test_suite_runner import Worker, suite
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "experience" / "external"
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "external"
+
+
+def xcresult(*cases, result="Passed", configurations=("1",)):
+    """Wrap Test Case nodes in the plan, bundle and suite nodes xcresulttool prints."""
+    suite_node = {"name": "Suite", "nodeType": "Test Suite", "result": result, "children": list(cases)}
+    bundle = {"name": "Bundle", "nodeType": "UI test bundle", "result": result, "children": [suite_node]}
+    return {
+        "testPlanConfigurations": [
+            {"configurationId": item, "configurationName": f"Configuration {item}"} for item in configurations],
+        "devices": [],
+        "testNodes": [{"name": "Plan", "nodeType": "Test Plan", "result": result, "children": [bundle]}],
+    }
+
+
+def node(kind, name, result=None, children=(), identifier=None):
+    value = {"nodeType": kind, "name": name}
+    if result is not None:
+        value["result"] = result
+    if identifier is not None:
+        value["nodeIdentifier"] = identifier
+    if children:
+        value["children"] = list(children)
+    return value
+
+
+def test_case(name, result, children=()):
+    return node("Test Case", f"{name}()", result, children, f"Suite/{name}()")
+
+
+def import_xcresult(tree, expected=("testOne",), **changes):
+    return evaluate({
+        "schema": 1, "runner": "xctest", "report_format": "xcresult-tests", "run_id": "xcresult",
+        "expected_cases": list(expected), "exit_code": 0, "cleanup": "verified",
+        "report": tree, **changes,
+    })
 
 
 class ExternalResultsTests(unittest.TestCase):
@@ -57,11 +95,11 @@ class ExternalResultsTests(unittest.TestCase):
                 self.assertEqual(report["outcome"], "incomplete")
 
     def test_retried_pass_keeps_first_failure_and_remains_recovered(self):
-        raw = (FIXTURES / "detox-junit.xml").read_text(encoding="utf-8")
+        raw = (EXAMPLES / "synthetic" / "junit-single-file-retry.xml").read_text(encoding="utf-8")
         report = evaluate({
             "schema": 1,
-            "runner": "detox",
-            "run_id": "ext-detox",
+            "runner": "maestro",
+            "run_id": "ext-single-file",
             "expected_cases": ["login", "save_note"],
             "exit_code": 0,
             "cleanup": "verified",
@@ -94,7 +132,7 @@ class ExternalResultsTests(unittest.TestCase):
         self.assertFalse(report["native_verified"])
 
     def test_maestro_skipped_and_missing_cases_are_preserved(self):
-        raw = (FIXTURES / "maestro-junit.xml").read_text(encoding="utf-8")
+        raw = (FIXTURES / "junit-skipped.synthetic.xml").read_text(encoding="utf-8")
         report = evaluate({
             "schema": 1,
             "runner": "maestro",
@@ -110,15 +148,15 @@ class ExternalResultsTests(unittest.TestCase):
         self.assertEqual(report["outcome"], "incomplete")
 
     def test_xctest_summary_parser_maps_identifiers_and_detects_failure(self):
-        raw = (FIXTURES / "xctest-summary.json").read_text(encoding="utf-8")
+        raw = (FIXTURES / "xctest-summary.synthetic.json").read_text(encoding="utf-8")
         report = evaluate({
             "schema": 1,
             "runner": "xctest",
             "run_id": "ext-xctest",
             "expected_cases": ["counter.increment", "counter.persist"],
             "case_map": {
-                "AshnazgIosFixtureTests/CounterTests/testIncrement": "counter.increment",
-                "AshnazgIosFixtureTests/CounterTests/testPersistAfterReopen": "counter.persist",
+                "ExampleUITests/CounterTests/testIncrement": "counter.increment",
+                "ExampleUITests/CounterTests/testPersistAfterReopen": "counter.persist",
             },
             "exit_code": 1,
             "cleanup": "verified",
@@ -132,7 +170,7 @@ class ExternalResultsTests(unittest.TestCase):
         self.assertEqual(by_case["counter.persist"]["outcome"], "failed")
         self.assertEqual(
             by_case["counter.persist"]["runner_case_id"],
-            "AshnazgIosFixtureTests/CounterTests/testPersistAfterReopen",
+            "ExampleUITests/CounterTests/testPersistAfterReopen",
         )
 
     def test_collision_is_flagged_and_prevents_complete_coverage(self):
@@ -205,6 +243,7 @@ class ExternalResultsTests(unittest.TestCase):
             "runner": "detox",
             "run_id": "suite-omega",
             "expected_cases": ["omega.boot", "omega.sync"],
+            "executions": 1,
             "exit_code": 0,
             "cleanup": "verified",
             "report": (
@@ -397,7 +436,7 @@ class ExternalResultsTests(unittest.TestCase):
         repeat(self, "import-results", passing, evaluate, 0)
 
     def test_cli_loads_external_report_path_without_network(self):
-        example = Path(__file__).resolve().parents[1] / "examples" / "external" / "import-detox.json"
+        example = EXAMPLES / "import-detox-recovered.json"
         loaded = load_request(example)
         out = io.StringIO()
         with patch("socket.socket", side_effect=AssertionError), \
@@ -407,3 +446,193 @@ class ExternalResultsTests(unittest.TestCase):
         parsed = json.loads(out.getvalue())
         self.assertEqual(parsed, evaluate(loaded))
         self.assertEqual(parsed["outcome"], "recovered")
+
+
+class RealReportTests(unittest.TestCase):
+    """Reports written by the real tools against Ashnazg fixtures. See provenance.json."""
+
+    def rows(self, name):
+        report = evaluate(load_request(EXAMPLES / name))
+        return report, {row["case"]: row for row in report["cases"]}
+
+    def test_every_sample_is_labelled_and_sanitized(self):
+        files = json.loads((EXAMPLES / "provenance.json").read_text(encoding="utf-8"))["files"]
+        on_disk = {str(p.relative_to(EXAMPLES)) for kind in ("real", "synthetic")
+                   for p in (EXAMPLES / kind).iterdir()}
+        self.assertEqual({row["file"] for row in files}, on_disk)
+        for row in files:
+            with self.subTest(file=row["file"]):
+                raw = (EXAMPLES / row["file"]).read_bytes()
+                self.assertEqual(row["sha256"], hashlib.sha256(raw).hexdigest())
+                self.assertEqual(row["kind"], row["file"].split("/")[0])
+                if row["kind"] == "real":
+                    self.assertTrue(row["tool"]["version"] and row["command"] and row["sanitized"])
+                    self.assertIsNone(re.search(rb"/(?:home|Users|var|tmp|root)/", raw))
+
+    def test_maestro_counts_match_the_plan(self):
+        report, cases = self.rows("import-maestro.json")
+        self.assertEqual((report["coverage"], report["outcome"]), ("complete", "failed"))
+        self.assertEqual((report["missing"], report["unexpected"]), ([], []))
+        self.assertEqual(cases["counter-increments"]["outcome"], "passed")
+        self.assertEqual(cases["counter-wrong-total"]["outcome"], "failed")
+
+    def test_maestro_green_report_still_needs_cleanup_evidence(self):
+        raw = (EXAMPLES / "real/maestro-one-flow.xml").read_bytes()
+        request = {"schema": 1, "runner": "maestro", "run_id": "one", "exit_code": 0,
+                   "expected_cases": ["counter-increments"], "cleanup": None, "report": raw}
+        self.assertEqual(evaluate(request)["outcome"], "inconclusive")
+        self.assertEqual(evaluate({**request, "cleanup": "verified"})["outcome"], "passed")
+
+    def test_detox_executions_keep_every_attempt(self):
+        report, cases = self.rows("import-detox.json")
+        self.assertEqual((report["coverage"], report["outcome"]), ("complete", "failed"))
+        self.assertEqual([row["attempts"] for row in report["cases"]], [2, 2, 2])
+        self.assertEqual(cases["counter.increments"]["outcome"], "passed")
+        self.assertEqual(cases["counter.wrong-total"]["outcome"], "failed")
+        self.assertEqual(cases["recovery.retry"]["outcome"], "recovered")
+        self.assertEqual(cases["recovery.retry"]["first_outcome"], "failed")
+        self.assertEqual(len(report["origin"]["source_sha256s"]), 2)
+
+    def test_detox_report_overwritten_by_a_retry_is_never_a_pass(self):
+        # jest-junit replaced the first report, so the recovered test looks clean in this real file.
+        raw = (EXAMPLES / "real/detox-overwritten.xml").read_bytes()
+        request = {"schema": 1, "runner": "detox", "run_id": "overwritten", "exit_code": 0,
+                   "expected_cases": ["retry"], "case_map": {"recovery passes on retry": "retry"},
+                   "cleanup": "verified", "report": raw}
+        undeclared = evaluate(request)
+        self.assertEqual(undeclared["cases"][0]["outcome"], "passed")
+        self.assertEqual(undeclared["retry_history"], "unknown")
+        self.assertNotEqual(undeclared["outcome"], "passed")
+        declared = evaluate({**request, "executions": 2})
+        self.assertIn("missing_execution_reports", declared["omissions"])
+        self.assertEqual(declared["outcome"], "incomplete")
+
+    def test_reports_out_of_execution_order_are_rejected(self):
+        request = load_request(EXAMPLES / "import-detox-recovered.json")
+        self.assertEqual(evaluate(request)["outcome"], "recovered")
+        with self.assertRaisesRegex(ValueError, "execution order"):
+            evaluate({**request, "reports": request["reports"][::-1]})
+        with self.assertRaisesRegex(ValueError, "same report"):
+            evaluate({**request, "reports": request["reports"][:1] * 2})
+
+
+class JUnitIntegrityTests(unittest.TestCase):
+    def maestro(self, xml, **changes):
+        return evaluate({"schema": 1, "runner": "maestro", "run_id": "m", "expected_cases": ["a"],
+                         "exit_code": 0, "cleanup": "verified", "report": xml, **changes})
+
+    def test_maestro_status_without_a_failure_element_is_not_a_pass(self):
+        xml = '<testsuite><testcase id="a" name="a" status="{}"/></testsuite>'
+        self.assertEqual(self.maestro(xml.format("SUCCESS"))["outcome"], "passed")
+        self.assertEqual(self.maestro(xml.format("ERROR"))["outcome"], "failed")
+        for status in ("WARNING", "CANCELED", "STOPPED", "RUNNING", "PENDING"):
+            with self.subTest(status=status):
+                self.assertEqual(self.maestro(xml.format(status))["outcome"], "inconclusive")
+        with self.assertRaisesRegex(ValueError, "status"):
+            self.maestro(xml.format("FLAKY"))
+        with self.assertRaisesRegex(ValueError, "contradicts"):
+            self.maestro('<testsuite><testcase id="a" status="SUCCESS"><failure/></testcase></testsuite>')
+
+    def test_declared_counts_must_match_the_listed_cases(self):
+        for xml in ('<testsuite tests="2"><testcase id="a"/></testsuite>',
+                    '<testsuite tests="1" failures="1"><testcase id="a"/></testsuite>',
+                    '<testsuite tests="many"><testcase id="a"/></testsuite>',
+                    '<testsuite><testcase id="a"/><testsuite><testcase id="b"/></testsuite></testsuite>'):
+            with self.subTest(xml=xml), self.assertRaises(ValueError):
+                self.maestro(xml)
+
+    def test_unplanned_failure_is_not_a_pass(self):
+        report = self.maestro('<testsuite><testcase id="a"/><testcase id="b"><failure/></testcase></testsuite>')
+        self.assertEqual(report["unexpected_failures"], ["b"])
+        self.assertEqual(report["outcome"], "failed")
+
+
+class XcresultTests(unittest.TestCase):
+    """Apple's `xcresulttool get test-results tests` tree. The trees here are synthetic."""
+
+    def test_format_is_selected_explicitly(self):
+        tree = xcresult(test_case("testOne", "Passed"))
+        report = import_xcresult(tree)
+        self.assertEqual(report["origin"]["format"], "xcresult-tests")
+        self.assertEqual(report["outcome"], "passed")
+        self.assertEqual(report["cases"][0]["runner_case_id"], "Bundle/Suite/testOne()")
+        for bad in ({"report_format": "xctest-summary"}, {"report_format": "junit-xml"}, {"report_format": None}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                import_xcresult(tree, **bad)
+        without = {"schema": 1, "runner": "xctest", "run_id": "x", "expected_cases": ["testOne"],
+                   "exit_code": 0, "report": tree}
+        with self.assertRaises(ValueError):
+            evaluate(without)
+
+    def test_example_keeps_retries_skips_and_expected_failures_apart(self):
+        report = evaluate(load_request(EXAMPLES / "import-xcresult.json"))
+        self.assertEqual([row["outcome"] for row in report["cases"]],
+                         ["passed", "recovered", "skipped", "expected_failure"])
+        self.assertEqual(report["skipped"], ["testOnlyOnPad"])
+        self.assertEqual(report["expected_failures"], ["testKnownRotationBug"])
+        self.assertEqual(report["outcome"], "incomplete")
+        self.assertNotIn("CounterTests.swift", json.dumps(report))
+
+    def test_expected_failure_and_unknown_result_never_count_as_passed(self):
+        for result in ("Expected Failure", "unknown", None):
+            with self.subTest(result=result):
+                report = import_xcresult(xcresult(test_case("testOne", result)))
+                self.assertEqual(report["outcome"], "inconclusive")
+
+    def test_repetitions_keep_their_own_order_and_the_reported_total(self):
+        runs = [node("Repetition", "Repetition 2", "Passed", identifier="2"),
+                node("Repetition", "Repetition 1", "Failed", identifier="1")]
+        recovered = import_xcresult(xcresult(test_case("testOne", "Passed", runs)))
+        self.assertEqual(recovered["cases"][0]["first_outcome"], "failed")
+        self.assertEqual(recovered["outcome"], "recovered")
+        # Fixed repetitions report Failed for the case even when the last one passed.
+        failed = import_xcresult(xcresult(test_case("testOne", "Failed", runs), result="Failed"))
+        self.assertEqual(failed["cases"][0]["outcome"], "failed")
+        gap = import_xcresult(xcresult(test_case("testOne", "Passed", runs[:1])))
+        self.assertIn("missing_attempts", gap["omissions"])
+
+    def test_configurations_are_planned_replicas(self):
+        split = [node("Test Plan Configuration", "B", "Failed", identifier="2"),
+                 node("Test Plan Configuration", "A", "Passed", identifier="1")]
+        tree = xcresult(test_case("testOne", "Failed", split), result="Failed", configurations=("1", "2"))
+        report = import_xcresult(tree, replicas=2)
+        self.assertEqual([row["outcome"] for row in report["cases"]], ["passed", "failed"])
+        unplanned = import_xcresult(tree)
+        self.assertIn("unplanned_replicas", unplanned["omissions"])
+        self.assertEqual(unplanned["outcome"], "incomplete")
+
+    def test_one_failing_argument_fails_the_attempt_without_copying_its_text(self):
+        arguments = [node("Arguments", "person@example.test", "Passed"), node("Arguments", "two", "Failed")]
+        report = import_xcresult(xcresult(test_case("testOne", "Failed", arguments), result="Failed"))
+        self.assertEqual(report["cases"][0]["outcome"], "failed")
+        self.assertNotIn("person@example.test", json.dumps(report))
+
+    def test_suite_failure_without_a_failed_case_is_visible(self):
+        report = import_xcresult(xcresult(test_case("testOne", "Passed"), result="Failed"))
+        self.assertEqual(report["unexpected_failures"], ["Bundle/Suite"])
+        self.assertEqual(report["outcome"], "failed")
+
+    def test_empty_plan_is_incomplete(self):
+        tree = {"testPlanConfigurations": [], "devices": [],
+                "testNodes": [node("Test Plan", "Plan", "unknown")]}
+        self.assertEqual(import_xcresult(tree)["omissions"], ["empty_report", "missing_cases"])
+
+    def test_unknown_or_unsupported_nodes_fail_closed(self):
+        good = xcresult(test_case("testOne", "Passed"))
+        bad_type, bad_result = copy.deepcopy(good), copy.deepcopy(good)
+        bad_type["testNodes"][0]["children"][0]["children"][0]["children"][0]["nodeType"] = "Benchmark"
+        bad_result["testNodes"][0]["children"][0]["children"][0]["children"][0]["result"] = "Flaky"
+        deep = node("Test Suite", "Leaf")
+        for _ in range(80):
+            deep = node("Test Suite", "Suite", children=[deep])
+        unnamed = xcresult({"nodeType": "Test Case", "name": "testOne()", "result": "Passed"})
+        for label, tree in {
+            "unknown type": bad_type, "unknown result": bad_result, "depth": {**good, "testNodes": [deep]},
+            "no identifier": unnamed, "missing key": {"testNodes": good["testNodes"]},
+            "unknown detail": xcresult(test_case("testOne", "Passed", [node("Hint", "x")])),
+            "several destinations": xcresult(test_case("testOne", "Passed", [node("Device", "x", "Passed")])),
+            "unlisted configuration": xcresult(test_case("testOne", "Passed", [
+                node("Test Plan Configuration", "x", "Passed", identifier="9")])),
+        }.items():
+            with self.subTest(label), self.assertRaises(ValueError):
+                parse_report("xctest", tree, "xcresult-tests")
