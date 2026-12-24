@@ -38,7 +38,8 @@ workflow again when that happens.
 checks that binding, and the release source sidecar refuses a package lock whose
 sources have not been collected. Collect them again in the pull request that
 changes the package lock. Its own guest build supplies the artifact, even while
-that test fails.
+that test fails. Wait for that build to finish before pushing again, because a
+new push cancels it.
 
 ## Collect the package sources
 
@@ -87,14 +88,15 @@ sidecar from the guest artifact, which `Quality` keeps for 14 days. Pointing
 check it. The unpacked guest needs about 4.5 GB:
 
 ```sh
-gh run download QUALITY_RUN_ID --name microvm-linux-arm64-FULL_GUEST_COMMIT --dir guest-build
-(cd guest-build && sha256sum --check microvm-assets.tar.xz.sha256)
-mkdir guest-assets empty-source-cache
-tar -xJf guest-build/microvm-assets.tar.xz -C guest-assets
-cargo vendor --locked runtime-vendor
-python3 scripts/runtime_sources.py --assets guest-assets --repo-root . \
-  --rust-vendor runtime-vendor --input-dir empty-source-cache \
-  --source-sha FULL_GUEST_COMMIT --output runtime-sources.tar.xz
+W=artifacts/source-collection  # artifacts/ is ignored by Git
+mkdir -p "$W/guest-assets" "$W/empty-cache"
+gh run download QUALITY_RUN_ID --name microvm-linux-arm64-FULL_GUEST_COMMIT --dir "$W/guest-build"
+(cd "$W/guest-build" && sha256sum --check microvm-assets.tar.xz.sha256)
+tar -xJf "$W/guest-build/microvm-assets.tar.xz" -C "$W/guest-assets"
+cargo vendor --locked "$W/vendor"
+python3 scripts/runtime_sources.py --assets "$W/guest-assets" --repo-root . \
+  --rust-vendor "$W/vendor" --input-dir "$W/empty-cache" \
+  --source-sha FULL_GUEST_COMMIT --output "$W/runtime-sources.tar.xz"
 ```
 
 ## Use a reviewed lock
