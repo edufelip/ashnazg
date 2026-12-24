@@ -1004,3 +1004,68 @@ entries), keeps seeding and `service_write` shortcuts separate from UI-required
 steps, and reports `outcome_proven` and `route_proven` independently. All four
 tools run offline (`live_execution: "not_performed"`) and exit 0 on `passed`, 1
 on `failed`/`inconclusive`, and 2 on invalid input.
+
+## Select tests by feature, import lab matrices, budget overflow and track retry debt
+
+From a source checkout, suggest cases for a change using
+[feature-selection.json](../examples/ci/feature-selection.json), translate an
+exported cloud device matrix using
+[lab-import.json](../examples/ci/lab-import.json), compare the local queue with
+a budgeted remote job using
+[overflow-plan.json](../examples/ci/overflow-plan.json), or list retry debt using
+[retry-debt.json](../examples/ci/retry-debt.json):
+
+```sh
+python3 -B -m scripts.experience feature-selection examples/ci/feature-selection.json
+python3 -B -m scripts.experience lab-import examples/ci/lab-import.json
+python3 -B -m scripts.experience overflow-plan examples/ci/overflow-plan.json
+python3 -B -m scripts.experience retry-debt examples/ci/retry-debt.json
+```
+
+Only the first example exits 0. The other three contain unmet requirements,
+blocked scenarios and open debt on purpose, so they exit 1.
+
+`feature-selection` follows component imports to the screens and cases they
+affect, then adds prerequisites and mandatory cases. It runs in shadow mode and
+never changes required checks. It selects every case when the change is unknown
+or reaches a shared module, when the graph is absent, stale or has no revision to
+compare, or when the graph has a hole that could hide an affected case, such as a
+component without an import record or an excluded case without a screen.
+`mapping_gaps` names each hole. Pass `retained_full_results` from a complete run
+to detect failures the narrow selection would have missed. Partial results can
+still prove a miss, but never a `passed` audit.
+
+`lab-import` keeps the original entry IDs, order and unknown fields, and marks
+each expanded row `local_executable`, `needs_hardware`, `unsupported_locally` or
+`untranslatable`. The top-level `unsupported_locally` count covers every row that
+cannot run locally, whatever the reason. The tool never downgrades a
+physical-device case: list `physical_device` in `supported_hardware_features`
+only if you have one. An unknown required option blocks translation. So does
+requirement-like metadata at any depth: a field whose name starts with `require`,
+or a misplaced dimension such as `sdk` instead of `sdks`. Dimensions the export
+leaves out are listed in `unspecified_dimensions`. Local capabilities are matched
+one dimension at a time, so a `local_executable` row can still name a combination
+that no single local device supports.
+
+`overflow-plan` proposes a remote job only when the provider, rate card, export
+permission, consent, artifact allowlist and spending cap all check out. It
+compares the exact cost with the cap, and stays local when the declared
+uncertainty could exceed the cap or cancel the time saved. An omitted
+`uncertainty_s` counts as zero. Scenarios in one batch share one date, and each is
+checked against its own cap, not against a shared total. The tool never uploads,
+books or bills anything. The compact form has no export policy, so it always
+stays local.
+
+`retry-debt` keeps the first result of every case next to its retries, and
+separates planned replicas, infrastructure retries and recovered assertion
+failures. Importing the same run twice changes nothing. A gap in the attempt or
+replica numbers is reported as debt, but an import that drops the last attempt or
+replica looks complete, so import whole runs. A case stays in the report when its
+exception has expired, even if it never ran. A case whose latest result is
+skipped or missing is debt unless an active exception covers it. Runs have a date
+but no time, so when same-day results disagree the report shows the worst one.
+`window_days` flags recent failures and does not hide older ones. With no runs at
+all, the outcome is never `passed`.
+
+All four tools run offline (`live_execution: "not_performed"`) and exit 0 on
+`passed`, 1 on `failed`/`blocked`/`inconclusive`, and 2 on invalid input.
