@@ -1,6 +1,9 @@
 import contextlib
 import io
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -75,3 +78,34 @@ class ExperienceCliTests(unittest.TestCase):
             self.assertEqual(result["execution_kind"], "deterministic_verified_runner_replay")
             self.assertTrue(result["evidence_verified"])
             self.assertEqual(result["live_execution"], "not_performed")
+
+    def test_ci_planning_commands_map_outcomes_to_exit_codes(self):
+        examples = Path(__file__).resolve().parent.parent / "examples" / "ci"
+        with tempfile.TemporaryDirectory() as directory:
+            invalid = Path(directory) / "invalid.json"
+            invalid.write_text('{"schema": 1, "unknown_field": 1}', encoding="utf-8")
+            for command, expected in (("feature-selection", 0), ("lab-import", 1),
+                                      ("overflow-plan", 1), ("retry-debt", 1)):
+                with self.subTest(command=command):
+                    output, errors = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(output):
+                        code = main([command, str(examples / f"{command}.json")])
+                    result = json.loads(output.getvalue())
+                    self.assertEqual(code, expected)
+                    self.assertEqual(result["outcome"] == "passed", expected == 0)
+                    self.assertEqual(result["live_execution"], "not_performed")
+                    with contextlib.redirect_stderr(errors):
+                        self.assertEqual(main([command, str(invalid)]), 2)
+                    self.assertEqual(json.loads(errors.getvalue())["error"],
+                                     f"invalid {command} request")
+
+    def test_ci_planning_commands_reject_a_fifo_without_waiting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fifo = Path(directory) / "request.json"
+            os.mkfifo(fifo)
+            for command in ("feature-selection", "lab-import", "overflow-plan", "retry-debt"):
+                with self.subTest(command=command):
+                    result = subprocess.run(
+                        [sys.executable, "-B", "-m", "scripts.experience", command, str(fifo)],
+                        cwd=Path(__file__).resolve().parent.parent, capture_output=True, timeout=20)
+                    self.assertEqual(result.returncode, 2)

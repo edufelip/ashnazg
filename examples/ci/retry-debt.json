@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "as_of_date": "2026-12-24",
+  "window_days": 7,
+  "runs": [
+    {
+      "run_id": "ci-2026-12-18-01",
+      "run_date": "2026-12-18",
+      "build_lineage": "android-release-1.4",
+      "attempts": [
+        {
+          "attempt_id": "att-flaky-1",
+          "case_id": "checkout.submit",
+          "replica_index": 0,
+          "attempt_number": 1,
+          "attempt_kind": "initial",
+          "status": "failed",
+          "observation_ref": "runs/ci-2026-12-18-01/checkout-submit-a1.json"
+        },
+        {
+          "attempt_id": "att-flaky-2",
+          "case_id": "checkout.submit",
+          "replica_index": 0,
+          "attempt_number": 2,
+          "attempt_kind": "assertion_retry",
+          "status": "passed",
+          "observation_ref": "runs/ci-2026-12-18-01/checkout-submit-a2.json"
+        },
+        {
+          "attempt_id": "att-never-1",
+          "case_id": "settings.export",
+          "replica_index": 0,
+          "attempt_number": 1,
+          "attempt_kind": "initial",
+          "status": "failed",
+          "observation_ref": "runs/ci-2026-12-18-01/settings-export-a1.json"
+        },
+        {
+          "attempt_id": "att-exp-1",
+          "case_id": "profile.avatar",
+          "replica_index": 0,
+          "attempt_number": 1,
+          "attempt_kind": "initial",
+          "status": "error",
+          "observation_ref": "runs/ci-2026-12-18-01/profile-avatar-a1.json"
+        },
+        {
+          "attempt_id": "att-exp-2",
+          "case_id": "profile.avatar",
+          "replica_index": 0,
+          "attempt_number": 2,
+          "attempt_kind": "infra_retry",
+          "status": "passed",
+          "observation_ref": "runs/ci-2026-12-18-01/profile-avatar-a2.json"
+        }
+      ]
+    },
+    {
+      "run_id": "ci-2026-12-18-01",
+      "run_date": "2026-12-18",
+      "build_lineage": "android-release-1.4",
+      "attempts": [
+        {
+          "attempt_id": "att-flaky-1",
+          "case_id": "checkout.submit",
+          "replica_index": 0,
+          "attempt_number": 1,
+          "attempt_kind": "initial",
+          "status": "failed",
+          "observation_ref": "runs/ci-2026-12-18-01/checkout-submit-a1.json"
+        },
+        {
+          "attempt_id": "att-flaky-2",
+          "case_id": "checkout.submit",
+          "replica_index": 0,
+          "attempt_number": 2,
+          "attempt_kind": "assertion_retry",
+          "status": "passed",
+          "observation_ref": "runs/ci-2026-12-18-01/checkout-submit-a2.json"
+        }
+      ]
+    },
+    {
+      "run_id": "ci-2026-12-22-02",
+      "run_date": "2026-12-22",
+      "build_lineage": "android-release-1.4",
+      "attempts": [
+        {
+          "attempt_id": "att-flaky-rep-0",
+          "case_id": "checkout.submit",
+          "replica_index": 0,
+          "attempt_number": 1,
+          "attempt_kind": "initial",
+          "status": "passed",
+          "observation_ref": "runs/ci-2026-12-22-02/checkout-submit-r0-a1.json"
+        },
+        {
+          "attempt_id": "att-flaky-rep-1",
+          "case_id": "checkout.submit",
+          "replica_index": 1,
+          "attempt_number": 1,
+          "attempt_kind": "planned_replica",
+          "status": "passed",
+          "observation_ref": "runs/ci-2026-12-22-02/checkout-submit-r1-a1.json"
+        },
+        {
+          "attempt_id": "att-never-miss",
+          "case_id": "settings.export",
+          "replica_index": 0,
+          "attempt_number": 1,
+          "attempt_kind": "initial",
+          "status": "missing",
+          "observation_ref": "runs/ci-2026-12-22-02/settings-export-missing.json"
+        }
+      ]
+    }
+  ],
+  "exceptions": [
+    {
+      "case_id": "profile.avatar",
+      "build_lineage": "android-release-1.4",
+      "owner_alias": "team-profile",
+      "acknowledged_date": "2026-12-18",
+      "expires_on": "2026-12-24",
+      "reason": "Transient image decoder crash tracked as disk-full task-1"
+    }
+  ]
+}

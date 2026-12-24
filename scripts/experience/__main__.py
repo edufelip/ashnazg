@@ -270,6 +270,18 @@ def _parser() -> argparse.ArgumentParser:
     command = sub.add_parser("route-coverage", help="expose mixed UI, fixture setup, and service route coverage separately from outcome proof")
     command.add_argument("request", type=Path)
 
+    command = sub.add_parser("feature-selection", help="suggest cases reachable from changed components in shadow mode, expanding to full on any mapping gap")
+    command.add_argument("request", type=Path)
+
+    command = sub.add_parser("lab-import", help="translate an exported cloud device matrix into local, hardware-only, and untranslatable rows")
+    command.add_argument("request", type=Path)
+
+    command = sub.add_parser("overflow-plan", help="compare local queue time with a budgeted remote job without uploading or booking anything")
+    command.add_argument("request", type=Path)
+
+    command = sub.add_parser("retry-debt", help="track first failures, retries, and expiring exceptions without erasing the original result")
+    command.add_argument("request", type=Path)
+
     command = sub.add_parser("media-preview", help="project local media bounds onto platform safe areas and optional SVG")
     command.add_argument("request", type=Path)
     command.add_argument("--svg", type=Path, help="write an escaped, zero-network SVG safe-area overlay")
@@ -472,6 +484,10 @@ def main(argv: list[str] | None = None) -> int:
             "action-reconcile",
             "cost-per-goal",
             "route-coverage",
+            "feature-selection",
+            "lab-import",
+            "overflow-plan",
+            "retry-debt",
         }:
             if args.command == "split-plan":
                 from .split_plan import evaluate, load_request
@@ -483,8 +499,16 @@ def main(argv: list[str] | None = None) -> int:
                 from .action_reconcile import evaluate, load_request
             elif args.command == "cost-per-goal":
                 from .cost_per_goal import evaluate, load_request
-            else:
+            elif args.command == "route-coverage":
                 from .route_coverage import evaluate, load_request
+            elif args.command == "feature-selection":
+                from .feature_selection import evaluate, load_request
+            elif args.command == "lab-import":
+                from .lab_import import evaluate, load_request
+            elif args.command == "overflow-plan":
+                from .overflow_plan import evaluate, load_request
+            else:
+                from .retry_debt import evaluate, load_request
             try:
                 report = evaluate(load_request(args.request))
             except (ValueError, TypeError, RecursionError) as exc:
