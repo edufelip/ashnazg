@@ -34,9 +34,11 @@ removes superseded package files from its v3.22 repositories, so an older lock
 stops downloading and the guest build fails with HTTP 404. Run the proposal
 workflow again when that happens.
 
-`runtime/microvm/sources.lock.json` describes this snapshot. The release source
-sidecar checks that binding and refuses a package lock whose sources have not
-been collected, so collect them again whenever the package lock changes.
+`runtime/microvm/sources.lock.json` describes this snapshot. A test in `Quality`
+checks that binding, and the release source sidecar refuses a package lock whose
+sources have not been collected. Collect them again in the pull request that
+changes the package lock. Its own guest build supplies the artifact, even while
+that test fails.
 
 ## Collect the package sources
 
@@ -57,25 +59,42 @@ with these rules:
   - Archive members in a licence directory such as `LICENSES/`. In this snapshot
     the name search already finds all of them.
   - Recipe files whose text contains `copyright` or `licensed under`.
-- **Order:** groups by origin, then recipe files and sources by name, then
-  archive members in archive order. Notice candidates are numbered in that order.
+- **Order:** groups by origin. Within a group, recipe files by name, then sources
+  by name, then the members of each archive in archive order. Notice candidates
+  are numbered in that order.
+- **Source fields:** `url` is
+  `https://distfiles.alpinelinux.org/distfiles/v3.22/` plus the file name.
+  `initial_url` is the recipe's own URL without its query string, and
+  `initial_url_status` is its HTTP error, or `null`.
+- **Recipe fields:** for a changed group, `declared_sha512` is the value in the
+  APKBUILD and `declared_sha512_status` is `declared in the pinned APKBUILD`. A
+  file the APKBUILD does not list has `null` and `not declared in the pinned
+  APKBUILD`. Copy the shape of the other fields from an existing record.
 - **Recomputed:** `expected`, `collected_from`, `package_inputs` and the counts in
   `notice_evidence`.
-- **Carried over:** `supplements`, `archive_free_groups` and
-  `notice_empty_groups`. Review them if an origin in them changes, or if a changed
-  origin has no remote source or no notice candidate.
+- **Carried over:** `archive_free_groups` and `notice_empty_groups`. Review them if
+  an origin in them changes, or if a changed origin has no remote source or no
+  notice candidate.
+- **Also carried over:** `supplements`. They hold the MIT text for groups that
+  declare it but ship no licence file, and curl's licence for `mk-ca-bundle.pl` in
+  `ca-certificates`. Review them whenever `notice_empty_groups` or one of its
+  origins changes.
 
 `docs/evidence/runtime-source-collection-fc6a9e0/receipt.json` records what
 changed and how the result was checked. Before accepting a new lock, build the
-sidecar from the unpacked guest artifact. Pointing `--input-dir` at a new, empty
-directory makes it download every input again and check it:
+sidecar from the guest artifact, which `Quality` keeps for 14 days. Pointing
+`--input-dir` at a new, empty directory makes it download every input again and
+check it. The unpacked guest needs about 4.5 GB:
 
 ```sh
-cargo vendor --locked /tmp/runtime-vendor
-mkdir /tmp/empty-source-cache
+gh run download QUALITY_RUN_ID --name microvm-linux-arm64-FULL_GUEST_COMMIT --dir guest-build
+(cd guest-build && sha256sum --check microvm-assets.tar.xz.sha256)
+mkdir guest-assets empty-source-cache
+tar -xJf guest-build/microvm-assets.tar.xz -C guest-assets
+cargo vendor --locked runtime-vendor
 python3 scripts/runtime_sources.py --assets guest-assets --repo-root . \
-  --rust-vendor /tmp/runtime-vendor --input-dir /tmp/empty-source-cache \
-  --source-sha FULL_GUEST_COMMIT --output /tmp/runtime-sources.tar.xz
+  --rust-vendor runtime-vendor --input-dir empty-source-cache \
+  --source-sha FULL_GUEST_COMMIT --output runtime-sources.tar.xz
 ```
 
 ## Use a reviewed lock

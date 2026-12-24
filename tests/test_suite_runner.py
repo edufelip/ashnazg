@@ -237,7 +237,7 @@ class RunnerTests(unittest.TestCase):
                 if case_id == "case2":
                     case2_started.set()
                 elif case_id == "case0":
-                    # Stay stalled until case2 starts, however slow the disk is.
+                    # Stay stalled until case2 starts. A slow disk gets up to 10 s.
                     overlapped.append(case2_started.wait(10))
                 return super().perform(case, cancelled)
 
