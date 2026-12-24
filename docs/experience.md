@@ -46,6 +46,51 @@ to substitute any actor, collection, string or integer key, and route. Every
 result is explicitly marked `simulated: true`, `live_backend: false`, and
 `live_execution: "not_performed"`.
 
+## Propose a project profile
+
+Read a checkout and propose its application IDs, launch activity, and build and
+test commands. Nothing in the project is run.
+
+```sh
+python3 -B -m scripts.experience project-profile examples/adoption/project-profile-gradle
+python3 -B -m scripts.experience project-profile examples/adoption/project-profile-gradle --variant northTrialDebug
+python3 -B -m scripts.experience project-profile examples/adoption/project-profile-expo --variant previewDebug --out /tmp/field-notes.json
+```
+
+The first command lists every candidate and exits 1, because nothing was
+selected. The other two select one variant and exit 0.
+[`project-profile.expected.json`](../examples/adoption/project-profile.expected.json)
+lists the launch targets of both examples.
+
+- `--variant` takes a full variant name, a flavor or a build type, spelled
+  exactly. If several variants match, none is selected. Add `--module :app` when
+  the project has more than one app.
+- Commands are argument lists for the `cwd` shown next to them, never shell text.
+- `--out` saves the selected profile and refuses an existing file.
+
+A value is proposed only when the files state it literally. Everything else is
+listed under `review` with its file, a line for scripts, and the fields it
+withholds. This includes computed values, included scripts, version catalogs, several
+launch activities, and flavor or build type manifests that can change the launch
+activity.
+
+It reads `settings.gradle`, `build.gradle` (Groovy and Kotlin),
+`AndroidManifest.xml`, `package.json` and `app.json`. Links, dot folders, `build`
+and `node_modules` are not followed. `gradle.properties`, `local.properties` and
+`.env` files are never opened.
+
+**Check these yourself.** The profile cannot see:
+
+- manifests inside dependencies, which can add another launcher activity
+- variants or values that a published plugin adds. A plugin that was not checked
+  is listed as `other_plugin`, but does not block the profile.
+- helpers called from `buildSrc` (listed as `project_build_code`)
+- Gradle init scripts and command-line properties
+
+An Expo project without an `android` folder gives only the package from
+`app.json`, for review. Create the native project first to get variants and
+commands.
+
 ## Normalize external test results
 
 Import a Detox, Maestro or XCTest report into one versioned sidecar without
@@ -97,6 +142,51 @@ Without `executions`, a Detox import is at best `inconclusive`.
   and report paths must be safe relative paths.
 - Pass `--out PATH` to save the sidecar. It must be outside a native bundle
   directory.
+
+## Import a Maestro or agent-device flow
+
+Translate a small, literal part of a Maestro or agent-device flow into an Ashnazg
+flow. The source is read as text and never run.
+
+```sh
+python3 -B -m scripts.experience import-flow examples/flows/flow-import-maestro.yaml --from maestro-yaml --source-version 2.14.0 --case-id parcels.add --text
+python3 -B -m scripts.experience import-flow examples/flows/flow-import-agent-device.ad --from agent-device-ad --source-version 0.22.13 --case-id queue.start --out /tmp/queue-start.json
+python3 -B -m scripts.experience import-flow examples/flows/flow-import-blocked.yaml --from maestro-yaml --source-version 2.14.0 --case-id parcels.blocked --text
+```
+
+The first two exit 0. The third exits 1. It has a script and an unsupported wait
+between valid steps, so no flow is produced. The preview still shows every source
+step with its line number.
+
+**One unsupported step blocks the whole flow.** A shorter flow could pass where the
+original fails.
+
+| Source | Imported |
+| --- | --- |
+| Maestro 2.14.0 | `tapOn`, `assertVisible`, `assertNotVisible`, `takeScreenshot`, and `inputText` directly after a literal `tapOn` |
+| agent-device 0.22.13 | `press` or `click` with one `id=`, `wait` and `wait absent` with one `id=` and a timeout, and `screenshot NAME.png` |
+
+Everything else blocks, including options, regular expressions, `${...}`,
+scripts, `openLink`, `fill`, and steps that look like they contain a credential.
+Another source version also blocks, because its meaning was not checked.
+
+These parts are kept exactly: the order of steps, IDs, text, typed values,
+screenshot names and agent-device `wait` timeouts. These parts change, and
+`differences` lists them for each step:
+
+- Matching is stricter. Both tools ignore letter case, and the flow does not.
+- Maestro has no timeout in the file. Assertions get its documented 7 seconds.
+- `tapOn` followed by `inputText` becomes one `text` step.
+- A check that something is absent becomes weaker, so it blocks. Add
+  `--accept absence_is_weaker` to import it anyway.
+
+A flow from `export-maestro` can be imported again with the same operations,
+targets and values. Step IDs and timeouts are not in the exported file, so they are
+not restored. Text that Maestro reads as a regular expression, such as
+`Total (3)`, blocks.
+
+Import checks only the translation. It does not show that the flow passes on a
+device.
 
 ## Audit fixture screens for missing labels
 

@@ -317,7 +317,7 @@ class ScriptedRunTests(unittest.TestCase):
             request(workspace(build={"argv": "make && rm"})), request(workspace(test={"argv": []})),
             request(workspace(build={"argv": ["a\0b"]})), request(workspace(build_covers="everything")),
             request(workspace(ignore_paths=["src"])), request(workspace(layout={"nope": []})),
-            request(workspace(build={"argv": ["tool", "Authorization: Bearer abcdefghijklmnop"]})),
+            request(workspace(build={"argv": ["tool", "Authorization: Bearer " + "abcdefgh" * 2]})),
             request(workspace("a", root="/w"), workspace("b", root="/w", source_roots=["src/inner"])),
         ]
         missing = workspace()

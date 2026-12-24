@@ -6,12 +6,12 @@ Import a narrow Maestro or agent-device subset and list every unsupported timing
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Later |
 | Effort | M · 4–10 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-24 |
+| Evidence | [tests/test_experience_flow_import.py](../../tests/test_experience_flow_import.py) |
 
 **Required when implementing O06.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -44,19 +44,19 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/experience/flow_import.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
-2. [ ] In `tests/test_experience_flow_import.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Start with literal Maestro ID taps and visibility assertions. Add a separate adapter for a documented agent-device subset. Use a safe parser and refuse executable tags, includes, interpolation or scripts.
-4. [ ] Map each input command to one or more stable step IDs or an unsupported entry with line number. Preserve assertion ordering, exact text and timing semantics. Reject lossy conversion before execution.
-5. [ ] Pass supported output through parse_flow and resolve_flow. Compare with an equivalent manually authored fixture and round-trip the portable subset with export_maestro.
-6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+1. [x] Create `scripts/experience/flow_import.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
+2. [x] In `tests/test_experience_flow_import.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [x] Start with literal Maestro ID taps and visibility assertions. Add a separate adapter for a documented agent-device subset. Use a safe parser and refuse executable tags, includes, interpolation or scripts.
+4. [x] Map each input command to one or more stable step IDs or an unsupported entry with line number. Preserve assertion ordering, exact text and timing semantics. Reject lossy conversion before execution.
+5. [x] Pass supported output through parse_flow and resolve_flow. Compare with an equivalent manually authored fixture and round-trip the portable subset with export_maestro.
+6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
 
-- [ ] **Acceptance** · A flow with an unsupported script cannot become a passing shorter flow. A basic supported flow preserves all assertions.
-- [ ] **Failure case** · A script between two valid taps or an unsupported wait must block the entire executable output while preserving a readable preview of all source steps.
-- [ ] **[Project independence](../README.md#project-independence)** · Use new package IDs and selectors. The importer must accept the supported subset without requiring any registered app profile.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · A flow with an unsupported script cannot become a passing shorter flow. A basic supported flow preserves all assertions.
+- [x] **Failure case** · A script between two valid taps or an unsupported wait must block the entire executable output while preserving a readable preview of all source steps.
+- [x] **[Project independence](../README.md#project-independence)** · Use new package IDs and selectors. The importer must accept the supported subset without requiring any registered app profile.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_flow_spec.py).
 
@@ -68,6 +68,16 @@ python3 -B -m unittest -v tests.test_flow_spec
 ## Progress log
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+- **2026-12-24** · Added `scripts/experience/flow_import.py`, its tests, and four `examples/flows/flow-import*` files. It reads two pinned formats: Maestro 2.14.0 YAML and agent-device 0.22.13 `.ad` scripts. Any other version blocks.
+  - Rule: an imported step must not be able to pass where the source step would have failed. A stricter step is listed as a difference. Anything else is a loss, and one loss withholds the whole flow.
+  - Red step: the tests failed with `ModuleNotFoundError: No module named 'scripts.experience.flow_import'`.
+  - Green step: `python3 -B -m unittest -v tests.test_experience_flow_import` → 27 tests OK in 0.03 s. `python3 -B -m unittest -v tests.test_flow_spec` passed, together with the replay and duplicate-fetch suites (34 tests).
+  - Lossless: step order, IDs, text, typed values, screenshot names and agent-device `wait` timeouts. Maestro files hold no timeouts, so assertions get the documented 7 seconds.
+  - Round trip with `export_maestro`: operations, targets and values survive, and exporting again gives the same YAML. Timeouts and step IDs are not in the exported file. Absence checks need `absence_is_weaker`. Exported text that Maestro reads as a regular expression, such as `Total (3)`, is refused.
+  - The YAML reader was compared with PyYAML 6.0.3 on about 554,600 random sources. It accepted 21,051 and read all of them the same way. An earlier run had found that a bare `<<` was accepted. That is fixed and tested.
+  - Removing each of the 37 refusals in turn breaks a test, except one that the next check repeats.
+- **Not covered** · Neither Maestro nor agent-device was run, and no imported flow ran on a device (`live_execution: "not_performed"`). Their behavior was taken from the documentation and source of the pinned versions. The `import-flow` command is covered by `tests/test_experience_cli.py`.
 
 ## References
 
