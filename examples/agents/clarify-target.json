@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "scenarios": [
+    {
+      "id": "duplicate-ana-clarify",
+      "description": "Two available customers named Ana require one bounded non-sensitive question.",
+      "request": {
+        "schema": 1,
+        "case_id": "customer-duplicate-ana",
+        "snapshot_id": "snap-100",
+        "generation": 1,
+        "sensitive_fields": ["tax_code"],
+        "goal": {
+          "label": "Ana"
+        },
+        "candidates": [
+          {
+            "id": 3,
+            "label": "Ana",
+            "available": true,
+            "enabled": true,
+            "row_key": "cust-row-3",
+            "attributes": {
+              "city": "Porto",
+              "account_ref": "ACC-003",
+              "tax_code": {"value": "TAX-SECRET-333", "sensitive": true}
+            }
+          },
+          {
+            "id": 8,
+            "label": "Ana",
+            "available": true,
+            "enabled": true,
+            "row_key": "cust-row-8",
+            "attributes": {
+              "city": "Lisbon",
+              "account_ref": "ACC-008",
+              "tax_code": {"value": "TAX-SECRET-888", "sensitive": true}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "unique-account-ref",
+      "description": "A unique stable account reference resolves directly without asking a question.",
+      "request": {
+        "schema": 1,
+        "case_id": "customer-unique-ref",
+        "snapshot_id": "snap-101",
+        "generation": 1,
+        "goal": {
+          "constraints": {
+            "account_ref": "ACC-008"
+          }
+        },
+        "candidates": [
+          {
+            "id": 3,
+            "label": "Ana",
+            "available": true,
+            "enabled": true,
+            "row_key": "cust-row-3",
+            "attributes": {
+              "city": "Porto",
+              "account_ref": "ACC-003"
+            }
+          },
+          {
+            "id": 8,
+            "label": "Ana",
+            "available": true,
+            "enabled": true,
+            "row_key": "cust-row-8",
+            "attributes": {
+              "city": "Lisbon",
+              "account_ref": "ACC-008"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "unavailable-account",
+      "description": "A matching account that is unavailable refuses without asking a question.",
+      "request": {
+        "schema": 1,
+        "case_id": "customer-unavailable",
+        "snapshot_id": "snap-102",
+        "generation": 1,
+        "goal": {
+          "constraints": {
+            "account_ref": "ACC-099"
+          }
+        },
+        "candidates": [
+          {
+            "id": 99,
+            "label": "Ana",
+            "available": false,
+            "enabled": true,
+            "row_key": "cust-row-99",
+            "attributes": {
+              "city": "Braga",
+              "account_ref": "ACC-099"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

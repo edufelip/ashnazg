@@ -96,6 +96,7 @@ Benchmarks compare persistent RPC with stock adb XML dump and screenshot command
 - [Check provider capability eligibility and preview campaign media locally](docs/experience.md#check-provider-capability-eligibility-and-preview-campaign-media-locally)
 - [Isolate account workspaces and audit legacy runner retirement readiness](docs/experience.md#isolate-account-workspaces-and-audit-legacy-runner-retirement-readiness)
 - [Verify map viewport results, version fixture people and check target reachability](docs/experience.md#verify-map-viewport-results-version-fixture-people-and-check-target-reachability)
+- [Group repeated failures, clarify ambiguous targets and detect localization clipping](docs/experience.md#group-repeated-failures-clarify-ambiguous-targets-and-detect-localization-clipping)
 - [Test whether a navigation detour changes the result](docs/experience.md#check-a-navigation-detour)
 - [Explore an offline app fixture with an action budget](docs/experience.md#explore-an-offline-fixture)
 - [Explore a disposable Android fixture with a scoped lease](docs/experience.md#explore-a-live-android-fixture)
