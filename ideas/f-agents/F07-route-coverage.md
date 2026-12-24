@@ -11,7 +11,7 @@ Label each step by whether it used a UI control, fixture helper or service API. 
 | Effort | M · 4–10 days |
 | Version added | v0.4.0 |
 | Date added | 2026-12-24 |
-| Evidence | [tests/test_experience_route_coverage.py](../../tests/test_experience_route_coverage.py) |
+| Evidence | [Tests](../../tests/test_experience_route_coverage.py) · [Live check](../../scripts/android_notes.py) |
 
 **Required when implementing F07.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -53,7 +53,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 2. [x] In `tests/test_experience_route_coverage.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
 3. [x] Extend an opt-in assertion companion file with required route such as ui, fixture_setup or service_read. Validate step IDs against the frozen flow and reject unknown routes.
 4. [x] Record route at the actual adapter boundary, never from an agent claim. Keep data seeding distinct from user input. Compare route and outcome as separate dimensions.
-5. [ ] Make a direct service write and a real Save tap reach the same final fixture state. Show which route was used for each goal and reject shortcuts in UI-required cases.
+5. [x] Make a direct service write and a real Save tap reach the same final fixture state. Show which route was used for each goal and reject shortcuts in UI-required cases.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
 
 ## Verification
@@ -79,6 +79,18 @@ Append dated entries here as work proceeds. Include the next unfinished step or 
 ### 2026-12-24 · Release review · v0.4.0
 
 Reopened step 5. Both routes are synthetic records. No Save button was tapped. Next: record a real tap and a service write that reach the same fixture state.
+
+### 2026-12-24 · Live fixture · Unreleased
+
+```sh
+python3 -B -m scripts.android_notes --live --check route_coverage
+```
+
+Closed step 5. On an Android 15 (API 35) emulator a real Save tap and a direct
+service write reached the same state: one commit for A's note 17, the same
+text on screen and in the app's database, and nothing pending. The driver
+recorded each route where it acted. The tap proved the Save goal. The service
+write proved the outcome but not the button, so its run failed.
 
 ## References
 

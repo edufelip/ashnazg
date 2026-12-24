@@ -11,7 +11,7 @@ Repeat a task after opening and closing an independent panel. Its business resul
 | Effort | M · 4–10 days |
 | Version added | v0.4.0 |
 | Date added | 2026-12-22 |
-| Evidence | [Tests](../../tests/test_experience_detour_invariant.py) |
+| Evidence | [Tests](../../tests/test_experience_detour_invariant.py) · [Live check](../../scripts/android_notes.py) |
 
 **Required when implementing E02.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -55,7 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 4. [x] Run the original sequence once and a second with open Help and Back inserted. Compare draft text, applied filters and result IDs only after both return to the same logical state.
 5. [x] Save seed, inserted actions and first differing field.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
-7. [ ] Repeat against a debug test app before classifying the candidate as an app defect.
+7. [x] Repeat against a debug test app before classifying the candidate as an app defect.
 
 ## Verification
 
@@ -86,6 +86,18 @@ result IDs changed from [2, 7] to [1, 8]. Preserving the filter passed.
 The same evaluator detected a changed draft on return from an editor
 preview. Dataset drift remained inconclusive. These results cover
 disposable in-memory fixtures. No live debug build was tested.
+
+### 2026-12-24 · Live fixture · Unreleased
+
+```sh
+python3 -B -m scripts.android_notes --live --check detour
+```
+
+On an Android 15 (API 35) emulator the search for "coat" and "blue" returned
+notes 32 and 37 at seed 31, with and without opening Help. With
+`help-resets-filter` the filter changed to red first, and the results became
+31 and 38. Both lists have two items, so a count would not have caught it.
+The detour evaluator received the recorded screens and made both decisions.
 
 ## References
 

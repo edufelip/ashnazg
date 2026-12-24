@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "run_id": "commit-disconnect-example",
+  "allow_live_execution": false,
+  "edit": {"id": "E", "type": "save_note", "resource_key": 17, "value": "draft-E"},
+  "fault": "disconnect_after_commit",
+  "reconnect": true,
+  "deadline_ms": 2000
+}
