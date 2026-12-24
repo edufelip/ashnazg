@@ -34,9 +34,31 @@ removes superseded package files from its v3.22 repositories, so an older lock
 stops downloading and the guest build fails with HTTP 404. Run the proposal
 workflow again when that happens.
 
-`runtime/microvm/sources.lock.json` still describes the previous snapshot. The
-release source sidecar checks that binding and refuses this lock until the
-source collection is repeated for it. Do that before preparing a release.
+`runtime/microvm/sources.lock.json` describes this snapshot. The release source
+sidecar checks that binding and refuses a package lock whose sources have not
+been collected, so collect them again whenever the package lock changes.
+
+## Collect the package sources
+
+The repository has no collection script. The current source lock was collected
+against the guest from [run 51637958798](https://github.com/edufelip/ashnazg/actions/runs/51637958798)
+with these rules:
+
+- **Groups:** `runtime-components.json` in the guest artifact gives the installed
+  packages, their origins and their `aports` commits.
+- **Recipes:** every file in the origin's `aports` directory at that commit.
+- **Sources:** every remote file in the recipe's `source`, downloaded from
+  `distfiles.alpinelinux.org` and checked against the recipe's SHA-512.
+- **Notices:** archive members, or single-file sources, whose file name has
+  `license`, `licence`, `copying`, `copyright`, `notice` or `authors` in any case
+  with no letter or digit next to it, and recipe files that contain `copyright`
+  or `licensed under`. This finds candidates. It does not establish that the
+  notices are complete.
+
+`docs/evidence/runtime-source-collection-fc6a9e0/receipt.json` records what
+changed and how the result was checked. Before accepting a new lock, build the
+sidecar with `scripts/runtime_sources.py` and an empty `--input-dir`, which
+downloads every input again and checks it.
 
 ## Use a reviewed lock
 

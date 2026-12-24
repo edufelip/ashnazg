@@ -179,8 +179,8 @@ class RuntimeSourcesTests(unittest.TestCase):
     def test_checked_lock_retains_expected_actual_guest_evidence(self):
         lock = json.loads(Path("runtime/microvm/sources.lock.json").read_text())
         self.assertEqual(lock["expected"], {"packages": 142, "groups": 47,
-                                            "source_inputs": 61, "recipe_files": 308})
-        self.assertEqual(len(lock["notice_candidates"]), 1119)
+                                            "source_inputs": 61, "recipe_files": 333})
+        self.assertEqual(len(lock["notice_candidates"]), 1118)
         self.assertEqual(len(lock["notice_empty_groups"]), 4)
         ncurses = next(record for record in lock["source_inputs"] if record["origin"] == "ncurses")
         self.assertEqual(ncurses["initial_url_status"], 404)
