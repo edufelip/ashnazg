@@ -145,14 +145,30 @@ is lost. Set `JEST_JUNIT_UNIQUE_OUTPUT_NAME=true`, list the files in
 `report_paths` with the oldest first, and set `executions` to their number.
 Without `executions`, a Detox import is at best `inconclusive`.
 
+**Jest's own retries are invisible.** `jest.retryTimes` repeats a test inside one
+execution, and jest-junit writes only its last result. The import cannot show
+that an earlier try failed.
+
 - An empty selection, an empty report, a skipped case, a missing attempt or a
-  runner-ID collision gives `coverage: incomplete`.
+  runner-ID collision gives `coverage: incomplete`. The same name twice in one
+  JUnit file is a collision, because one file holds one attempt.
+- A test name with quotes, commas, accents or a word such as "password" is not
+  copied into the result. It becomes a fixed ID such as `name-3f2a9c0d1e4b5a67`.
+  In `case_map` you can use either the original name or that ID.
+- jest-junit lists a `test.todo` like a pass but leaves it out of the suite's
+  total. Such a case is `inconclusive`.
+- An Apple test passes only if its own result is `Passed`, whatever its
+  repetitions, arguments or configurations say.
 - Unknown statuses, unknown Apple node types and results from more than one Apple
   destination are never counted as passes.
 - Missing cleanup stays `unknown`, and an import is never a verified native pass
   (`native_verified: false`).
 - Each report is limited to 1 MiB, XML DTD and entity declarations are rejected,
   and report paths must be safe relative paths.
+- These rules are stricter than in v0.4.0: a failure in a test you did not plan
+  makes the import `failed` even if the runner exited 0, and a JUnit file is
+  rejected if its suites are nested or announce more tests, failures or errors
+  than they list.
 - Pass `--out PATH` to save the sidecar. It must be outside a native bundle
   directory.
 
@@ -239,8 +255,12 @@ python3 -B -m scripts.native_audit examples/accessibility/native-audit-live.json
   nothing was found.
 - An audit that was skipped, failed, cut off or could not be read is `untested`
   or `failed`, never clean. Add `required_rules` to say which rules must have run.
-- `not_run_rules` lists the checks that looked at nothing. On Android this
-  includes the contrast checks.
+- On Android `not_run_rules` lists the checks that looked at nothing, for example
+  the contrast checks and `ClickableSpanCheck` on current versions.
+- On iOS `evaluated_rules` lists what was requested. Apple does not say whether a
+  rule found anything to look at.
+- `cleanup` is `verified` only if neither the test nor the audited app is still
+  running.
 - The same missing label on Android and iOS stays two findings. Only records with
   the same rule, target, platform and state are merged.
 - `human_review` is always `not_performed`. Automated rules cannot replace a
@@ -542,10 +562,10 @@ every defect is caught for the expected reason.
 
 | Check | Healthy case | Defects it must catch |
 | --- | --- | --- |
-| `durable_result` | The saved note is still there after the app is stopped | The app says "Saved" but drops the write. The save deletes another person's note |
-| `commit_disconnect` | One edit survives a cut before or after the service commits | The edit is committed twice. The pending mark never clears |
+| `durable_result` | The saved text is in the app's data, and a new process shows it | The app says "Saved" but drops the write. The save deletes another person's note |
+| `commit_disconnect` | One edit survives a cut before or after the service commits, in the service, the app's data and on screen | The edit is committed twice. The pending mark never clears |
 | `process_restore` | A draft returns after Android kills the app in the background | The wrong owner, a lost draft or an unwanted submission |
-| `detour` | Opening Help does not change the search | Help resets a filter |
+| `detour` | The search finds the two blue coats, also after opening Help | Help resets a filter |
 | `route_coverage` | A real Save tap proves the button | A direct service write reaches the same data but does not |
 
 Build the APKs, select a disposable emulator and run:
@@ -559,7 +579,8 @@ python3 -B -m scripts.android_notes --live --output artifacts/live-notes
 This installs the agent and the fixture on that device and clears the
 fixture's data. Add `--check detour` to run one check. It exits 0 when every
 case matches, and 1 otherwise. `live-notes.json` holds the evidence for each
-case.
+case. If a check stops, the file keeps the finished ones and has the status
+`stopped`.
 
 The driver taps each control once and requires new text on screen. It never
 repeats an input. Stored data comes from a copy of the app's database, read on

@@ -117,7 +117,25 @@
       "sanitized": [
         "replaced the absolute path of the temporary app copy with APP_ROOT"
       ],
-      "sha256": "dfa99a27c4a52ea8b09c06adb2ade191f62359a476afbb999108be61aa3157f3"
+      "sha256": "dfa99a27c4a52ea8b09c06adb2ade191f62359a476afbb999108be61aa3157f3",
+      "note": "The fixture test was one line shorter in the other Detox runs, so a stack trace here says line 15 where theirs say line 14."
+    },
+    {
+      "file": "real/jest-edge-cases.xml",
+      "kind": "real",
+      "tool": {
+        "name": "Jest + jest-junit, without Detox",
+        "version": "29.7.0 + 17.0.0"
+      },
+      "command": "JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true jest --runInBand",
+      "runner_exit_code": 1,
+      "device": "none; plain Node.js 22 tests",
+      "why": "Shows what Detox's reporter writes for names with quotes or backticks, two tests with one name, a test.todo, a failed afterAll hook and a file that cannot load.",
+      "captured": "2026-12-24",
+      "sanitized": [
+        "replaced the absolute path of the temporary folder with APP_ROOT"
+      ],
+      "sha256": "e6412153f4ff7ec55b7ab3cad4bf009f9086541c0d129a10359803d7fdc8a98a"
     },
     {
       "file": "real/xcresult-tests.json",
@@ -143,9 +161,9 @@
       "sha256": "5e2f91695e1592076904b5082879b4981a5f16fb71b1ffd934a63c3c42184154"
     },
     {
-      "file": "synthetic/junit-single-file-retry.xml",
+      "file": "synthetic/junit-same-name-twice.xml",
       "kind": "synthetic",
-      "why": "Lists both attempts of a retried test in one file. Neither Detox nor Maestro writes reports like this, but other JUnit writers do.",
+      "why": "Lists one name twice in one file, first failed and then passed. A Detox or Maestro file holds one attempt, so these are two tests and never a recovered retry.",
       "sha256": "a9842b8271ff210ef8f4be59ca57b84881702912d317dde375363a2fe74dab9e"
     }
   ]
