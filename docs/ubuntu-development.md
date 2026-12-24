@@ -138,22 +138,25 @@ retains its previous default and accepts `--fps 30|60` and `--state-dir`.
 
 ### Upgrade a retained session
 
-Packages from different releases are signed with different debug keys. A
-session that keeps its data in `--state-dir` still has the old agent and
-fixture installed, so `adb install -r` fails and the new package does not
-start. Remove both test packages first. The other apps and their data stay.
+Packages from different releases are signed with different debug keys, and so
+are local source builds. A session that keeps its data in `--state-dir` still
+has the old agent and fixture installed, so `adb install -r` fails and the new
+package does not start. Remove both test packages first. The other apps and
+their data stay.
 
-1. Start the session once more with the **previous** release directory and the
-   same `--state-dir`.
-2. While it runs, remove the packages from another terminal. Use the session's
-   ADB port.
+1. Start the session once more the way you last started it, with the same
+   `--state-dir` and the **previous** release directory or source build.
+2. In another terminal, wait until `adb forward --list` shows a `tcp:7777` entry
+   for the session's address. The session reinstalls both packages before that
+   point.
+3. Remove the packages, with the agent last. Use the session's ADB port.
 
    ```sh
-   adb -s 127.0.0.1:15575 uninstall dev.ashnazg.agent
    adb -s 127.0.0.1:15575 uninstall dev.ashnazg.fixture
+   adb -s 127.0.0.1:15575 uninstall dev.ashnazg.agent
    ```
 
-3. Stop the session with Ctrl-C and start it with the new release directory.
+4. Stop the session with Ctrl-C and start it with the new release directory.
 
 ### Install a real app
 
