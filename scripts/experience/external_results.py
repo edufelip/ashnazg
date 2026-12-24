@@ -68,6 +68,21 @@ def _safe_runner_id(value: Any) -> str:
     return value
 
 
+def _runner_id(value: Any) -> str:
+    """Return a runner's own test name, or a stable stand-in if a report must not repeat it.
+
+    Ordinary names hold quotes and commas, or words such as "password". One name is no reason to
+    reject every other result, so it is replaced by a digest that `case_map` can still match.
+    """
+
+    try:
+        return _safe_runner_id(value)
+    except ValueError:
+        if not isinstance(value, str) or not value.strip():
+            raise
+        return f"name-{sha(value.encode('utf-8'))[:16]}"
+
+
 def _safe_failure_type(value: Any) -> str | None:
     if value is None:
         return None
@@ -105,6 +120,7 @@ def _parse_junit(raw_bytes: bytes, *, runner: str) -> list[dict[str, Any]]:
         raise ValueError("expected <testsuite> or <testsuites> root element")
 
     records: list[dict[str, Any]] = []
+    instant: set[int] = set()
     for suite in suites:
         if suite.find("testsuite") is not None:
             raise ValueError("nested JUnit test suites are not supported")
@@ -119,8 +135,8 @@ def _parse_junit(raw_bytes: bytes, *, runner: str) -> list[dict[str, Any]]:
                 primary = f"{classname}::{name}" if classname and name else (name or classname)
             if not primary:
                 raise ValueError("JUnit testcase requires name or id")
-            runner_case_id = _safe_runner_id(primary)
-            aliases = [candidate for candidate in (runner_case_id, raw_id, name) if candidate]
+            runner_case_id = _runner_id(primary)
+            aliases = [_runner_id(candidate) for candidate in (primary, raw_id, name) if candidate]
             failure = case.find("failure")
             error = case.find("error")
             skipped = case.find("skipped")
@@ -145,22 +161,35 @@ def _parse_junit(raw_bytes: bytes, *, runner: str) -> list[dict[str, Any]]:
                     status = expected
                 elif expected == "passed":
                     raise ValueError("Maestro flow status contradicts its result element")
+            if re.fullmatch(r"0+(\.0+)?", case.get("time") or ""):
+                instant.add(len(records))
+            # One file holds one attempt. The same name twice is two tests, not a retry.
             records.append(
                 {
                     "runner_case_id": runner_case_id,
                     "aliases": aliases,
                     "status": status,
-                    "attempt": None,
+                    "attempt": 1,
                     "replica": 0,
                     "failure_type": failure_type,
                 }
             )
-        _check_declared_counts(suite, records[before:])
+        listed = records[before:]
+        uncounted = _uncounted_passes(suite, listed)
+        passes = [index for index, record in enumerate(listed, before) if record["status"] == "passed"]
+        never_ran = [index for index in passes if index in instant]
+        for index in (never_ran if len(never_ran) == uncounted else passes) if uncounted else ():
+            records[index]["status"] = "unknown"
     return records
 
 
-def _check_declared_counts(suite: ET.Element, records: list[dict[str, Any]]) -> None:
-    """A suite that announces more cases or failures than it lists is cut off or misread."""
+def _uncounted_passes(suite: ET.Element, records: list[dict[str, Any]]) -> int:
+    """Return how many listed cases the suite's own totals leave out although they show no failure.
+
+    jest-junit lists a `test.todo` like a pass and does not count it. It also lists a failed
+    `afterAll` hook without counting it, which already reads as a failure. A suite that announces
+    more than it lists is cut off or misread.
+    """
 
     def declared(name: str) -> int | None:
         raw = suite.get(name)
@@ -170,17 +199,22 @@ def _check_declared_counts(suite: ET.Element, records: list[dict[str, Any]]) -> 
             raise ValueError("JUnit suite counts must be non-negative integers")
         return int(raw)
 
-    tests, failures = declared("tests"), declared("failures")
-    if tests is not None and tests != len(records):
-        raise ValueError("JUnit suite test count does not match its listed cases")
-    if failures is not None and failures > sum(record["status"] in _FAILED for record in records):
+    tests, failures, errors = declared("tests"), declared("failures"), declared("errors")
+    failed = sum(record["status"] in _FAILED for record in records)
+    announced = failed if failures is None else failures + (errors or 0)
+    if tests is not None and tests > len(records):
+        raise ValueError("JUnit suite declares cases it does not list")
+    if announced > failed or (errors or 0) > failed:
         raise ValueError("JUnit suite declares failures it does not list")
+    return 0 if tests is None else max(0, len(records) - tests - (failed - announced))
 
 
 def _started_at(raw_bytes: bytes) -> str | None:
     """Earliest suite timestamp of an already parsed JUnit report."""
     stamps = [suite.get("timestamp") or "" for suite in ET.fromstring(raw_bytes).iter("testsuite")]
-    return min((stamp for stamp in stamps if re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", stamp)), default=None)
+    # jest-junit writes 1970-01-01 for a suite that never started.
+    return min((stamp for stamp in stamps if re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", stamp)
+                and not stamp.startswith("1970-01-01")), default=None)
 
 
 def _parse_xctest(raw_bytes: bytes) -> list[dict[str, Any]]:
@@ -238,8 +272,15 @@ def _xcresult_node(value: Any, depth: int, budget: list[int]) -> tuple[str, str,
     return kind, name, _XCRESULT_STATUSES[result], children
 
 
+def _worst(*statuses: str) -> str:
+    return min(statuses, key=_XCRESULT_WORST_FIRST.index)
+
+
 def _xcresult_attempts(value: dict[str, Any], depth: int, budget: list[int]) -> list[tuple[int, str]]:
-    """Return (attempt, status) pairs. Several arguments share one attempt and the worst result wins."""
+    """Return (attempt, status) pairs. Several arguments share one attempt and the worst result wins.
+
+    A node's children never outvote it: its last attempt is at most as good as its own result.
+    """
 
     _, _, status, children = _xcresult_node(value, depth, budget)
     nested = []
@@ -253,13 +294,15 @@ def _xcresult_attempts(value: dict[str, Any], depth: int, budget: list[int]) -> 
         return [(1, status)]
     if len({kind for kind, _ in nested}) != 1:
         raise ValueError("xcresult test case mixes attempts and arguments")
-    runs = [_xcresult_attempts(child, depth + 1, budget) for _, child in nested]
+    runs = []
+    for _, child in nested:
+        *earlier, (attempt, last) = _xcresult_attempts(child, depth + 1, budget)
+        runs.append([*earlier, (attempt, _worst(_XCRESULT_STATUSES[child.get("result", "unknown")], last))])
     if nested[0][0] == "Arguments":
         merged: dict[int, list[str]] = {}
         for attempt, result in (pair for run in runs for pair in run):
             merged.setdefault(attempt, []).append(result)
-        return [(attempt, min(results, key=_XCRESULT_WORST_FIRST.index))
-                for attempt, results in sorted(merged.items())]
+        return [(attempt, _worst(*results)) for attempt, results in sorted(merged.items())]
     pairs = []
     for (_, child), run in zip(nested, runs):
         number = child.get("nodeIdentifier")
@@ -288,12 +331,13 @@ def _parse_xcresult(raw_bytes: bytes) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
 
     def add_case(value: dict[str, Any], bundle: str, depth: int) -> bool:
-        _, _, _, children = _xcresult_node(value, depth, budget)
+        _, _, own, children = _xcresult_node(value, depth, budget)
         native_id = value.get("nodeIdentifier")
         if not isinstance(native_id, str) or not bundle:
             raise ValueError("xcresult test case requires an identifier inside a test bundle")
-        runner_case_id = _safe_runner_id(f"{bundle}/{native_id}")
+        runner_case_id = _runner_id(f"{bundle}/{native_id}")
         bare = native_id.removesuffix("()")
+        aliases = [runner_case_id, *map(_runner_id, (native_id, bare, bare.rsplit("/", 1)[-1] or bare))]
         kinds = {_xcresult_node(child, depth + 1, budget)[0] for child in children}
         if "Device" in kinds:
             raise ValueError("multi-destination xcresult reports are not supported; export one per destination")
@@ -304,18 +348,19 @@ def _parse_xcresult(raw_bytes: bytes) -> list[dict[str, Any]]:
                     child.get("nodeIdentifier") not in configurations for child in split):
                 raise ValueError("xcresult test case names an unlisted configuration")
             runs = [(configurations.index(child["nodeIdentifier"]), child) for child in split]
+        reports = [_XCRESULT_STATUSES[node.get("result", "unknown")] for _, node in runs]
+        if _worst(own, *reports) not in reports:
+            reports = [own] * len(runs)  # No configuration explains the case's own result, so it counts for all.
         failed = False
-        for replica, node in runs:
-            reported = _XCRESULT_STATUSES[node.get("result", "unknown")]
+        for (replica, node), reported in zip(runs, reports):
             for attempt, status in _xcresult_attempts(node, depth, budget):
-                failed = failed or status in _FAILED
                 records.append({
-                    "runner_case_id": runner_case_id,
-                    "aliases": [runner_case_id, native_id, bare, bare.rsplit("/", 1)[-1]],
+                    "runner_case_id": runner_case_id, "aliases": aliases,
                     "status": status, "attempt": attempt, "replica": replica,
                     "failure_type": None, "reported": reported,
                 })
-            failed = failed or reported in _FAILED
+            # A recovered test does not explain a failed suite, so only the final result counts here.
+            failed = failed or status in _FAILED or reported in _FAILED
         return failed
 
     def walk(value: Any, path: tuple[str, ...], bundle: str, depth: int) -> bool:
@@ -334,7 +379,7 @@ def _parse_xcresult(raw_bytes: bytes) -> list[dict[str, Any]]:
             failed = walk(child, path, bundle, depth + 1) or failed
         if status in _FAILED and not failed:
             # For example a crash in class setup: no case failed, but the suite did.
-            suite_id = _safe_runner_id("/".join(path) or name)
+            suite_id = _runner_id("/".join(path) or name)
             records.append({"runner_case_id": suite_id, "aliases": [suite_id], "status": "error",
                             "attempt": None, "replica": 0, "failure_type": None})
             failed = True
@@ -489,7 +534,7 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(raw_map, dict):
             raise ValueError("case_map must be an object")
         for key, target in raw_map.items():
-            safe_key = _safe_runner_id(key)
+            safe_key = _runner_id(key)
             safe_target = identifier(target)
             if contains_credential_literal(safe_target):
                 raise ValueError("credential-like case_map target")
@@ -645,19 +690,22 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         all_outcomes = [entry["status"] for _, entry in assigned_entries]
         first_outcome = all_outcomes[0]
         final_outcome = all_outcomes[-1]
+        # Apple also gives each case one result of its own. A pass needs that result as well.
+        reported = {entry["reported"] for _, entry in assigned_entries if "reported" in entry}
+        every = reported.union(all_outcomes)
         if len(distinct_ids) > 1 or duplicate_attempt:
             case_outcome = "inconclusive"
-        elif final_outcome in _FAILED or any(entry.get("reported") in _FAILED for _, entry in assigned_entries):
+        elif final_outcome in _FAILED or reported & _FAILED:
             case_outcome = "failed"
-        elif any(st in _FAILED for st in all_outcomes) and final_outcome == "passed":
+        elif every & _FAILED and final_outcome == "passed" and reported <= {"passed"}:
             case_outcome = "recovered"
-        elif all(st == "skipped" for st in all_outcomes):
+        elif every == {"skipped"}:
             skipped.append(label)
             case_outcome = "skipped"
-        elif all(st == "expected_failure" for st in all_outcomes):
+        elif every == {"expected_failure"}:
             expected_failures.append(label)
             case_outcome = "expected_failure"
-        elif all(st == "passed" for st in all_outcomes):
+        elif every == {"passed"}:
             case_outcome = "passed"
         else:
             case_outcome = "inconclusive"

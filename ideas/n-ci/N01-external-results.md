@@ -160,6 +160,30 @@ needed no change. This closes steps 3 and 5.
 **Still synthetic** · Retries, expected failures, arguments, several configurations
 and several destinations in an Apple report. The real one contains none of them.
 
+### 2026-12-24 · Review corrections · Unreleased
+
+Jest 29.7.0 and jest-junit 17.0.0, run without Detox or a device, wrote a
+[report](../../examples/external/real/jest-edge-cases.xml) with the cases below.
+The importer rejected it as a whole. Now it reads every case.
+
+- Names with quotes, commas, backticks, accents or a word such as "password", and
+  very long names, get a fixed ID. `case_map` accepts the original name.
+- A `test.todo` is listed like a pass but not counted. It is inconclusive.
+- A failed `afterAll` hook and a file that cannot load are listed as failures.
+- Two tests with one name in one file used to read as a failure and its retry. They
+  are a collision now, so the synthetic single-file "retry" is one as well.
+
+For Apple reports, a case's own result now counts even when it has repetitions,
+arguments or configurations, and a recovered test no longer hides a failed suite.
+These cases are synthetic.
+
+**Stricter than v0.4.0** · A failure in an unplanned test makes the import `failed`
+even with exit code 0. A JUnit file is rejected if its suites are nested or
+announce more tests, failures or errors than they list.
+
+**Not visible** · `jest.retryTimes` repeats a test inside one execution, and only
+its last result is written.
+
 ## References
 
 - [Maestro · output](https://docs.maestro.dev/maestro-flows/workspace-management/test-reports-and-artifacts) — Reports, screenshots and recordings.
