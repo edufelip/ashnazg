@@ -110,6 +110,11 @@ Each problem got a failing test first. 43 tests pass, also in six copies at once
 A second review found that the end of a failed command's output could show `DB_PASSWORD=…`, a GitHub token or a
 password in a URL. It is withheld now, with the same check as the project profile. That check can still miss one.
 
+A third review found that this hid the whole output for a common syntax error, because of the words
+`Unexpected token`. Only the lines that may show a credential are withheld now, including a value on the next line and
+a private key. A line that is cut off at the start of the kept output is dropped, because it can be the end of a
+password. The check still hides some ordinary lines, such as `Variable 'token' is never used`.
+
 **Remaining gap** · With any `ignore_names`, or in a folder that can hold a file from `ignore_paths`, changes undone
 between two checks are missed: a file added and deleted, or a folder swapped out and back.
 

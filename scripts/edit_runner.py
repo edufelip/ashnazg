@@ -28,7 +28,7 @@ from typing import Any, Callable, Protocol
 from .ci_emulator import process_group_exists, terminate_process_group
 from .experience import edit_plan
 from .experience.contracts import identifier, is_relative_path, write_json_atomic
-from .experience.credential_text import shows_credential
+from .experience.credential_text import withhold_lines
 from .experience.replay import contains_credential_literal
 from .suite_io import MIB, decode, encode, read, sha
 
@@ -626,7 +626,9 @@ class _Child:
     def output(self) -> str:
         self.reader.join(0.2)
         text = self.tail.decode("utf-8", "replace")
-        return "[withheld: credential-like text]" if shows_credential(text) else text[-MAX_OUTPUT_TAIL:]
+        if len(self.tail) >= 4 * MAX_OUTPUT_TAIL:  # The first line may be the end of one that names a password.
+            text = text.partition("\n")[2] or text
+        return withhold_lines(text)[-MAX_OUTPUT_TAIL:]
 
 
 def group_alive(pgid: int) -> bool:
