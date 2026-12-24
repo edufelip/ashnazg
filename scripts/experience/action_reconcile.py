@@ -784,11 +784,20 @@ def evaluate(
 
 
 def _check_no_symlink_ancestors(path: Path) -> None:
-    current = Path(os.path.abspath(str(path))).parent
-    while current != current.parent:
+    raw = Path(path) if path.is_absolute() else Path(os.getcwd()) / path
+    parts = raw.parts
+    if not parts:
+        return
+    current = Path(parts[0])
+    for part in parts[1:-1]:
+        if part == ".":
+            continue
+        if part == "..":
+            current = current.parent
+            continue
+        current = current / part
         if current.is_symlink():
             raise ValueError("path parent must not be a symlink")
-        current = current.parent
 
 
 def load_request(path: str | Path) -> dict[str, Any]:

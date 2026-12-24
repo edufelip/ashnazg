@@ -581,6 +581,54 @@ class CostPerGoalTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_request(big)
 
+            # Writing through a symlinked ancestor must not create subdirectories inside target.
+            with self.assertRaises(ValueError):
+                write_report_atomic(ancestor_link / "new_sub" / "report.json", {"schema": 1})
+            self.assertFalse((sub / "new_sub").exists())
+
+            # Symlinked ancestor followed by '..' must also be rejected before mkdir/write.
+            victim_deep = root / "victim" / "deep"
+            victim_deep.mkdir(parents=True)
+            deep_link = root / "deep_link"
+            deep_link.symlink_to(victim_deep)
+            with self.assertRaises(ValueError):
+                write_report_atomic(deep_link / ".." / "escaped_sub" / "report.json", {"schema": 1})
+            self.assertFalse((root / "victim" / "escaped_sub").exists())
+            with self.assertRaises(ValueError):
+                write_report_atomic(deep_link / ".." / "report.json", {"schema": 1})
+            self.assertFalse((root / "victim" / "report.json").exists())
+
+    def test_additive_cached_tokens_preserved_in_observed_tokens(self) -> None:
+        report = evaluate(
+            {
+                "schema": 1,
+                "pricing": {"m1": {"input_per_1m_tokens": 1.0, "output_per_1m_tokens": 2.0}},
+                "attempts": [
+                    {
+                        "attempt_id": "a1",
+                        "policy": "p1",
+                        "goal_id": "g1",
+                        "seed": 1,
+                        "status": "verified",
+                        "verified": True,
+                    }
+                ],
+                "calls": [
+                    {
+                        "call_id": "c1",
+                        "attempt_id": "a1",
+                        "model_revision": "m1",
+                        "input_tokens": 1000,
+                        "output_tokens": 200,
+                        "cached_tokens": 500,
+                        "tokens": 1700,
+                    }
+                ],
+            }
+        )
+        self.assertEqual(report["observed_tokens"], 1700)
+        self.assertEqual(report["policies"]["p1"]["observed_tokens"], 1700)
+
 
 if __name__ == "__main__":
     unittest.main()

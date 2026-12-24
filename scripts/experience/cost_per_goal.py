@@ -17,7 +17,6 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from .contracts import _safe_parent
 from .replay import contains_credential_literal
 
 SCHEMA_VERSION = 1
@@ -505,7 +504,11 @@ def _summarize_policy(
 
         has_split = call["input_tokens"] is not None and call["output_tokens"] is not None
         if has_split:
-            observed_tokens += call["input_tokens"] + call["output_tokens"]
+            observed_tokens += (
+                call["tokens"]
+                if call["tokens"] is not None
+                else call["input_tokens"] + call["output_tokens"]
+            )
         elif call["tokens"] is not None:
             observed_tokens += call["tokens"]
         else:
@@ -832,11 +835,20 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
 
 
 def _check_no_symlink_ancestors(path: Path) -> None:
-    current = Path(os.path.abspath(str(path))).parent
-    while current != current.parent:
+    raw = Path(path) if path.is_absolute() else Path(os.getcwd()) / path
+    parts = raw.parts
+    if not parts:
+        return
+    current = Path(parts[0])
+    for part in parts[1:-1]:
+        if part == ".":
+            continue
+        if part == "..":
+            current = current.parent
+            continue
+        current = current / part
         if current.is_symlink():
-            raise ValueError("input parent must not be a symlink")
-        current = current.parent
+            raise ValueError("path parent must not be a symlink")
 
 
 def load_request(path: str | Path) -> dict[str, Any]:
@@ -894,11 +906,14 @@ def write_report_atomic(path: str | Path, report: dict[str, Any]) -> Path:
     if not isinstance(report, dict):
         raise ValueError("report must be an object")
     target = Path(path)
-    parent = _safe_parent(target)
+    _check_no_symlink_ancestors(target)
     if target.is_symlink():
         raise ValueError("cost-per-goal report output must not be a symlink")
     if target.exists() and target.is_dir():
         raise ValueError("cost-per-goal report output must not be a directory")
+    parent = target.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    _check_no_symlink_ancestors(target)
     encoded = (
         json.dumps(report, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     ).encode("utf-8")
