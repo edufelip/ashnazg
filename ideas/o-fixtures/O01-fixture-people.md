@@ -6,10 +6,10 @@ Define synthetic roles, ownership, pending invites and a seed so setup can be re
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [tests/test_experience_fixture_people.py](../../tests/test_experience_fixture_people.py) |
 

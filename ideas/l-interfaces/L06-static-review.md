@@ -6,10 +6,10 @@ Package a static walkthrough with changed steps, redacted screenshots, version a
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [tests/test_experience_static_review.py](../../tests/test_experience_static_review.py) |
 

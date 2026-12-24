@@ -9,7 +9,7 @@ Repeat a task after opening and closing an independent panel. Its business resul
 | Status | In review |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-22 |
 | Evidence | [Tests](../../tests/test_experience_detour_invariant.py) |
 

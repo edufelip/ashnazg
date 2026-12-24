@@ -6,10 +6,10 @@ Track each supported claim for a specific build and engine. Expire claims on rel
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [`scripts/experience/claim_registry.py`](../../scripts/experience/claim_registry.py) · [`tests/test_experience_claim_registry.py`](../../tests/test_experience_claim_registry.py) · [`examples/runtimes/claim-registry.json`](../../examples/runtimes/claim-registry.json) |
 

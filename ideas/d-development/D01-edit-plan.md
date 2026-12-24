@@ -6,10 +6,10 @@ Recommend refresh, restart, reinstall or native rebuild from the changed files a
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [tests/test_experience_edit_plan.py](../../tests/test_experience_edit_plan.py) |
 

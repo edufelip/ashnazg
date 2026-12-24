@@ -6,10 +6,10 @@ Evaluate clarification on tasks with duplicate targets, missing dates and fully 
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Later |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | tests/test_experience_clarify_target.py |
 

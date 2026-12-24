@@ -6,10 +6,10 @@ Link an expected system prompt to a test requirement and stop on unexpected acce
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [`tests/test_permission_intent.py`](../../tests/test_permission_intent.py) |
 

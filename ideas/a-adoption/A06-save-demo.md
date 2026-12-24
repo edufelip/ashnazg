@@ -6,10 +6,10 @@ Ship a toy app whose UI says Saved without recording a change. Let a new user ca
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-22 |
 | Evidence | [Tests](../../tests/test_experience_save_demo.py) |
 

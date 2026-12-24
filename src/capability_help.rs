@@ -340,7 +340,9 @@ fn validate_evidence_ref(value: &str) -> Result<()> {
 fn command_maturity(path: &str) -> Maturity {
     let root = path.split(' ').next().unwrap_or(path);
     match root {
-        "mcp" | "rpc" | "install" => Maturity::Released,
+        // Commands packaged in the current release. Anything not listed stays source-only.
+        "apk-doctor" | "capabilities" | "capacity" | "explore-step" | "install" | "mcp" | "rpc"
+        | "run" | "session" | "test" | "verify" => Maturity::Released,
         "up" | "pool" | "linux-sim" | "x86sim" => Maturity::Experimental,
         _ => Maturity::SourceOnly,
     }

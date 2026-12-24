@@ -6,10 +6,10 @@ Preview a redacted issue attachment alongside an inventory of omitted data and e
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [tests/test_experience_export_preview.py](../../tests/test_experience_export_preview.py) |
 

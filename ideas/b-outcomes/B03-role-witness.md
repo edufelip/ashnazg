@@ -6,10 +6,10 @@ Have one actor grant access to a resource. Verify the intended recipient can see
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [Tests](../../tests/test_role_witness.py) |
 

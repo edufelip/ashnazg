@@ -6,10 +6,10 @@ Use expanded translations and large fonts with element bounds to locate text tru
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Later |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | tests/test_clipping.py |
 

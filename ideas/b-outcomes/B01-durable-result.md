@@ -9,7 +9,7 @@ Pair a visible success with an independent read of the changed fixture record af
 | Status | In review |
 | Priority | Now |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-22 |
 | Evidence | [Tests](../../tests/test_experience_durable_result.py) |
 

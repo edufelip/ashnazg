@@ -6,10 +6,10 @@ Check invariants throughout a journey, including between screens and at completi
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Later |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-24 |
 | Evidence | `tests/test_experience_transient_privacy.py` |
 

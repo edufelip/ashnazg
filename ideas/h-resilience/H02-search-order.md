@@ -6,10 +6,10 @@ Finish the newer search first, then deliver the older result to find stale data 
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [`scripts/search_order.py`](../../scripts/search_order.py) · [`tests/test_search_order.py`](../../tests/test_search_order.py) · [`examples/resilience/search-order.json`](../../examples/resilience/search-order.json) |
 

@@ -6,10 +6,10 @@ Spend a fixed action budget on transitions missing from the observed graph, weig
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Later |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-22 |
 | Evidence | [Explorer](../../tests/test_frontier.py) · [Fixture comparison](../../tests/test_exploration_cli.py) · [Safety](../../tests/test_frontier_policy.py) · [Live adapter](../../tests/test_explore_android.py) · [Host contract](../../tests/test_explore_android_cli.py) |
 

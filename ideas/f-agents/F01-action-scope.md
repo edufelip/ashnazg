@@ -6,10 +6,10 @@ Offer read-only, disposable fixture and attended profiles with an allowed app li
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Now |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-22 |
 | Evidence | [Policy and dispatch](../../rust-tests/action_scope.rs) · [CLI and MCP](../../rust-tests/action_scope_transport.rs) · [Android](../../agent-android/agent/src/test/java/dev/ashnazg/agent/ActionScopeTest.java) |
 

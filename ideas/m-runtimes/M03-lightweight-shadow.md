@@ -6,10 +6,10 @@ Try supported, trusted host-native app tasks with zero authority over release re
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Lab |
 | Effort | L · 3–6 weeks |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [`scripts/lightweight_shadow.py`](../../scripts/lightweight_shadow.py) · [`tests/test_lightweight_shadow.py`](../../tests/test_lightweight_shadow.py) · [`examples/runtimes/lightweight-shadow.json`](../../examples/runtimes/lightweight-shadow.json) |
 

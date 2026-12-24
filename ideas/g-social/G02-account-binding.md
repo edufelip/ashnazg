@@ -6,10 +6,10 @@ Bind each attended workspace to an immutable expected provider account ID and di
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Next |
 | Effort | M · 4–10 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-23 |
 | Evidence | [tests/test_account_binding.py](../../tests/test_account_binding.py) |
 

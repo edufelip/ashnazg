@@ -6,10 +6,10 @@ Show session schema, guest and agent compatibility before applying a package upd
 
 | Tracking | Value |
 | --- | --- |
-| Status | In review |
+| Status | Implemented |
 | Priority | Later |
 | Effort | S · 1–3 days |
-| Version added | Unreleased |
+| Version added | v0.4.0 |
 | Date added | 2026-12-24 |
 | Evidence | tests/test_upgrade_rehearsal.py |
 
