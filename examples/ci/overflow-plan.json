@@ -1,0 +1,111 @@
+{
+  "schema": 1,
+  "as_of_date": "2026-12-24",
+  "scenarios": [
+    {
+      "scenario_id": "permitted-public-fixture",
+      "local": {
+        "queue_wait_s": 900,
+        "execution_s": 300,
+        "uncertainty_s": 60
+      },
+      "provider": {
+        "provider_id": "synthetic-public-pool",
+        "eligible": true,
+        "available": true,
+        "setup_overhead_s": 30,
+        "remote_queue_wait_s": 15,
+        "execution_s": 120,
+        "uncertainty_s": 20,
+        "currency": "USD",
+        "unit_price_per_minute": 0.5,
+        "billing_increment_s": 60,
+        "minimum_billable_s": 60,
+        "rate_card_reviewed_date": "2026-12-10",
+        "rate_card_max_age_days": 30
+      },
+      "budget": {
+        "currency": "USD",
+        "approved_limit": 2.0
+      },
+      "artifact_policy": {
+        "visibility": "public",
+        "export_permitted": true,
+        "consent_active": true,
+        "allowlist_reviewed": true,
+        "artifacts": ["fixtures/public-smoke.apk"],
+        "allowlist": ["fixtures/public-smoke.apk"]
+      }
+    },
+    {
+      "scenario_id": "private-build-denied",
+      "local": {
+        "queue_wait_s": 3600,
+        "execution_s": 300,
+        "uncertainty_s": 90
+      },
+      "provider": {
+        "provider_id": "synthetic-public-pool",
+        "eligible": true,
+        "available": true,
+        "setup_overhead_s": 30,
+        "remote_queue_wait_s": 15,
+        "execution_s": 120,
+        "uncertainty_s": 20,
+        "currency": "USD",
+        "unit_price_per_minute": 0.5,
+        "billing_increment_s": 60,
+        "minimum_billable_s": 60,
+        "rate_card_reviewed_date": "2026-12-10",
+        "rate_card_max_age_days": 30
+      },
+      "budget": {
+        "currency": "USD",
+        "approved_limit": 5.0
+      },
+      "artifact_policy": {
+        "visibility": "private",
+        "export_permitted": false,
+        "consent_active": true,
+        "allowlist_reviewed": true,
+        "artifacts": ["builds/private-app.apk"],
+        "allowlist": ["builds/private-app.apk"]
+      }
+    },
+    {
+      "scenario_id": "stale-rate-card",
+      "local": {
+        "queue_wait_s": 2400,
+        "execution_s": 300,
+        "uncertainty_s": 60
+      },
+      "provider": {
+        "provider_id": "synthetic-legacy-pool",
+        "eligible": true,
+        "available": true,
+        "setup_overhead_s": 30,
+        "remote_queue_wait_s": 15,
+        "execution_s": 120,
+        "uncertainty_s": 20,
+        "currency": "USD",
+        "unit_price_per_minute": 0.5,
+        "billing_increment_s": 60,
+        "minimum_billable_s": 60,
+        "rate_card_reviewed_date": "2026-10-01",
+        "rate_card_max_age_days": 30
+      },
+      "budget": {
+        "currency": "USD",
+        "approved_limit": 5.0
+      },
+      "artifact_policy": {
+        "visibility": "public",
+        "export_permitted": true,
+        "consent_active": true,
+        "allowlist_reviewed": true,
+        "artifacts": ["fixtures/public-smoke.apk"],
+        "allowlist": ["fixtures/public-smoke.apk"]
+      }
+    }
+  ]
+}

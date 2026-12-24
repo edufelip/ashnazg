@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "mode": "shadow",
+  "graph_revision": "rev-2026-12-24-01",
+  "expected_revision": "rev-2026-12-24-01",
+  "changed_files": [
+    {
+      "from": "auth/login_legacy.ts",
+      "to": "auth/login_form.ts"
+    }
+  ],
+  "component_imports": {
+    "auth/login_legacy.ts": ["ui/button.ts"],
+    "auth/login_form.ts": ["ui/button.ts"],
+    "auth/login_service.ts": ["auth/login_form.ts"],
+    "search/search_bar.ts": ["ui/input.ts"],
+    "settings/profile.ts": ["ui/button.ts"],
+    "ui/button.ts": [],
+    "ui/input.ts": []
+  },
+  "screen_components": {
+    "login_screen": ["auth/login_service.ts", "auth/login_form.ts", "auth/login_legacy.ts"],
+    "search_screen": ["search/search_bar.ts"],
+    "settings_screen": ["settings/profile.ts"]
+  },
+  "screen_cases": {
+    "login_screen": ["case_login"],
+    "search_screen": ["case_search"],
+    "settings_screen": ["case_settings"]
+  },
+  "cases": [
+    {
+      "case_id": "case_setup",
+      "mandatory": false,
+      "prerequisites": []
+    },
+    {
+      "case_id": "case_seed",
+      "mandatory": false,
+      "prerequisites": ["case_setup"]
+    },
+    {
+      "case_id": "case_login",
+      "mandatory": false,
+      "prerequisites": ["case_seed"]
+    },
+    {
+      "case_id": "case_search",
+      "mandatory": false,
+      "prerequisites": []
+    },
+    {
+      "case_id": "case_settings",
+      "mandatory": false,
+      "prerequisites": []
+    },
+    {
+      "case_id": "case_smoke",
+      "mandatory": true,
+      "prerequisites": []
+    }
+  ],
+  "shared_modules": ["app/bootstrap.ts"],
+  "retained_full_results": {
+    "case_setup": "passed",
+    "case_seed": "passed",
+    "case_login": "passed",
+    "case_search": "passed",
+    "case_settings": "passed",
+    "case_smoke": "passed"
+  }
+}

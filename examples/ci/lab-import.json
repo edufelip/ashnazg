@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "export_format_date": "2026-12-24",
+  "max_combinations": 64,
+  "local_capabilities": {
+    "supported_sdks": [34, 35],
+    "supported_locales": ["en-US", "pt-BR"],
+    "supported_orientations": ["portrait"],
+    "supported_test_types": ["instrumentation"],
+    "supported_device_classes": ["virtual_phone"],
+    "supported_hardware_features": [],
+    "supported_options": ["timeout_sec", "record_video"]
+  },
+  "entries": [
+    {
+      "id": "guest-home-virtual",
+      "devices": ["virtual_phone"],
+      "locales": ["en-US"],
+      "orientations": ["portrait"],
+      "sdks": [34],
+      "test_type": "instrumentation",
+      "requires_physical_device": false,
+      "required_hardware": [],
+      "required_options": {
+        "timeout_sec": 120
+      },
+      "origin_label": "ashnazg-synthetic-guest"
+    },
+    {
+      "id": "camera-scan-physical",
+      "devices": ["physical_phone"],
+      "locales": ["en-US"],
+      "orientations": ["portrait"],
+      "sdks": [34],
+      "test_type": "instrumentation",
+      "requires_physical_device": true,
+      "required_hardware": ["physical_camera"],
+      "required_options": {
+        "timeout_sec": 180
+      }
+    },
+    {
+      "id": "guest-home-ar-sa",
+      "devices": ["virtual_phone"],
+      "locales": ["ar-SA"],
+      "orientations": ["portrait"],
+      "sdks": [34],
+      "test_type": "instrumentation",
+      "requires_physical_device": false,
+      "required_hardware": [],
+      "required_options": {
+        "timeout_sec": 120
+      }
+    }
+  ]
+}

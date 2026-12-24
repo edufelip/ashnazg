@@ -99,6 +99,7 @@ Benchmarks compare persistent RPC with stock adb XML dump and screenshot command
 - [Group repeated failures, clarify ambiguous targets and detect localization clipping](docs/experience.md#group-repeated-failures-clarify-ambiguous-targets-and-detect-localization-clipping)
 - [Plan split installs, rehearse upgrades and detect duplicate fetches](docs/experience.md#plan-split-installs-rehearse-upgrades-and-detect-duplicate-fetches)
 - [Check transient privacy, reconcile uncertain actions, measure cost per goal and expose route coverage](docs/experience.md#check-transient-privacy-reconcile-uncertain-actions-measure-cost-per-goal-and-expose-route-coverage)
+- [Select tests by feature, import lab matrices, budget overflow and track retry debt](docs/experience.md#select-tests-by-feature-import-lab-matrices-budget-overflow-and-track-retry-debt)
 - [Test whether a navigation detour changes the result](docs/experience.md#check-a-navigation-detour)
 - [Explore an offline app fixture with an action budget](docs/experience.md#explore-an-offline-fixture)
 - [Explore a disposable Android fixture with a scoped lease](docs/experience.md#explore-a-live-android-fixture)
