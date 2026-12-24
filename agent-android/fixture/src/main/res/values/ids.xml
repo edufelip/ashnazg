@@ -19,4 +19,8 @@
     <item name="explore_open_details" type="id" />
     <item name="explore_open_empty" type="id" />
     <item name="explore_untried" type="id" />
+    <item name="audit_notes_title" type="id" />
+    <item name="audit_notes_save" type="id" />
+    <item name="audit_queue_title" type="id" />
+    <item name="audit_queue_retry" type="id" />
 </resources>

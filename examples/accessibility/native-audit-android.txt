@@ -1,0 +1,77 @@
+INSTRUMENTATION_STATUS: class=dev.ashnazg.fixture.AccessibilityAuditTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=
+dev.ashnazg.fixture.AccessibilityAuditTest:
+INSTRUMENTATION_STATUS: test=notesMissingLabelIsReported
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: ashnazgAudit={"type":"finding","source":"android-atf","screen":"notes","state":"missing_label","scope":"activity-content","rule":"SpeakableTextPresentCheck","target":"audit_notes_save","severity":"error"}
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: ashnazgAudit={"type":"scan","source":"android-atf","screen":"notes","state":"missing_label","scope":"activity-content","findings":1,"truncated":false,"evaluated_rules":["ClassNameCheck","ClickableSpanCheck","DuplicateClickableBoundsCheck","DuplicateSpeakableTextCheck","LinkPurposeUnclearCheck","SpeakableTextPresentCheck","TextSizeCheck","TouchTargetSizeCheck","TraversalOrderCheck"],"not_run_rules":["EditableContentDescCheck","ImageContrastCheck","RedundantDescriptionCheck","TextContrastCheck"]}
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: class=dev.ashnazg.fixture.AccessibilityAuditTest
+INSTRUMENTATION_STATUS: current=1
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=notesMissingLabelIsReported
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=dev.ashnazg.fixture.AccessibilityAuditTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=notesCorrectedLabelIsNotReported
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: ashnazgAudit={"type":"scan","source":"android-atf","screen":"notes","state":"corrected","scope":"activity-content","findings":0,"truncated":false,"evaluated_rules":["ClassNameCheck","ClickableSpanCheck","DuplicateClickableBoundsCheck","DuplicateSpeakableTextCheck","LinkPurposeUnclearCheck","RedundantDescriptionCheck","SpeakableTextPresentCheck","TextSizeCheck","TouchTargetSizeCheck","TraversalOrderCheck"],"not_run_rules":["EditableContentDescCheck","ImageContrastCheck","TextContrastCheck"]}
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: class=dev.ashnazg.fixture.AccessibilityAuditTest
+INSTRUMENTATION_STATUS: current=2
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=notesCorrectedLabelIsNotReported
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=dev.ashnazg.fixture.AccessibilityAuditTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=queueCorrectedLabelIsNotReported
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: ashnazgAudit={"type":"scan","source":"android-atf","screen":"queue","state":"corrected","scope":"activity-content","findings":0,"truncated":false,"evaluated_rules":["ClassNameCheck","ClickableSpanCheck","DuplicateClickableBoundsCheck","DuplicateSpeakableTextCheck","LinkPurposeUnclearCheck","RedundantDescriptionCheck","SpeakableTextPresentCheck","TextSizeCheck","TouchTargetSizeCheck","TraversalOrderCheck"],"not_run_rules":["EditableContentDescCheck","ImageContrastCheck","TextContrastCheck"]}
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: class=dev.ashnazg.fixture.AccessibilityAuditTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=queueCorrectedLabelIsNotReported
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=dev.ashnazg.fixture.AccessibilityAuditTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=queueMissingLabelIsReported
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: ashnazgAudit={"type":"finding","source":"android-atf","screen":"queue","state":"missing_label","scope":"activity-content","rule":"SpeakableTextPresentCheck","target":"audit_queue_retry","severity":"error"}
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: ashnazgAudit={"type":"scan","source":"android-atf","screen":"queue","state":"missing_label","scope":"activity-content","findings":1,"truncated":false,"evaluated_rules":["ClassNameCheck","ClickableSpanCheck","DuplicateClickableBoundsCheck","DuplicateSpeakableTextCheck","LinkPurposeUnclearCheck","SpeakableTextPresentCheck","TextSizeCheck","TouchTargetSizeCheck","TraversalOrderCheck"],"not_run_rules":["EditableContentDescCheck","ImageContrastCheck","RedundantDescriptionCheck","TextContrastCheck"]}
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: class=dev.ashnazg.fixture.AccessibilityAuditTest
+INSTRUMENTATION_STATUS: current=4
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=4
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=queueMissingLabelIsReported
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+
+Time: 2.243
+
+OK (4 tests)
+
+
+INSTRUMENTATION_CODE: -1
