@@ -222,6 +222,14 @@ class RecordedRunTests(unittest.TestCase):
         self.assertEqual((report["issues"], report["uncovered"], report["coverage"]), (4, [], "complete"))
         self.assertIn("TextContrastCheck", report["platforms"][0]["audits"][0]["not_run_rules"])
 
+    def test_a_rule_that_skipped_the_whole_screen_is_listed_as_not_run(self):
+        # `ClickableSpanCheck` does nothing on this Android version, and there was no text to compare for contrast.
+        code, out, _ = self.cli(EXAMPLES / "native-audit.json")
+        for audit in json.loads(out)["platforms"][0]["audits"]:
+            for rule in ("ClickableSpanCheck", "TextContrastCheck"):
+                self.assertIn(rule, audit["not_run_rules"])
+                self.assertNotIn(rule, audit["evaluated_rules"])
+
     def test_a_platform_without_a_recording_stays_visible(self):
         with tempfile.TemporaryDirectory() as tmp:
             value = json.loads((EXAMPLES / "native-audit.json").read_text())
@@ -249,6 +257,9 @@ class RecordedRunTests(unittest.TestCase):
                          ["reason"], "audit_test_not_run")
         for text in (cut, mid_line, "", "x" * (native_audit.MAX_OUTPUT_BYTES + 1)):
             self.assertIn(self.report(text)["status"], {"failed", "untested"})
+
+    def test_windows_line_endings_do_not_change_the_result(self):
+        self.assertEqual(self.report(self.text.replace("\n", "\r\n")), self.report(self.text))
 
     def test_cli_rejects_a_recording_outside_its_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -284,13 +295,22 @@ class InstrumentationAdapterTests(unittest.TestCase):
                        for line in (finding("android"), scan("android", 1)))
         done = f"{body}INSTRUMENTATION_RESULT: stream=\n\nOK (1 test)\n\nINSTRUMENTATION_CODE: -1\n".encode()
         listed = f"instrumentation:{self.component} (target=org.example)\n".encode()
-        report = self.run_live(self.adapter([b"device\n", listed, done, b""]))
+        report = self.run_live(self.adapter([b"device\n", listed, done, b"", b"", b""]))
         self.assertEqual((report["issues"], report["live_execution"]), (1, "performed"))
         prefix = ["adb", "-s", "emulator-5590"]
         self.assertEqual(self.commands, [
             [*prefix, "get-state"], [*prefix, "shell", "pm", "list", "instrumentation"],
             [*prefix, "shell", "am", "instrument", "-w", "-r", "-e", "class", "org.example.AuditTest", self.component],
-            [*prefix, "shell", "am", "force-stop", "org.example.test"]])
+            [*prefix, "shell", "am", "force-stop", "org.example.test"],
+            [*prefix, "shell", "am", "force-stop", "org.example"],
+            [*prefix, "shell", "pidof org.example.test org.example || true"]])
+
+    def test_a_process_that_is_still_running_is_not_a_verified_cleanup(self):
+        listed = f"instrumentation:{self.component} (target=org.example)\r\n".encode()
+        for left, cleanup in ((b"\n", "verified"), (b"4242\n", "failed"),
+                              (subprocess.CalledProcessError(1, "adb"), "failed")):
+            report = self.run_live(self.adapter([b"device\n", listed, b"", b"", b"", left]))
+            self.assertEqual(report["platforms"][0]["cleanup"], cleanup)
 
     def test_missing_device_or_test_apk_is_untested(self):
         for replies, reason in (([b"offline\n"], "device_unavailable"),
@@ -302,9 +322,10 @@ class InstrumentationAdapterTests(unittest.TestCase):
 
     def test_timeout_fails_and_still_stops_the_test_package(self):
         listed = f"instrumentation:{self.component} (target=org.example)\n".encode()
-        report = self.run_live(self.adapter([b"device\n", listed, subprocess.TimeoutExpired("adb", 1), b""]))
+        report = self.run_live(self.adapter([b"device\n", listed, subprocess.TimeoutExpired("adb", 1), b"", b"", b""]))
         self.assertEqual((report["platforms"][0]["status"], report["platforms"][0]["cleanup"]), ("failed", "verified"))
-        self.assertEqual(self.commands[-1][-2:], ["force-stop", "org.example.test"])
+        self.assertEqual([command[-2:] for command in self.commands[-3:-1]],
+                         [["force-stop", "org.example.test"], ["force-stop", "org.example"]])
 
 
 if __name__ == "__main__":

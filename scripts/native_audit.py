@@ -68,7 +68,7 @@ def read_instrumentation(text: str) -> dict[str, Any]:
     lines = text.splitlines()
     codes = [line.rpartition(" ")[2] for line in lines if line.startswith("INSTRUMENTATION_STATUS_CODE: ")]
     finished = [line for line in lines if line.strip()][-1:] == ["INSTRUMENTATION_CODE: -1"]
-    passed = re.search(r"^OK \((\d+) tests?\)$", text, re.MULTILINE)
+    passed = re.search(r"^OK \((\d+) tests?\)$", "\n".join(lines), re.MULTILINE)
     reason = None
     if not finished:
         reason = "audit_process_cut_off"
@@ -138,10 +138,12 @@ class InstrumentationAuditAdapter:
             state = "unknown"
         if state != "device":
             raise AuditUnavailable("device_unavailable")
-        installed = self._adb("shell", "pm", "list", "instrumentation").splitlines()
-        if not any(line.startswith(f"instrumentation:{self._component} ") for line in installed):
+        installed = re.findall(r"^instrumentation:(\S+) \(target=([A-Za-z][A-Za-z0-9_.]*)\)\s*$",
+                               self._adb("shell", "pm", "list", "instrumentation"), re.MULTILINE)
+        target = dict(installed).get(self._component)
+        if target is None:
             raise AuditUnavailable("audit_test_not_installed")
-        return {"platform": platform}
+        return {"platform": platform, "target": target}
 
     def collect(self, handle: dict[str, Any], audits: list[dict[str, str]]) -> dict[str, Any]:
         return read_instrumentation(self._adb(
@@ -149,8 +151,11 @@ class InstrumentationAuditAdapter:
             timeout=INSTRUMENTATION_TIMEOUT_SECONDS))
 
     def close_session(self, handle: dict[str, Any]) -> bool:
-        self._adb("shell", "am", "force-stop", self._package)
-        return True
+        # The audit runs inside the audited app's process, so that one has to be gone as well.
+        packages = [self._package, handle["target"]]
+        for package in packages:
+            self._adb("shell", "am", "force-stop", package)
+        return self._adb("shell", f"pidof {' '.join(packages)} || true").strip() == ""
 
 
 def _object(value: Any, allowed: set[str], required: set[str], name: str) -> dict[str, Any]:

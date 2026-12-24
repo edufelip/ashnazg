@@ -139,10 +139,13 @@ public final class AccessibilityAuditTest {
                             AccessibilityCheckPreset.VERSION_4_0_CHECKS)) {
                 String rule = check.getClass().getSimpleName();
                 Set<ViewHierarchyElement> notRun = new HashSet<>();
+                boolean skippedScreen = false;
                 for (AccessibilityHierarchyCheckResult result : check.runCheckOnHierarchy(hierarchy)) {
                     AccessibilityCheckResultType type = result.getType();
                     if (type == AccessibilityCheckResultType.NOT_RUN) {
-                        notRun.add(result.getElement());
+                        // Without an element the rule skipped the screen, for example for its Android version.
+                        if (result.getElement() == null) skippedScreen = true;
+                        else notRun.add(result.getElement());
                     } else if (type == AccessibilityCheckResultType.ERROR
                             || type == AccessibilityCheckResultType.WARNING
                             || type == AccessibilityCheckResultType.INFO) {
@@ -151,7 +154,7 @@ public final class AccessibilityAuditTest {
                     }
                 }
                 // A rule that skipped every element checked nothing, so it cannot support "clean".
-                (notRun.size() < elements ? evaluatedRules : notRunRules).add(rule);
+                (skippedScreen || notRun.size() >= elements ? notRunRules : evaluatedRules).add(rule);
             }
         }
 
