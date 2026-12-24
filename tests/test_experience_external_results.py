@@ -570,6 +570,10 @@ class JUnitIntegrityTests(unittest.TestCase):
         return evaluate({"schema": 1, "runner": "maestro", "run_id": "m", "expected_cases": ["a"],
                          "exit_code": 0, "cleanup": "verified", "report": xml, **changes})
 
+    def junit(self, xml, **changes):
+        return evaluate({"schema": 1, "runner": "detox", "run_id": "d", "expected_cases": ["login"], "exit_code": 0,
+                         "executions": 1, "cleanup": "verified", "report": xml, **changes})
+
     def test_maestro_status_without_a_failure_element_is_not_a_pass(self):
         xml = '<testsuite><testcase id="a" name="a" status="{}"/></testsuite>'
         self.assertEqual(self.maestro(xml.format("SUCCESS"))["outcome"], "passed")
@@ -609,6 +613,38 @@ class JUnitIntegrityTests(unittest.TestCase):
         self.assertEqual(outcomes(("a", "0.4", ""), ("b", "0", "<failure/>"), ("c", "0", "")),
                          ["passed", "failed", "inconclusive"])
         self.assertEqual(outcomes(("a", "0", ""), ("b", "0", "<failure/>"), tests=2, failures=1), ["passed", "failed"])
+
+    def test_content_that_is_not_understood_is_rejected(self):
+        case = '<testcase name="login"/>'
+        for text in (f'<testsuites><testsuite>{case}</testsuite><testcase name="b"><failure/></testcase></testsuites>',
+                     f'<testsuites><testsuite>{case}</testsuite><group><testcase name="b"><failure/></testcase></group></testsuites>',
+                     '<testsuite><testcase name="login"><rerunFailure/></testcase></testsuite>',
+                     '<testsuite><testcase name="login"><flakyFailure/></testcase></testsuite>',
+                     f'<testsuite skipped="1">{case}</testsuite>', f'<testsuites failures="1"><testsuite>{case}</testsuite></testsuites>',
+                     f'<testsuites tests="2"><testsuite>{case}</testsuite></testsuites>',
+                     f'<testsuites skipped="1"><testsuite>{case}</testsuite></testsuites>'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.junit(text)
+        extras = "<properties><property name='a' value='b'/></properties><system-out>x</system-out><system-err>y</system-err>"
+        self.assertEqual(self.junit(f'<testsuite>{extras}<testcase name="login">{extras}</testcase></testsuite>')["cases"][0]["outcome"],
+                         "passed")
+
+    def test_console_text_about_a_doctype_is_not_a_doctype(self):
+        page = "<system-out><![CDATA[<!DOCTYPE html><!ENTITY x>]]></system-out>"
+        report = self.junit(f'<testsuite><testcase name="login"/>{page}</testsuite>')
+        self.assertEqual(report["cases"][0]["outcome"], "passed")
+        for text in ('<!DOCTYPE testsuite><testsuite><testcase name="login"/></testsuite>',
+                     '<!DOCTYPE t [<!ENTITY x "y">]><testsuite><testcase name="&x;"/></testsuite>'):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "DTD"):
+                self.junit(text)
+
+    def test_names_that_hold_personal_data_are_not_copied(self):
+        for name in ("signs in jane.doe@example.test", "calls 5551234567"):
+            report = self.junit(f'<testsuite><testcase name="login"/><testcase name="{name}"/></testsuite>')
+            self.assertRegex(report["unexpected"][0], r"\Aname-[0-9a-f]{16}\Z")
+            mapped = self.junit(f'<testsuite><testcase name="{name}"/></testsuite>', case_map={name: "login"})
+            self.assertEqual(mapped["cases"][0]["outcome"], "passed")
+            self.assertNotIn(name, json.dumps(mapped))
 
     def test_unplanned_failure_is_not_a_pass(self):
         report = self.maestro('<testsuite><testcase id="a"/><testcase id="b"><failure/></testcase></testsuite>')
@@ -710,8 +746,34 @@ class XcresultTests(unittest.TestCase):
 
     def test_suite_failure_without_a_failed_case_is_visible(self):
         report = import_xcresult(xcresult(test_case("testOne", "Passed"), result="Failed"))
-        self.assertEqual(report["unexpected_failures"], ["Bundle/Suite"])
+        self.assertEqual((report["unexpected_failures"], report["unconfirmed_suites"]), (["Bundle/Suite"], []))
         self.assertEqual(report["outcome"], "failed")
+
+    def test_a_suite_that_did_not_pass_and_that_no_test_explains_is_never_a_pass(self):
+        for result in ("unknown", "Skipped", "Expected Failure", None):
+            for levels in (("Test Plan",), ("UI test bundle",), ("Test Suite",), ("Test Plan", "UI test bundle", "Test Suite")):
+                tree = xcresult(test_case("testOne", "Passed"))
+                item, lowest = tree["testNodes"][0], None
+                while item["nodeType"] != "Test Case":
+                    if item["nodeType"] in levels:
+                        item["result"], lowest = result, item["name"]
+                        if result is None:
+                            del item["result"]
+                    item = item["children"][0]
+                with self.subTest(result=result, levels=levels):
+                    report = import_xcresult(tree)
+                    self.assertEqual((report["cases"][0]["outcome"], report["outcome"]), ("passed", "inconclusive"))
+                    # Only the lowest one is listed, because it explains the ones above it.
+                    self.assertEqual(report["unconfirmed_suites"], report["unexpected"])
+                    self.assertEqual([name.rsplit("/")[-1] for name in report["unconfirmed_suites"]], [lowest])
+        tree = xcresult(test_case("testOne", "Passed"))
+        tree["testNodes"][0]["children"][0]["children"].append(node("Test Suite", "Empty", "unknown"))
+        self.assertEqual(import_xcresult(tree)["unconfirmed_suites"], ["Bundle/Empty"])
+        # A skipped test that was not planned explains its skipped suite.
+        tree["testNodes"][0]["children"][0]["children"][1] = node(
+            "Test Suite", "Other", "Skipped", [node("Test Case", "testTwo()", "Skipped", identifier="Other/testTwo()")])
+        report = import_xcresult(tree)
+        self.assertEqual((report["unconfirmed_suites"], report["outcome"]), ([], "passed"))
 
     def test_empty_plan_is_incomplete(self):
         tree = {"testPlanConfigurations": [], "devices": [],
