@@ -16,7 +16,7 @@ import re
 from itertools import product
 from pathlib import Path
 from posixpath import dirname, join, normpath
-from typing import Any, Iterator, NamedTuple
+from typing import Any, Iterable, Iterator, NamedTuple
 from xml.etree import ElementTree
 
 from scripts.suite_io import MIB, decode, encode, persist, read, sha
@@ -59,11 +59,11 @@ REASONS = {
     "dynamic_app_config": "The app configuration is a program or a second file. It can change the package.",
     "expo_gradle_mismatch": "app.json and the Gradle project declare different application IDs. The Gradle value is used.",
     "flavor_dimension": "The flavor dimensions do not match the flavors, so the variants are unknown.",
-    "included_script": "The included script is not read. It can change anything in the build.",
+    "included_script": "The included script is not read. It can change every value that is read here.",
     "init_with": "The source of initWith cannot be followed literally.",
     "invalid_application_id": "The literal value is not a valid Android package or suffix.",
     "invalid_json": "The file is not strict JSON in the expected shape.",
-    "manifest_location": "The manifest is read from another place.",
+    "manifest_location": "The manifest can come from another place or is changed by the build.",
     "manifest_missing": "The module has no src/main/AndroidManifest.xml.",
     "manifest_overlay": "The manifest of this variant can change the launch activity.",
     "manifest_placeholder": "The manifest value is filled in by the build.",
@@ -99,9 +99,13 @@ _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*", re.ASCII)
 _MODULE = re.compile(r":?[A-Za-z0-9_][A-Za-z0-9_.-]*(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)*")
 _SCRIPT_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/@-]*")
 _PACKAGE_MANAGER = re.compile(r"(npm|pnpm|yarn|bun)@[0-9][0-9A-Za-z.+-]*")
+# Every repeat is bounded, so a long command cannot make the search slow.
 _CREDENTIAL = re.compile(
-    r"(?i)(?:pass(?:word|wd|phrase|code)?|secret|token|api[-_]?key|credentials?|bearer|auth)[\w-]*[\"']?\s*[=:\s]\s*\S"
-    r"|://[^/\s:@]+:[^/\s@]+@")
+    r"(?i)(?:pass(?:word|wd|phrase|code)|secret|token|(?:access|api|encryption|private|signing)[-_]?key|credentials?|bearer)"
+    r"[\w-]{0,64}[\"']?\s{0,8}[=:\s]\s{0,8}\S"
+    r"|(?:pass|pwd|auth|authorization)[\"']?\s{0,8}[=:]\s{0,8}\S"
+    r"|(?<!\S)(?:-u|--user|--proxy-user)[=\s]{0,8}[\"']?(?!\d{1,10}:\d{1,10}(?!\S))[^\s:\"']{1,256}:\S"
+    r"|://[^/\s:@]{1,256}:[^/\s@]{1,256}@")
 
 _APP_PLUGIN = "com.android.application"
 _OTHER_PLUGINS = {"com.android.library": "library", "com.android.test": "test",
@@ -110,8 +114,10 @@ _OTHER_PLUGINS = {"com.android.library": "library", "com.android.test": "test",
 # Published plugins that do not add flavors or set an application ID.
 _KNOWN_PLUGIN = re.compile(
     r"(?:com\.android|androidx|com\.facebook\.react|com\.google\.(?:android|dagger|devtools|firebase|gms|protobuf)"
-    r"|org\.gradle|org\.jetbrains\.(?:compose|kotlin|kotlinx))(?:\..+)?"
-    r"|expo-(?:autolinking|root-project)|kotlin(?:-[a-z]+)*|java(?:-library)?|application|base|idea|maven-publish|signing|jacoco")
+    r"|org\.gradle|org\.jetbrains\.(?:compose|kotlin|kotlinx))(?:\..+)?|com\.gradle\.(?:develocity|enterprise)"
+    r"|expo-(?:autolinking|autolinking-settings|root-project)|kotlinx-serialization"
+    r"|kotlin(?:-(?:allopen|android|android-extensions|jpa|kapt|lombok|multiplatform|noarg|parcelize|sam-with-receiver|spring))?"
+    r"|java(?:-library)?|application|base|idea|maven-publish|signing|jacoco")
 
 
 class _Syntax(ValueError):
@@ -373,25 +379,66 @@ _WATCHED = {
     "defaultConfig": ("declared_elsewhere", IDENTITY),
     "initWith": ("init_with", IDENTITY),
     "testBuildType": ("declared_elsewhere", ("test_args",)),
-    **dict.fromkeys(("srcFile", "setRoot"), ("manifest_location", ("launch_component",))),
+    **dict.fromkeys(("srcFile", "setRoot", "addStaticManifestFile", "addGeneratedManifestFile", "MERGED_MANIFEST"),
+                    ("manifest_location", ("launch_component",))),
 }
+# Whoever holds one of these can add to it or change it later, under another name.
+_REFERENCES = {"productFlavors", "buildTypes", "flavorDimensions", "MERGED_MANIFEST"}
 # These methods visit or read what exists. IDs that are set inside them are found on their own.
 _VISITORS = {"all", "any", "configureEach", "each", "every", "forEach", "matching", "whenObjectAdded", "withType"}
 _READERS = _VISITORS | {"debug", "findByName", "getByName", "named", "names", "release", "size"}
+# A script that uses one of these can change another project of the build.
+_OTHER_PROJECTS = {"afterProject", "allprojects", "beforeProject", "childProjects", "findProject", "getAllprojects",
+                   "getChildProjects", "getParent", "getRootProject", "getSubprojects", "parent", "projectsEvaluated",
+                   "subprojects"}
+_ROOT_VALUES = {"buildDir", "ext", "extra", "file", "files", "findProperty", "group", "hasProperty", "layout", "libs", "name",
+                "path", "projectDir", "properties", "property", "rootDir", "version"}
 _KEYWORDS = {"catch", "do", "else", "finally", "for", "if", "static", "synchronized", "try", "while"}
+
+
+def _changes_other_projects(script: _Script) -> bool:
+    """Tell whether the script can reach a project other than its own, apart from depending on it."""
+    dependencies: list[bool] = []
+    tokens = script.tokens
+    for token in tokens:
+        following, before = script.following(token), tokens[token.index - 1] if token.index else None
+        if _is(token, "{"):
+            dependencies.append(_is(before, "dependencies") or any(dependencies[-1:]))
+        elif _is(token, "}"):
+            dependencies.pop()
+        elif token.kind != "id":
+            continue
+        elif token.value in _OTHER_PROJECTS:
+            return True
+        elif token.value == "rootProject":
+            name = tokens[following.index + 1] if following and following.index + 1 < len(tokens) else None
+            if not _is(following, ".", "?.") or not _is(name, *_ROOT_VALUES):
+                return True
+        elif token.value == "project" and _is(following, "("):
+            # A dependency is project(':x') or project(path: ':x', configuration: 'y') and nothing after it.
+            call = tokens[token.index:token.index + 12]
+            end = next((at for at, item in enumerate(call) if _is(item, ")")), len(call))
+            if not any(dependencies[-1:]) or end + 1 >= len(call) or _is(call[end + 1], "{", "."):
+                return True
+    return False
 
 
 def _check_leftovers(script: _Script) -> None:
     """Report every statement that can change a value and was not understood."""
+    source_sets = any(_is(token, "sourceSets") for token in script.tokens)
     for token in script.tokens:
         if token.index in script.understood:
             continue
-        if token.kind == "str" and token.value in _ID_NAMES:
-            script.note(token, "declared_elsewhere", IDENTITY)
+        if token.kind == "str" and (token.value in _ID_NAMES or token.value in _REFERENCES):
+            script.note(token, "declared_elsewhere", IDENTITY if token.value in _ID_NAMES else FIELDS)
+        following = script.following(token)
+        if source_sets and _is(token, "root") and following is not None and (
+                following.kind == "str" or _is(following, "=", "(")):
+            script.note(token, "manifest_location", ("launch_component",))
         if token.kind != "id" or token.value not in _WATCHED:
             continue
-        following = script.following(token)
-        if following is None or following.kind == "nl" or _is(following, ",", ")", "]", "}", ";"):
+        if token.value not in _REFERENCES and (
+                following is None or following.kind == "nl" or _is(following, ",", ")", "]", "}", ";")):
             continue  # The value is only read here.
         if token.value == "defaultConfig" and (_is(following, ".", "?.") or token.index + 1 in script.braces):
             continue  # IDs that are set inside are found on their own.
@@ -578,7 +625,8 @@ class _Android:
             if dimension not in dimensions:
                 return []
             dimensions[dimension].append(name)
-        if len(dimensions) != len(self.dimensions) or (self.flavors and not all(dimensions.values())):
+        # A dimension without a flavor here has its flavors in another place.
+        if len(dimensions) != len(self.dimensions) or not all(dimensions.values()):
             return []
         groups = list(dimensions.values()) if self.flavors else []
         count = len(self.build_types)
@@ -700,11 +748,12 @@ class _Project:
             path = dirname(path)
         return None
 
-    def script(self, directory: str, name: str, build: str, module: str | None) -> _Script | None:
+    def script(self, directory: str, name: str, build: str, module: str | None, *, parent: bool = False) -> _Script | None:
         """Open the one Gradle script *name* in *directory*. Report why it cannot be used.
 
-        Only an included module must have a script. Settings and root scripts are optional.
+        Settings, root and parent scripts are optional. They have no module scope, because they can change every module.
         """
+        module = None if parent else module
         paths = [join(directory, file) for file in (name, f"{name}.kts")]
         found = [path for path in paths if path in self.files]
         hidden = [skipped for path in paths if (skipped := self.unread(path))]
@@ -753,20 +802,22 @@ class _Project:
         settings = self.script(build, "settings.gradle", build, None)
         if settings is not None:
             local = local or any(_is(token, "includeBuild") for token in settings.tokens)
-            _applied_plugins(settings)
+            _check_plugins(settings, _applied_plugins(settings), local)
             _check_leftovers(settings)
             modules = self._modules(settings, build)
         if join(build, "gradlew") not in self.present:
             self.review.add("wrapper_missing", join(build, "gradlew"), build=_label(build), withholds=COMMANDS)
-        root = self.script(build, "build.gradle", build, None)
-        if root is not None:
-            self._read_module(root, build, ":", build, local)
-        for module, directory in modules.items():
+        parents = _parents(modules) | {":"}
+        apps = []
+        for module, directory in ((":", build), *modules.items()):
             if directory is None:
                 continue
-            script = self.script(directory, "build.gradle", build, module)
-            if script is not None:
-                self._read_module(script, build, module, directory, local)
+            script = self.script(directory, "build.gradle", build, module, parent=module in parents)
+            if script is not None and (android := self._read_module(script, module, local)) is not None:
+                apps.append((script, android, module, directory))
+        # Every script of the build can change an app, so the candidates come last.
+        for script, android, module, directory in apps:
+            self._add_candidates(script, android, module, directory)
 
     def _modules(self, script: _Script, build: str) -> dict[str, str | None]:
         """Map each literally included module to its directory. None means it cannot be located."""
@@ -802,8 +853,9 @@ class _Project:
                     script.tokens[token.index - 1], ".") and not _is(script.tokens[token.index - 2], "rootProject"):
                 script.note(token, "project_dir", FIELDS)
         modules: dict[str, str | None] = {}
-        for name in names:
-            parents = [name[:at] for at in range(1, len(name)) if name[at] == ":"]
+        # Gradle also runs the script of a parent that no include names.
+        for name in (*names, *sorted(_parents(names) - set(names))):
+            parents = _parents([name])
             token, target = moved.get(name, (None, name[1:].replace(":", "/")))
             directory = normpath(join(build, target))
             scope = {"line": token.line if token else None, "build": script.build, "module": name, "withholds": FIELDS}
@@ -817,7 +869,10 @@ class _Project:
                 modules[name] = "" if directory == "." else directory
         return modules
 
-    def _read_module(self, script: _Script, build: str, module: str, directory: str, local: bool) -> None:
+    def _read_module(self, script: _Script, module: str, local: bool) -> _Android | None:
+        """Check one script. Return its android block when it builds an app."""
+        if script.module is not None and _changes_other_projects(script):
+            script.module = None
         android = _Android(script)
         plugins = _applied_plugins(script)
         applied = {plugin for _, plugin, _ in plugins}
@@ -830,18 +885,18 @@ class _Project:
             kind = "app"
         elif android.blocks or (unclear and local):
             kind = "unknown"
-        if module == ":" or kind in {"app", "unknown"}:
-            # The root script has no module scope here, because it can change every module.
+        if script.module is None or kind in {"app", "unknown"}:
             _check_plugins(script, plugins, local)
             _check_leftovers(script)
         if kind == "unknown":
             self.review.add("application_plugin_unknown", script.path, build=script.build, module=module, withholds=FIELDS)
         if kind == "app":
-            self._add_candidates(script, android, build, module, directory)
-        elif module != ":" or kind != "other":
+            return android
+        if module != ":" or kind != "other":
             self.other_modules.append({"build": script.build, "module": module, "kind": kind, "file": script.path})
+        return None
 
-    def _add_candidates(self, script: _Script, android: _Android, build: str, module: str, directory: str) -> None:
+    def _add_candidates(self, script: _Script, android: _Android, module: str, directory: str) -> None:
         label, review = script.build, self.review
         if android.test_build_type is not None and android.test_build_type not in android.build_types:
             review.add("unsupported_statement", script.path, build=label, module=module, subject="testBuildType",
@@ -916,7 +971,8 @@ class _Project:
     def _json(self, path: str) -> dict[str, Any] | None:
         try:
             value = decode(self.files[path].encode())
-        except ValueError:
+            encode(value)  # JSON can escape half a character, which no report can hold.
+        except (RecursionError, ValueError):
             return None
         return value if isinstance(value, dict) else None
 
@@ -1004,6 +1060,10 @@ def _label(directory: str) -> str:
     return directory or "."
 
 
+def _parents(modules: Iterable[str]) -> set[str]:
+    return {module[:at] for module in modules for at in range(1, len(module)) if module[at] == ":"}
+
+
 _ROOT_DIRS = (["rootDir", ","], ["settingsDir", ","], ["rootProject", ".", "projectDir", ","])
 
 
@@ -1070,10 +1130,11 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
     matches = [] if variant is None else [
         item for item in candidates if module in (None, item["module"]) and variant in (
             item["variant"], item["build_type"], *item["flavors"])]
-    # Another match can hide wherever the variants of a module in scope are unknown.
+    # Another match can hide wherever the variants of a module in scope are unknown, unless it surely builds no app.
     gradle = {_label(build) for build in project.builds}
-    incomplete = any("variant" in entry["withholds"] and (module is None or (
-        entry["build"] in gradle and entry["module"] in (None, module))) for entry in review)
+    no_app = {(item["build"], item["module"]) for item in project.other_modules if item["kind"] != "unknown"}
+    incomplete = any("variant" in entry["withholds"] and (entry["build"], entry["module"]) not in no_app and (
+        module is None or (entry["build"] in gradle and entry["module"] in (None, module))) for entry in review)
     if variant is None:
         status = "not_requested"
     elif len(matches) > 1:
@@ -1139,9 +1200,11 @@ def load_request(root: str | Path, *, variant: str | None = None, module: str | 
             gradle.add(relative)
         kept = []
         source_set = dirname(relative).rsplit("/", 1)[-1] == "src" and dirname(dirname(relative)) in gradle
+        # Here a folder is named after a flavor or build type, and any of these names is allowed.
+        source_sets = relative.rsplit("/", 1)[-1] == "src" and dirname(relative) in gradle
         for name in sorted(directories):
             path = join(relative, name)
-            if name.startswith(".") or name in NOT_SEARCHED or (source_set and name in SOURCE_FOLDERS):
+            if name.startswith(".") or (name in NOT_SEARCHED and not source_sets) or (source_set and name in SOURCE_FOLDERS):
                 continue
             if (root / path).is_symlink():
                 skip(path, "symlink")

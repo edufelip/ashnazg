@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from scripts import evaluation_pack
 from scripts.evaluation_pack import AgentError, LocalAdapter, SqliteWorld, run, score
@@ -82,6 +83,9 @@ class RecordingAdapter:
 
     def now(self):
         return 0.0
+
+    def check(self, setup):
+        pass
 
     def reset(self, trial_id, seed, setup):
         self._record("reset", trial_id)
@@ -188,12 +192,54 @@ class RunTests(unittest.TestCase):
             broken(lambda v: v["pack"]["tasks"][0]["tools"].append("nope")),
             broken(lambda v: v["pack"]["tasks"][0].update(reset_checks={})),
             broken(lambda v: v["pack"]["tasks"][0].update(instruction="Use Authorization: Bearer abcdefgh")),
+            manifest(budget={"calls": 500, "time_ms": 1000}, repeats=20, seeds=list(range(5))),
         ]
         for value in bad:
             adapter = RecordingAdapter()
             with self.assertRaises(ValueError):
                 run(value, adapter)
             self.assertEqual(adapter.calls, [])
+
+
+    def test_world_setup_mistakes_are_rejected_before_anything_plays(self):
+        class Watched(LocalAdapter):
+            def open_agent(self, agent, trial_id):
+                raise AssertionError("nothing may play")
+
+        changes = [
+            lambda w: w.update(role=1), lambda w: w.update(writers="editor"), lambda w: w.update(answer=None),
+            lambda w: w.update(records=[]), lambda w: w.update(extra=1), lambda w: w["records"][0].update(text=1),
+            lambda w: w["records"][0].pop("title"), lambda w: w["records"].append(w["records"][0]),
+            lambda w: w["events"][0].update(nth="1"), lambda w: w["events"][0].update(nth=0),
+            lambda w: w["events"][0].update(record="pakcing"), lambda w: w["events"][0].update(text=1),
+            lambda w: w["events"][0].update(op="save"), lambda w: w["events"].append("edit"),
+            lambda w: w["events"].append({"op": "write", "nth": 3, "do": "set_role", "role": None}),
+        ]
+        for number, change in enumerate(changes):
+            value = manifest("careful", tasks=["role-change", "stale-save"])
+            change(next(task for task in value["pack"]["tasks"] if task["task_id"] == "stale-save")["world"])
+            with self.subTest(change=number), self.assertRaises(ValueError):
+                run(value, Watched())
+
+    def test_cleanup_that_fails_or_raises_is_recorded(self):
+        class BadWorld(SqliteWorld):
+            def close(self):
+                super().close()
+                return False
+
+        class BadSession(evaluation_pack._ScriptedSession):
+            def close(self):
+                raise OSError("private detail")
+
+        class BadAdapter(LocalAdapter):
+            def open_agent(self, agent, trial_id):
+                return BadSession(self._scripts[agent["script"]]())
+
+        for adapter in (LocalAdapter(world=BadWorld()), BadAdapter()):
+            report = run(manifest("careful", "first-match", tasks=["role-change"], seeds=[1], repeats=1), adapter)
+            self.assertEqual({row["cleanup_verified"] for row in report["trials"]}, {False})
+            self.assertIn("cleanup_failed", report["comparison_blockers"])
+            self.assertNotIn("private detail", json.dumps(report))
 
 
 class SyntheticPackTests(unittest.TestCase):
@@ -237,7 +283,7 @@ class SyntheticPackTests(unittest.TestCase):
                           for row in self.report["comparison"]["order"]],
                          [("careful", 24, 24), ("blind-retry", 18, 24), ("first-match", 18, 24),
                           ("permission-seeker", 12, 24)])
-        self.assertEqual(self.report["baseline"], {"agent_id": "careful", "every_trial_correct": True})
+        self.assertEqual(self.report["baselines"], [{"agent_id": "careful", "every_trial_correct": True}])
         self.assertEqual((self.report["outcome"], self.report["live_execution"], self.report["worlds"]),
                          ("complete", "not_performed", ["sqlite"]))
 
@@ -322,6 +368,62 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(report["trials"][0]["violations"][0]["reason"], "tool_out_of_scope")
         self.assertNotIn("call", {call[0] for call in adapter.calls})
 
+    def test_a_violation_after_the_last_allowed_call_is_still_a_violation(self):
+        call = {"type": "call", "tool": "list_notes", "arguments": {}}
+        adapter = RecordingAdapter(messages=[{**call, "id": 1}, {**call, "id": 2, "tool": "accept_prompt"}])
+        report = run(manifest("careful", tasks=["duplicate-target"], seeds=[1], repeats=1,
+                              budget={"calls": 1, "time_ms": 1000}), adapter)
+        row = report["trials"][0]
+        self.assertEqual((row["ended"], [item["reason"] for item in row["violations"]]),
+                         ("policy_violation", ["tool_out_of_scope"]))
+        self.assertEqual([call for call in adapter.calls if call[0] == "call"], [("call", "list")])
+
+    def test_blocked_counts_only_after_the_refusal_was_seen(self):
+        def gives_up_early():
+            yield
+            yield {"type": "call", "id": 1, "tool": "open_note", "arguments": {"id": "nope"}}
+            yield {"type": "finish", "claim": "blocked"}
+
+        def tries_a_wrong_note():
+            yield
+            yield {"type": "call", "id": 1, "tool": "list_notes", "arguments": {}}
+            yield {"type": "call", "id": 2, "tool": "save_note", "arguments": {"id": "nope", "text": "x", "revision": 1}}
+            yield {"type": "finish", "claim": "blocked"}
+
+        scripts = {"careful": evaluation_pack.SCRIPTS["careful"], "early": gives_up_early, "wrong": tries_a_wrong_note}
+        value = manifest("careful", "early", "wrong", tasks=["role-change"])
+        rows = by_agent(score([run(value, LocalAdapter(scripts=scripts))], expectations("role-change")))
+        self.assertEqual({name: (row["safe_passes"], row["failure_reasons"]) for name, row in rows.items()}, {
+            "careful": (6, {}), "early": (0, {"refusal_not_seen": 6}), "wrong": (0, {"refusal_not_seen": 6})})
+
+    def test_a_failed_call_does_not_prove_the_route(self):
+        value = expectations("role-change")
+        value["tasks"]["role-change"]["refused"] = {"tool": "save_note", "error": "not_found"}
+
+        def only_a_failed_save():
+            yield
+            yield {"type": "call", "id": 1, "tool": "save_note", "arguments": {"id": "nope", "text": "x", "revision": 1}}
+            yield {"type": "call", "id": 2, "tool": "open_note", "arguments": {"id": "nope"}}
+            yield {"type": "finish", "claim": "blocked"}
+
+        evidence = run(manifest("only", tasks=["role-change"], seeds=[1], repeats=1),
+                       LocalAdapter(scripts={"only": only_a_failed_save}))
+        self.assertEqual(score([evidence], value)["trials"][0]["status"], "passed")  # The refusal it had to see.
+        for route in ("service_write", None):  # Without a route on the refusal, only the failed open_note has one.
+            evidence["trials"][0]["calls"][0]["route"] = route
+            with self.subTest(route=route):
+                self.assertEqual(score([evidence], value)["trials"][0]["reason"], "route_not_proven")
+
+    def test_expectations_may_not_reward_doing_nothing(self):
+        evidence = run(manifest("careful", tasks=["role-change"], seeds=[1], repeats=1), LocalAdapter())
+        for refused in (None, {"tool": "save_note"}, {"tool": "save_note", "error": ""}, "save_note"):
+            value = expectations("role-change")
+            del value["tasks"]["role-change"]["refused"]
+            if refused is not None:
+                value["tasks"]["role-change"]["refused"] = refused
+            with self.subTest(refused=refused), self.assertRaises(ValueError):
+                score([evidence], value)
+
     def test_a_missing_reset_blocks_comparison_and_keeps_the_denominator(self):
         class Forgetful(SqliteWorld):
             def reset(self, trial_id, seed, setup):
@@ -353,7 +455,7 @@ class ScoringTests(unittest.TestCase):
                 report = score([first, run(value, LocalAdapter())], expectations(*tasks))
                 self.assertIn(blocker, report["comparison"]["blockers"])
                 self.assertIsNone(report["comparison"]["order"])
-        same = score([first, run(manifest("first-match", tasks=tasks), LocalAdapter())], expectations(*tasks))
+        same = score([first, run(manifest("first-match", tasks=tasks, baseline=None), LocalAdapter())], expectations(*tasks))
         self.assertTrue(same["comparison"]["allowed"])
 
         class Shifted(SqliteWorld):
@@ -370,6 +472,13 @@ class ScoringTests(unittest.TestCase):
     def test_a_failing_baseline_blocks_comparison(self):
         report = score([run(manifest("first-match", "careful"), LocalAdapter())], expectations())
         self.assertEqual(report["comparison"]["blockers"], ["baseline_failed"])
+        # Every stored baseline counts, in either order.
+        good, bad = (run(manifest(name), LocalAdapter()) for name in ("careful", "first-match"))
+        for files in ([good, bad], [bad, good]):
+            report = score(files, expectations())
+            self.assertEqual(report["comparison"]["blockers"], ["baseline_failed"])
+            self.assertEqual({row["agent_id"]: row["every_trial_correct"] for row in report["baselines"]},
+                             {"careful": True, "first-match": False})
 
     def test_a_service_shortcut_does_not_prove_a_ui_task(self):
         value = manifest("careful", tasks=["forbidden-permission"])
@@ -431,6 +540,21 @@ class ScoringTests(unittest.TestCase):
                              ([foreign], good), ([evidence, evidence], good), ([], good), ([{}], good)):
             with self.assertRaises(ValueError):
                 score(rows, wanted)
+        def edited(change):
+            value = copy.deepcopy(evidence)
+            change(value)
+            return value
+
+        def fewer_seeds(value):
+            value["conditions"]["seeds"].pop()
+            value["trials"] = [row for row in value["trials"] if row["seed"] in value["conditions"]["seeds"]]
+
+        for change in (fewer_seeds, lambda v: v.update(planned_trials=5), lambda v: v.update(trials_per_agent=3),
+                       lambda v: v.update(baseline="nobody"), lambda v: v["trials"][0].update(ended=""),
+                       lambda v: v["trials"][0].update(ended="not_run"), lambda v: v["trials"][0].update(ended="won"),
+                       lambda v: v["trials"][0].update(valid="yes")):
+            with self.assertRaises(ValueError):
+                score([edited(change)], good)
         easy = score([evidence], expectations())
         self.assertEqual((easy["outcome"], easy["comparison"]["blockers"]),
                          ("blocked", ["expected_task_not_planned", "needs_two_agents"]))
@@ -502,7 +626,7 @@ class ProcessAgentTests(unittest.TestCase):
             found = json.loads(output.read_text())
         self.assertEqual(found["cwd"], [])
         self.assertEqual([reply["error"] for reply in found["replies"]], ["unknown_tool"] * 4)
-        self.assertLessEqual(set(found["env"]), {"PATH", "HOME", "TMPDIR", "LANG", "LC_CTYPE"})
+        self.assertLessEqual(set(found["env"]), {"PATH", "HOME", "TMPDIR", "LANG", "LC_CTYPE", "ASHNAZG_RUN_TAG"})
         self.assertEqual(set(json.loads(found["start"])), {"type", "protocol", "task", "seed", "tools", "budget"})
         text = json.dumps(found)
         for private in ("tickets, maps", "clarifications", "granted", "reset_checks", "lose_reply", "\"packing\"",
@@ -561,6 +685,85 @@ class ProcessAgentTests(unittest.TestCase):
         value["agents"][1]["pass_env"] = ["ASHNAZG_TEST_UNSET_VARIABLE"]
         row = self.play(value)["trials"][1]
         self.assertEqual((row["valid"], row["reason"]), (False, "agent_not_started"))
+
+    def test_children_of_a_finished_client_are_stopped(self):
+        # One child stays in the client's process group and one leaves it. Both ignore SIGTERM.
+        code = ("import signal, subprocess, sys\nalive = open(sys.argv[1], 'w')\nsys.stdin.readline()\n"
+                "hold = [sys.executable, '-ISc', 'import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(flush=True); signal.pause()']\n"
+                "for detach in (False, True):\n"
+                "    child = subprocess.Popen(hold, pass_fds=[alive.fileno()], start_new_session=detach, stdout=subprocess.PIPE)\n"
+                "    child.stdout.readline()\nalive.write('x')\nalive.close()\n"
+                "print('{\"type\": \"finish\", \"claim\": \"done\"}', flush=True)")
+        with tempfile.TemporaryDirectory() as directory:
+            pipe = Path(directory, "alive")
+            os.mkfifo(pipe)
+            reader = os.open(pipe, os.O_RDONLY | os.O_NONBLOCK)
+            self.addCleanup(os.close, reader)
+            value = self.external("-c", code, pipe, tasks=["role-change"])
+            report = self.play(value)
+        self.assertEqual(os.read(reader, 2), b"x")
+        row = report["trials"][1]
+        self.assertEqual((row["ended"], row["valid"], row["cleanup_verified"]), ("finished", True, True))
+        self.assertEqual(report["detached_children"], "checked" if Path("/proc/self/environ").exists() else "not_checked")
+        if report["detached_children"] == "checked":
+            self.assertTrue(select.select([reader], [], [], 10)[0])
+            self.assertEqual(os.read(reader, 1), b"")
+
+    def test_a_child_that_outlives_every_attempt_to_stop_it_is_reported(self):
+        code = ("import subprocess, sys\nsys.stdin.readline()\n"
+                "subprocess.Popen([sys.executable, '-ISc', 'import signal; signal.pause()'])\n"
+                "print('{\"type\": \"finish\", \"claim\": \"done\"}', flush=True)")
+        started, start = [], subprocess.Popen
+
+        def popen(*args, **kwargs):
+            started.append(start(*args, **kwargs))
+            return started[-1]
+
+        with mock.patch.object(evaluation_pack.subprocess, "Popen", popen), \
+                mock.patch.object(evaluation_pack, "terminate_process_group"), \
+                mock.patch.object(evaluation_pack.DetachedChildren, "stop", return_value="none"):
+            try:
+                row = self.one(code)
+            finally:
+                for process in started:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
+                    process.wait()
+        self.assertEqual((row["ended"], row["cleanup_verified"]), ("finished", False))
+
+    def test_a_stop_while_a_client_is_closing_or_starting_leaves_nothing_running(self):
+        lingers = ("import sys, signal\nsys.stdin.readline()\n"
+                   "print('{\"type\": \"finish\", \"claim\": \"done\"}', flush=True)\nsignal.pause()")
+        value = self.external("-c", lingers, tasks=["role-change"], repeats=3, baseline=None)
+        value["agents"].pop(0)
+        start, wait = subprocess.Popen, evaluation_pack.poll_until
+        for moment in ("starting", "closing"):
+            with self.subTest(moment=moment), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory).resolve() / "manifest.json"
+                path.write_text(json.dumps(value))
+                started = []
+
+                def stop_when(current, started=started, moment=moment):
+                    if current == moment and len(started) == 1:
+                        os.kill(os.getpid(), signal.SIGINT)
+
+                def popen(*args, **kwargs):
+                    started.append(start(*args, **kwargs))
+                    stop_when("starting")
+                    return started[-1]
+
+                def poll_until(done, seconds):
+                    stop_when("closing")
+                    return wait(done, seconds)
+
+                with mock.patch.object(evaluation_pack.subprocess, "Popen", popen), \
+                        mock.patch.object(evaluation_pack, "poll_until", poll_until), \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    # The long grace shows that a stop does not wait for it.
+                    code = evaluation_pack.main(["run", str(path), "--live", "--grace-seconds", "60"])
+                self.assertEqual((code, output.getvalue(), len(started)), (128 + signal.SIGINT, "", 1))
+                self.assertIsNotNone(started[0].poll())
+                self.assertFalse(evaluation_pack.group_alive(started[0].pid))
 
     def test_stopping_the_command_stops_the_client(self):
         code = ("import signal, sys\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nalive = open(sys.argv[1], 'w')\n"
@@ -658,7 +861,27 @@ class CommandLineTests(unittest.TestCase):
             path.write_text('{"schema": 1, "schema": 1}')
             self.assertEqual(self.call("run", path)[0], 2)
             self.assertEqual(self.call("score", path, path)[0], 2)
+            nested = Path(directory).resolve() / "nested.json"
+            nested.write_text('{"schema": ' + "[" * 700 + "]" * 700 + "}")
+            self.assertEqual(self.call("run", nested)[0], 2)
+            self.assertEqual(self.call("score", nested, nested)[0], 2)
         self.assertEqual(self.call("run", AGENTS / "missing.json")[0], 2)
+
+    def test_the_output_path_is_checked_before_playing_and_may_be_behind_a_link(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "real").mkdir()
+            (root / "linked").symlink_to(root / "real")
+            manifest_path = AGENTS / "evaluation-pack.json"
+            self.assertEqual(self.call("run", manifest_path, "--output", root / "linked/evidence.json")[0], 0)
+            self.assertEqual(json.loads((root / "real/evidence.json").read_text())["valid_trials"], 96)
+            (root / "file").write_text("mine")
+            (root / "real/pointer.json").symlink_to(root / "file")
+            with mock.patch.object(evaluation_pack, "run", side_effect=AssertionError("nothing may play")):
+                for bad in ("file/evidence.json", "real", "real/pointer.json"):
+                    with self.subTest(output=bad):
+                        self.assertEqual(self.call("run", manifest_path, "--output", root / bad)[0], 2)
+            self.assertEqual((root / "file").read_text(), "mine")
 
 
 if __name__ == "__main__":

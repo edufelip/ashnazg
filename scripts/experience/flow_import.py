@@ -39,9 +39,10 @@ ABSENCE = "absence_is_weaker"
 DIFFERENCES = {
     "exact_match": "The source also accepts other letter case, and may accept several matches or an ID behind a "
                    "package prefix. The flow needs one element with exactly this value.",
-    ABSENCE: "The source also fails when only the letter case differs, when the ID sits behind a package prefix, or "
-             "(agent-device) when the element is hidden or off screen. The flow looks only for the exact value on "
-             "screen, so it can pass where the source fails.",
+    ABSENCE: "The source also fails when only the letter case differs, when the ID sits behind a package prefix, "
+             "(Maestro) when the text is only a hint, an accessibility text or an error text, or (agent-device) when "
+             "the element is hidden or off screen. The flow looks only for the exact value on screen, so it can pass "
+             "where the source fails.",
     "tap_wait": "The source waits for the target before it taps. The step carries that wait as timeout_ms. A runner "
                 "that taps at once reports a missing target instead of waiting.",
     "no_tap_wait": "The source does not wait for the target. The step carries 1 ms, the smallest timeout_ms.",
@@ -55,6 +56,8 @@ REASONS = {
     "control_character": "The value contains a control, invisible or invalid character.",
     "credential_like_value": "The step looks like it types or shows a credential.",
     "flow_contract": "The step or flow does not satisfy the flow format limits.",
+    "hidden_line_break": "The line holds a character that YAML reads as a line break and an editor may not show. "
+                         "A step can hide behind it.",
     "interpolation": "The value is computed when the source runs.",
     "invalid_app_id": "appId must be one literal application ID.",
     "missing_app_id": "The source names no literal appId.",
@@ -95,11 +98,20 @@ _NOT_A_STRING = re.compile(
     r"|[-+]?\.?[0-9][0-9a-fA-FxXoOTZ_.,:+ -]*")
 # A dot between two word characters also matches itself, so the literal reading is only stricter.
 _REGEX = re.compile(r"[\\^$|?*+()\[\]{}]|(?<![\w-])\.|\.(?![\w-])")
+_HIDDEN_BREAK = re.compile("[\r\x85\u2028\u2029]")
+_NOT_YAML = re.compile("[^\t\x20-\x7e\xa0-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 _ID_SELECTOR = re.compile(r"""id=(?:"([^\s"'\\|]+)"|'([^\s"'\\|]+)'|([^\s"'\\|=]+))""")
 _SCRIPT_TOKEN = re.compile(r"""'([^'\\]*)'|([^\s"'\\]+(?:"[^\s"'\\]*")?)""")
+# "secretary" and "tokenizer" are ordinary words. "secretKey" is not.
 _CREDENTIAL_WORD = re.compile(
-    r"(?i)pass(?:word|wd|code|phrase)|secret|token|authoriz|credential|api[-_ ]?key|(?<![a-z])(?:pin|otp|cvv)(?![a-z])")
+    r"(?i)pass(?:word|wd|code|phrase)|(?:secret|token)(?:s|(?-i:(?![a-z])))|authoriz|credential"
+    r"|(?:access|api|private|signing)[-_ ]?key|(?<![a-z])(?:pin|otp|cvv)(?![a-z])")
+_USER_INFO = re.compile(r"://[^/\s:@]{1,256}:[^/\s@]{1,256}@")
 _TYPING = {"inputText", "pasteText", "setClipboard", "type", "fill"}
+_TYPED = re.compile(rf"(?<![A-Za-z])(?:{'|'.join(sorted(_TYPING))})(?![A-Za-z])")
+# These commands name a control or a text on the screen. Every other command can carry a value.
+_NAMING = {"tapOn", "doubleTapOn", "longPressOn", "assertVisible", "assertNotVisible", "scrollUntilVisible",
+           "extendedWaitUntil", "copyTextFrom", "takeScreenshot", "press", "click", "wait", "is", "get", "screenshot"}
 
 
 class _Loss(Exception):
@@ -234,13 +246,18 @@ def _screenshot_name(value: str) -> str:
 def _read_maestro(lines: list[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], str | None]:
     """Split a flow into header lines and top-level steps without guessing at nested content."""
     header: list[dict[str, Any]] = []
-    losses: list[dict[str, Any]] = []
+    losses = []
+    for number, text in enumerate(lines, 1):
+        if _HIDDEN_BREAK.search(text):
+            losses.append(_loss(None, number, _Loss("hidden_line_break")))
+        elif "#" in text and _NOT_YAML.search(text):  # Steps are checked again, but comments are not.
+            losses.append(_loss(None, number, _Loss("control_character")))
     package_id = None
     keys: set[str] = set()
     start = next((number for number, text in enumerate(lines)
                   if text.rstrip(" ") == "---" or text.startswith("- ")), len(lines))
     for number, text in enumerate(lines[:start], 1):
-        if not text.strip() or text.lstrip(" ").startswith("#"):
+        if not text.strip(" ") or text.lstrip(" ").startswith("#"):
             continue
         key = (re.match(r"[A-Za-z][A-Za-z0-9]{0,63}(?=:)", text) or [""])[0]
         shown = "[value not shown]"
@@ -430,13 +447,15 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
     secret_focus = False
     for index, row in enumerate(rows):
         raw = "\n".join(text for _, text in row["raw"])
-        typing = row["command"] in _TYPING
+        naming = row["command"] in _NAMING
+        typing = row["command"] in _TYPING or (not naming and _TYPED.search(raw) is not None)
         words = _CREDENTIAL_WORD.search(raw) is not None
         # Text typed after a tap on a password field is a secret even when nothing else says so.
         if not typing and re.search(r"(?i)tap|press|click|focus|find", row["command"] or ""):
             secret_focus = words
-        secret = contains_credential_literal(raw) or _TOKEN_PREFIX_RE.search(raw) is not None \
-            or (typing and (words or secret_focus))
+        secret = (words and not naming) or (typing and secret_focus) or any(
+            contains_credential_literal(text) or _TOKEN_PREFIX_RE.search(text) or _USER_INFO.search(text)
+            for _, text in row["raw"])
         shown = {"index": index, "line": row["raw"][0][0], "end_line": row["raw"][-1][0], "command": row["command"],
                  "status": "supported", "step_ids": [], "differences": [], "lines": _shown_lines(row, secret=secret)}
         preview.append(shown)

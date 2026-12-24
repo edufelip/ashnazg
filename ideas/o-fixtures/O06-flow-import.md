@@ -75,8 +75,11 @@ Append dated entries here as work proceeds. Include the next unfinished step or 
   - Green step: `python3 -B -m unittest -v tests.test_experience_flow_import` → 27 tests OK in 0.03 s. `python3 -B -m unittest -v tests.test_flow_spec` passed, together with the replay and duplicate-fetch suites (34 tests).
   - Lossless: step order, IDs, text, typed values, screenshot names and agent-device `wait` timeouts. Maestro files hold no timeouts, so assertions get the documented 7 seconds.
   - Round trip with `export_maestro`: operations, targets and values survive, and exporting again gives the same YAML. Timeouts and step IDs are not in the exported file. Absence checks need `absence_is_weaker`. Exported text that Maestro reads as a regular expression, such as `Total (3)`, is refused.
-  - The YAML reader was compared with PyYAML 6.0.3 on about 554,600 random sources. It accepted 21,051 and read all of them the same way. An earlier run had found that a bare `<<` was accepted. That is fixed and tested.
+  - The YAML reader was compared with PyYAML 6.0.3 on random sources. That run did not contain the line breaks described below, so it missed a defect. The later run replaces it.
   - Removing each of the 37 refusals in turn breaks a test, except one that the next check repeats.
+- **2026-12-24** · An independent review found that a step could hide in a comment behind a character that YAML reads as a line break and most editors do not show (a lone carriage return, U+0085, U+2028, U+2029). The importer took it for a comment, so a shorter flow could pass. Such a line now blocks with `hidden_line_break`, and a comment with a character that YAML refuses blocks with `control_character`. The preview also showed secrets of unsupported steps, such as an `env` value or a password in a URL. They are redacted now.
+  - `python3 -B -m unittest tests.test_experience_flow_import` → 30 tests OK in 0.04 s. 11 more deliberate defects are each caught by a test. Three went unnoticed at first, so tests were added.
+  - The comparison with PyYAML 6.0.3 was repeated with those characters: 2,573,089 random sources, 577,183 of them with a rare line break. The importer accepted 102,690 and read each of them the same way. PyYAML is not the parser that Maestro uses.
 - **Not covered** · Neither Maestro nor agent-device was run, and no imported flow ran on a device (`live_execution: "not_performed"`). Their behavior was taken from the documentation and source of the pinned versions. The `import-flow` command is covered by `tests/test_experience_cli.py`.
 
 ## References

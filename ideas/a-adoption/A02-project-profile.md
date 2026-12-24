@@ -87,7 +87,10 @@ Append dated entries here as work proceeds. Include the next unfinished step or 
   | `fixtures/expo` | Package `com.ashnazg.fixture.expo`. Review: no `android` folder, so no variant, activity or command | Same ID in the APK built from a generated copy. The profile of that copy resolved completely |
 
   - The official Expo 54 and React Native 0.81.5 templates also resolved (`com.helloworld`, `.MainActivity`).
-- **Not covered** · No proposed command was run and no app was started (`live_execution: "not_performed"`). Manifests inside dependencies, variants added by published plugins, `buildSrc` helpers and init scripts are not read. The `project-profile` command is covered by `tests/test_experience_cli.py`.
+- **2026-12-24** · An independent review found places where a value was proposed although another file could change it. Each one got a failing test first, and all are fixed: scripts of parent projects that no `include` names, modules that configure another project, plugins in the settings script, `kotlin-*` names that belong to the checkout, flavors reached through a variable, a moved source set root, added manifests, and a flavor folder named like a generated folder (`src/target`). More credential forms in package scripts are now hidden, and a broken character in one no longer stops the command.
+  - `python3 -B -m unittest tests.test_experience_project_profile` → 61 tests OK in 0.7 s. 27 more deliberate defects in the changed parts are each caught by a test. Five went unnoticed at first, so tests were added.
+  - The comparison with Gradle above was not repeated. The rules for combining IDs did not change.
+- **Not covered** · No proposed command was run and no app was started (`live_execution: "not_performed"`). Manifests inside dependencies, variants added by published plugins, `buildSrc` helpers and init scripts are not read. An included script or a plugin of one module is not assumed to change another module. The `project-profile` command is covered by `tests/test_experience_cli.py`.
 
 ## References
 

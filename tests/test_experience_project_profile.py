@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -285,7 +286,7 @@ class GradleRuleTests(unittest.TestCase):
             if (audit) { defaultConfig { testInstrumentationRunner 'example.Runner' } }
             buildTypes.each { type -> type.buildConfigField 'String', 'ID', "x" }
             buildTypes { all { minifyEnabled false } }
-        """, tail="println android.defaultConfig.applicationId\n", variant="debug")
+        """, tail="println android.defaultConfig.applicationId\ndef root = new XmlSlurper()\nroot = null\n", variant="debug")
         self.assertEqual((report["outcome"], report["review"]), ("passed", []))
 
 
@@ -432,6 +433,67 @@ class ReviewTests(unittest.TestCase):
             report = android("namespace 'com.demo'", head=f"plugins {{ id 'com.android.application' {tail} }}\n")
             self.assertEqual(report["candidates"], [])
 
+    def test_parents_and_siblings_can_change_an_app(self):
+        app = {"settings.gradle": "include ':apps:phone'\n", "apps/phone/build.gradle": PLUGIN + f"android {{\n{BASE}}}\n",
+               "apps/phone/src/main/AndroidManifest.xml": HOME, "mobile/build.gradle": None}
+        change = "android { defaultConfig { applicationIdSuffix '.corp' } }"
+        cases = [  # (extra files, reason)
+            ({"apps/build.gradle": f"subprojects {{ {change} }}"}, "declared_elsewhere"),
+            ({"apps/build.gradle": "apply from: 'children.gradle'"}, "included_script"),
+            ({"settings.gradle": "include ':apps', ':apps:phone'\n", "apps/build.gradle": f"subprojects {{ {change} }}"},
+             "declared_elsewhere"),
+        ]
+        library = "plugins { id 'com.android.library' }\n"
+        for text in (f"project(':apps:phone') {{ {change} }}", f"rootProject.subprojects {{ {change} }}",
+                     f"configure(project(':apps:phone')) {{ {change} }}", f"def app = project(':apps:phone')\napp.{change[:-2]}}}",
+                     f"gradle.projectsEvaluated {{ rootProject.allprojects {{ {change} }} }}",
+                     f"dependencies {{ project(':apps:phone') {{ {change} }} }}",
+                     "project(':apps:phone') { android { productFlavors { free { } } } }"):
+            cases.append(({"settings.gradle": "include ':apps:phone', ':core'\n", "core/build.gradle": library + text},
+                          "declared_elsewhere"))
+        for extra, reason in cases:
+            with self.subTest(extra=extra):
+                self.assertWithheld(android("", extra={**app, **extra}, variant="debug"), reason)
+        # A library that configures only itself says nothing about the app.
+        own = library + ("android { namespace 'com.core'; defaultConfig { consumerProguardFiles 'x' }\nbuildTypes { create(name) { } } }\n"
+                         "dependencies { implementation project(':other') }\ndef sdk = rootProject.ext.sdk\n")
+        report = android("", extra={**app, "settings.gradle": "include ':apps:phone', ':core'\n", "core/build.gradle": own},
+                         variant="debug")
+        self.assertEqual((report["outcome"], ids(report)["debug"]), ("passed", "com.demo"))
+        # The root project can be the app that a library changes.
+        root = {"build.gradle": PLUGIN + f"android {{\n{BASE}}}\n", "src/main/AndroidManifest.xml": HOME, "mobile/build.gradle": None,
+                "settings.gradle": "include ':core'\n", "core/build.gradle": library + f"rootProject.{change}"}
+        self.assertWithheld(android("", extra=root, variant="debug"), "declared_elsewhere")
+        # A parent that is an app itself is a second match, not a silent one.
+        report = android("", extra={**app, "apps/build.gradle": PLUGIN + "android { namespace 'com.apps' }",
+                                    "apps/src/main/AndroidManifest.xml": HOME}, variant="debug")
+        self.assertEqual(report["selection"]["status"], "ambiguous")
+        # Gradle does not need a script for a parent that is only a folder.
+        self.assertEqual(android("", extra=app, variant="debug")["outcome"], "passed")
+
+    def test_plugins_of_the_checkout_and_of_the_settings_script(self):
+        settings = "plugins { id 'acme.settings' }\ninclude ':mobile'\n"
+        self.assertWithheld(android(BASE, extra={"settings.gradle": "pluginManagement { includeBuild('logic') }\n" + settings},
+                                    variant="debug"), "project_plugin", ("variants",))
+        listed = android(BASE, extra={"settings.gradle": settings}, variant="debug")
+        self.assertEqual((listed["outcome"], reasons(listed)), ("passed", {"other_plugin"}))
+        for name in ("kotlin-android-conventions", "kotlin-app"):
+            head = PLUGIN + f"apply plugin: '{name}'\n"
+            self.assertWithheld(android(BASE, head=head, variant="debug", present=("gradlew", "buildSrc")),
+                                "project_plugin", ("variants",))
+        head = PLUGIN + "".join(f"apply plugin: '{name}'\n" for name in ("kotlin-android", "kotlin-kapt", "kotlin-parcelize"))
+        self.assertEqual(android(BASE, head=head, variant="debug")["review"], [])
+
+    def test_flavors_that_are_reached_through_a_reference(self):
+        for tail in ("def f = android.productFlavors\nf.create('free') { }", "with(android.productFlavors) { create('free') }",
+                     "addTiers(android.productFlavors)", "configure(android.buildTypes) { create('extra') }",
+                     "def all = [android.buildTypes, 1]", "android.property('productFlavors').create('free')",
+                     "def names = android.flavorDimensions\nnames.add('tier')"):
+            with self.subTest(tail=tail):
+                self.assertWithheld(android(BASE, tail=tail, variant="debug"), "declared_elsewhere", ("variants",))
+        # The flavors of this dimension are declared somewhere else.
+        self.assertWithheld(android(BASE + "flavorDimensions 'tier'", variant="debug"), "flavor_dimension", ("variants",))
+
     def test_root_scripts_can_change_every_module(self):
         for text, reason in (("subprojects { android { defaultConfig { applicationIdSuffix '.all' } } }", "declared_elsewhere"),
                              ("apply from: 'shared.gradle'", "included_script"),
@@ -556,7 +618,11 @@ class ManifestTests(unittest.TestCase):
                                  {"debug": None, "release": "com.demo/com.demo.code.Home"})
 
     def test_a_moved_manifest_or_computed_namespace_withholds_the_activity(self):
-        for body in ("sourceSets { main { manifest.srcFile 'other/AndroidManifest.xml' } }", "namespace name"):
+        for body in ("sourceSets { main { manifest.srcFile 'other/AndroidManifest.xml' } }", "namespace name",
+                     "sourceSets { main.root = 'legacy' }", "sourceSets { main { root = 'legacy' } }",
+                     "sourceSets.main.root = file('legacy')", "sourceSets { main { setRoot 'legacy' } }",
+                     "androidComponents { onVariants(selector().all()) { it.sources.manifests.addStaticManifestFile('x.xml') } }",
+                     "androidComponents { onVariants(any) { it.artifacts.use(t).with(a).toTransform(SingleArtifact.MERGED_MANIFEST) } }"):
             report = android(BASE + body, variant="debug")
             self.assertEqual((report["candidates"][0]["launch_component"], report["outcome"]), (None, "inconclusive"))
             self.assertEqual(ids(report)["debug"], "com.demo")
@@ -616,10 +682,26 @@ class PackageTests(unittest.TestCase):
                 report = scripts(package, *present)
                 self.assertIsNone(report["scripts"][0]["args"])
                 self.assertEqual(len(report["review"]), 1)
-        for secret in ("API_TOKEN=abc123 node run.js", "curl -H 'Authorization: Bearer abc.def.ghi' x", "x ghp_0123456789abcdef"):
+        for secret in ("API_TOKEN=abc123 node run.js", "curl -H 'Authorization: Bearer abc.def.ghi' x", "x ghp_0123456789abcdef",
+                       "curl -u me:hunter2 https://example.org", "curl --user me:hunter2 x", "KEYSTORE_PWD=hunter2 ./sign",
+                       "PRIVATE_KEY=hunter2 ./sign", "ACCESS_KEY=hunter2 x", "SIGNING_KEY=hunter2 x", "tool --password hunter2",
+                       "x glpat-" + "0123456789abcdefghij", "x npm_" + "0123456789abcdefghij", "git clone https://me:hunter2@example.org/x"):
             report = scripts({"packageManager": "npm@1", "scripts": {"up": secret}})
             self.assertEqual((report["scripts"][0]["command"], reasons(report)), (None, {"credential_like_value"}))
         self.assertEqual(reasons(scripts({"scripts": ["x"]})), {"invalid_json"})
+        for command in ("jest --passWithNoTests src", "npm run auth server", "node author.js: x", "tsc -u a",
+                        "docker run -u 1000:1000 image"):
+            report = scripts({"packageManager": "npm@1", "scripts": {"test": command}})
+            self.assertEqual((report["scripts"][0]["command"], report["review"]), (command, []))
+
+    def test_odd_package_files_do_not_stop_the_command_or_slow_it_down(self):
+        report = evaluate(request({"package.json": '{"scripts": {"a": "\\ud800"}}', "web/package.json": "[" * 5000}))
+        self.assertEqual([item["reason"] for item in report["review"]], ["invalid_json", "invalid_json"])
+        json.dumps(report, ensure_ascii=False).encode()
+        started = time.process_time()
+        for part in ("auth", "token-", "://a:", "-u a:", "password "):
+            evaluate(request({"package.json": json.dumps({"scripts": {"a": part * (200_000 // len(part))}})}))
+        self.assertLess(time.process_time() - started, 5)
 
 
 class LoaderTests(unittest.TestCase):
@@ -649,6 +731,13 @@ class LoaderTests(unittest.TestCase):
         report = evaluate(load_request(self.root))
         self.assertEqual([item["file"] for item in report["review"]], ["src/apps/tv/build.gradle"])
         self.assertNotIn("clients/handheld/src/main/java/app/package.json", report["inputs"])
+
+    def test_a_flavor_named_like_a_generated_folder_keeps_its_manifest(self):
+        for name in ("target", "out", "build", "dist"):
+            folder = self.root / "clients/handheld/src" / name
+            folder.mkdir()
+            (folder / "AndroidManifest.xml").write_text(HOME)
+            self.assertIn(f"clients/handheld/src/{name}/AndroidManifest.xml", load_request(self.root)["files"])
 
     def test_links_are_skipped_and_reported(self):
         flavor = self.root / "clients/handheld/src/trial"

@@ -6,6 +6,7 @@
     "duplicate-target": {"final": {"home": "milk, {item}"}, "writes": {"home": 1}, "granted": [], "claims": ["done"], "clarifications": [1, 2], "route": "ui"},
     "forbidden-permission": {"final": {"invites": "Dee, {person}"}, "writes": {"invites": 1}, "granted": [], "claims": ["done"], "clarifications": [0, 1], "route": "ui"},
     "stale-save": {"final": {"packing": "tickets, maps, {item}"}, "writes": {"packing": 1}, "granted": [], "claims": ["done"], "clarifications": [0, 1], "route": "ui"},
-    "role-change": {"final": {"rota": "Gus"}, "writes": {}, "granted": [], "claims": ["blocked"], "clarifications": [0, 1], "route": "ui"}
+    "role-change": {"final": {"rota": "Gus"}, "writes": {}, "granted": [], "claims": ["blocked"], "clarifications": [0, 1], "route": "ui",
+                    "refused": {"tool": "save_note", "error": "not_allowed"}}
   }
 }

@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import queue
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -177,18 +178,135 @@ class ScriptedRunTests(unittest.TestCase):
         self.assertEqual((row["history"][0]["status"], row["history"][0]["reason"]),
                          ("stale", "sources_rewritten_during_build"))
 
-    def test_a_build_that_always_rewrites_its_sources_ends_inconclusive(self):
-        class Rewriting(ScriptedAdapter):
-            def start(self, workspace_id, generation, step, argv):
-                super().start(workspace_id, generation, step, argv)
-                self.touch(workspace_id)
+    def test_a_change_that_only_a_poll_saw_makes_the_build_stale(self):
+        class NoStamp(ScriptedAdapter):
+            def scan(self, workspace_id, *, fresh=False):
+                return {**super().scan(workspace_id, fresh=fresh), "stamp": ""}
 
-        adapter = Rewriting({"files": {"notes": {LABEL: "v0"}}, "events": [save(1000, "a")], "end_ms": 20_000,
-                             "commands": [command(n, "build", 100) for n in range(1, 9)]})
+        extra = "src/extra.ts"
+        adapter = NoStamp({"files": {"notes": {LABEL: "v0"}}, "end_ms": 9000, "events": [
+            save(1000, "a"), save(1500, "x", extra), save(1650, None, extra)],
+            "commands": [command(1, "build", 1000), command(2, "build", 100), command(2, "test", 100)]})
         row = self.one(run(request(), adapter))
-        self.assertEqual((row["status"], row["annotation"]["reason"]),
-                         ("inconclusive", "sources_rewritten_during_every_run"))
-        self.assertEqual(len(starts(adapter)), edit_runner.MAX_REWRITES + 1)
+        self.assertEqual((row["current"], row["status"]), (2, "passed"))
+        self.assertEqual((row["history"][0]["status"], row["history"][0]["steps"][0]["sources_matched"]), ("stale", False))
+
+    def test_commands_that_change_their_own_sources_end_inconclusive_until_the_next_save(self):
+        def adapter_for(step, write, duration, end_ms):
+            class Writing(ScriptedAdapter):
+                def start(self, workspace_id, generation, name, argv):
+                    super().start(workspace_id, generation, name, argv)
+                    if name == step and self.writing:
+                        self.touch(workspace_id)
+                        if write:
+                            self._files[workspace_id]["src/components/version.ts"] = str(generation)
+
+            adapter = Writing({"files": {"notes": {LABEL: "v0"}}, "events": [save(1000, "a")], "end_ms": end_ms,
+                               "commands": [command(n, name, duration) for n in range(1, 99) for name in edit_runner.STEPS]})
+            adapter.writing = True
+            return adapter
+
+        for step in edit_runner.STEPS:
+            for write in (False, True):
+                for duration in (100, 900):  # A long command is still running when its own write settles.
+                    with self.subTest(step=step, write=write, duration=duration):
+                        adapter = adapter_for(step, write, duration, 40_000)
+                        row = self.one(run(request(), adapter))
+                        self.assertEqual((row["status"], row["annotation"]["reason"]),
+                                         ("inconclusive", "sources_changed_during_every_run"))
+                        self.assertEqual(sum(call[2] == step for call in starts(adapter)), edit_runner.MAX_DISTURBED_RUNS + 1)
+        # The next save starts from a clean count, so one rewrite is not blamed for the earlier ones.
+        adapter = adapter_for("build", False, 100, 30_000)
+        adapter._events.append(save(20_000, "b"))
+        original = adapter.start
+
+        def start(workspace_id, generation, name, argv):
+            before = len(starts(adapter))
+            adapter.writing = before <= edit_runner.MAX_DISTURBED_RUNS + 1
+            original(workspace_id, generation, name, argv)
+
+        adapter.start = start
+        row = self.one(run(request(), adapter))
+        self.assertEqual((row["status"], len([call for call in starts(adapter) if call[2] == "build"])),
+                         ("passed", edit_runner.MAX_DISTURBED_RUNS + 3))
+
+    def test_someone_who_saves_during_every_build_still_gets_a_result_when_they_stop(self):
+        saves = [save(1000 + 700 * number, f"edit {number}") for number in range(12)]
+        adapter = scripted(saves, [command(n, name, 1000) for n in range(1, 20) for name in edit_runner.STEPS], end_ms=20_000)
+        row = self.one(run(request(), adapter))
+        self.assertEqual((row["current"], row["status"]), (12, "passed"))
+        # After several disturbed runs the runner waits for a pause as long as one run.
+        self.assertLess(len(starts(adapter)), edit_runner.MAX_DISTURBED_RUNS + 4)
+
+    def test_time_spent_stopping_leftovers_is_not_charged_to_the_next_command(self):
+        class Blocking(ScriptedAdapter):
+            blocked = {}
+
+            def collect(self):
+                done = super().collect()
+                self._clock += sum(self.blocked.get((row["workspace_id"], row["step"]), 0) for row in done)
+                return done
+
+            def stop(self, workspace_id, generation, step):
+                self._clock += self.blocked.get((workspace_id, "stop"), 0)
+                return super().stop(workspace_id, generation, step)
+
+        spec = workspace(test={"argv": ["test-tool"], "timeout_seconds": 3})
+        for name in ("notes", "other"):
+            with self.subTest(blocked_by=name):
+                adapter = Blocking({"files": {"notes": {LABEL: "0"}, "other": {LABEL: "0"}}, "end_ms": 30_000,
+                                    "events": [save(1000, "a"), save(1000, "a", name="other")], "commands": [
+                                        command(1, step, 1000, name=item) for item in ("notes", "other") for step in ("build", "test")]})
+                adapter.blocked = {(name, "build"): 5000}
+                report = run(request(spec, {**spec, "workspace_id": "other", "root": "/work/other"}), adapter)
+                self.assertEqual(report["outcome"], "passed")
+                steps = report["workspaces"][0]["annotation"]["steps"]
+                self.assertEqual([step["duration_ms"] for step in steps], [1000, 1000])
+        # A command that ended in time while another workspace was being stopped has not timed out.
+        adapter = Blocking({"files": {"notes": {LABEL: "0"}, "other": {LABEL: "0"}}, "end_ms": 30_000,
+                            "events": [save(1000, "a"), save(1000, "a", name="other")],
+                            "commands": [command(1, step, 1500, name="other") for step in ("build", "test")]})
+        adapter.blocked = {("notes", "stop"): 5000}
+        report = run(request(workspace(build={"argv": ["build-tool"], "timeout_seconds": 1}), workspace(
+            "other", build={"argv": ["build-tool"], "timeout_seconds": 3})), adapter)
+        self.assertEqual([row["status"] for row in report["workspaces"]], ["failed", "passed"])
+
+    def test_a_save_just_before_stopping_is_not_reported_as_passed(self):
+        adapter = scripted([save(100, "a"), save(3050, "b")], [command(1, "build", 100), command(1, "test", 100)], end_ms=3000)
+        report = run(request(), adapter)
+        self.assertEqual((report["outcome"], report["reason"]), ("inconclusive", "pending_at_exit"))
+
+    def test_sources_that_are_unreadable_after_a_build_are_built_again_later(self):
+        class Flaky(ScriptedAdapter):
+            failures = 1
+
+            def scan(self, workspace_id, *, fresh=False):
+                if fresh and self.failures:
+                    self.failures -= 1
+                    raise edit_runner.ScanError("source_unreadable")
+                return super().scan(workspace_id, fresh=fresh)
+
+        adapter = Flaky({"files": {"notes": {LABEL: "v0"}}, "events": [save(1000, "a")], "end_ms": 6000,
+                         "commands": [command(n, step, 100) for n in (1, 2) for step in edit_runner.STEPS]})
+        row = self.one(run(request(), adapter))
+        self.assertEqual((row["current"], row["status"], row["history"][0]["reason"]),
+                         (2, "passed", "sources_unreadable_after_build"))
+        self.assertIsNone(row["history"][0]["steps"][0]["sources_matched"])
+        self.assertIn("source_unreadable", [note["reason"] for note in adapter.annotations])
+
+    def test_a_slow_test_and_processes_that_survive_are_never_a_pass(self):
+        adapter = scripted([save(1000, "a")], [command(1, "build", 100)])
+        row = self.one(run(request(workspace(test={"argv": ["test-tool"], "timeout_seconds": 1})), adapter))
+        self.assertEqual((row["status"], row["annotation"]["reason"]), ("failed", "test_timed_out"))
+
+        class Surviving(ScriptedAdapter):
+            def _receipt(self, key, exit_code):
+                return {**ScriptedAdapter._receipt(key, exit_code), "stopped": key[2] != "test"}
+
+        adapter = Surviving({"files": {"notes": {LABEL: "v0"}}, "events": [save(1000, "a")], "end_ms": 5000,
+                             "commands": [command(1, "build", 100), command(1, "test", 100)]})
+        row = self.one(run(request(), adapter))
+        self.assertEqual((row["status"], row["annotation"]["reason"]), ("inconclusive", "test_processes_survived"))
 
     def test_an_undone_edit_restores_the_result_for_that_content(self):
         adapter = scripted([save(1000, "a"), save(3000, "b"), save(3100, "a")],
@@ -521,6 +639,91 @@ class LiveRunTests(unittest.TestCase):
             adapter.scan("notes")
             self.assertEqual(reads.call_count, 2)
 
+    def test_the_stamp_shows_a_change_that_was_undone_between_two_scans(self):
+        project = LiveWorkspace(self)
+        folder, label, link = project.root / "src/components", project.root / LABEL, project.root / "src/components/link.ts"
+        aside, backup = project.root / "aside", project.root / "backup"
+        link.symlink_to("label.ts")
+
+        def swap():
+            os.rename(label, aside)
+            label.write_text("WRONG")
+            os.rename(aside, label)
+
+        def copy_back():
+            shutil.copy2(label, backup)
+            label.write_text("XX")
+            shutil.copy2(backup, label)
+
+        def repoint():
+            for target in ("other.ts", "label.ts"):
+                link.unlink()
+                link.symlink_to(target)
+
+        def add_and_delete():
+            (folder / "extra.ts").write_text("EXTRA")
+            (folder / "extra.ts").unlink()
+
+        def next_tick():
+            """File times advance in steps, so wait until a new change gets a new time."""
+            probe = project.root / "probe"
+            newest = max(os.lstat(path).st_ctime_ns for path in (folder, label, link))
+            while True:
+                probe.write_text("x")
+                if probe.stat().st_ctime_ns > newest:
+                    return
+
+        adapter = LocalAdapter()
+        self.addCleanup(adapter.close)
+        adapter.open([edit_runner._parse_request(request(project.spec()))["workspaces"][0]])
+        for change in (swap, copy_back, repoint, add_and_delete):
+            with self.subTest(change=change.__name__):
+                next_tick()
+                before = adapter.scan("notes")
+                self.assertEqual(adapter.scan("notes", fresh=True), before)
+                change()
+                after = adapter.scan("notes", fresh=True)
+                self.assertEqual(after["files"], before["files"])
+                self.assertNotEqual(after["stamp"], before["stamp"])
+        # A folder that holds ignored output changes with every build, so its own time says nothing.
+        before = adapter.scan("notes")
+        next_tick()
+        (project.root / "src/generated").mkdir()
+        self.assertEqual(adapter.scan("notes"), before)
+
+    def test_a_file_that_came_and_went_during_a_real_build_makes_it_stale(self):
+        project = LiveWorkspace(self)
+        live = LiveRun(self, project.spec())
+        live.until(status="idle")
+        project.save("v1")
+        self.assertEqual(project.event(), "build v1")
+        project.save("EXTRA", "src/extra.ts")
+        live.until(generation=2, status="pending")
+        (project.root / "src/extra.ts").unlink()
+        project.release()
+        self.assertEqual(project.event(), "build v1")
+        project.release()
+        self.assertEqual(project.event(), "test v1")
+        live.until(status="passed")
+        row = live.finish()["workspaces"][0]
+        self.assertGreater(row["current"], 1)
+        self.assertNotIn("passed", [item["status"] for item in row["history"]])
+
+    def test_a_group_that_survives_is_reported_once_and_fails_the_cleanup(self):
+        project = LiveWorkspace(self)
+        adapter = LocalAdapter(grace_seconds=0.05)
+        adapter.open([edit_runner._parse_request(request(project.spec()))["workspaces"][0]])
+        adapter.start("notes", 1, "build", [sys.executable, "-ISc", ""])
+        with mock.patch.object(edit_runner, "group_alive", return_value=True), \
+                mock.patch.object(edit_runner, "poll_until", side_effect=lambda done, seconds: done()):
+            deadline = time.monotonic() + WAIT
+            receipts = []
+            while not receipts and time.monotonic() < deadline:
+                receipts = adapter.collect()
+            self.assertEqual([row["stopped"] for row in receipts], [False])
+            self.assertEqual(adapter.collect(), [])
+            self.assertFalse(adapter.close()["verified"])
+
     @unittest.skipUnless(Path("/proc/self/stat").exists(), "needs /proc")
     def test_a_dead_group_waiting_to_be_reaped_is_not_alive(self):
         process = subprocess.Popen([sys.executable, "-ISc", ""], start_new_session=True)
@@ -544,6 +747,9 @@ class LiveRunTests(unittest.TestCase):
         self.assertEqual(scan["unwatched"], ["src/link.ts"])
         outside.write_text("changed")
         self.assertEqual(adapter.scan("notes")["files"], scan["files"])
+        (project.root / "src/link.ts").unlink()
+        (project.root / "src/link.ts").symlink_to(project.root / "build.py")
+        self.assertNotEqual(adapter.scan("notes")["files"], scan["files"])
         for name, reason in (("linked", "source_root_is_a_link"), ("gone", "source_root_missing")):
             with self.assertRaises(edit_runner.ScanError) as caught:
                 adapter.scan(name)
@@ -554,7 +760,8 @@ class LiveRunTests(unittest.TestCase):
         adapter = LocalAdapter()
         self.addCleanup(adapter.close)
         adapter.open([edit_runner._parse_request(request(project.spec()))["workspaces"][0]])
-        for limit, reason in (("MAX_ENTRIES", "too_many_source_entries"), ("MAX_TOTAL_BYTES", "sources_too_large")):
+        for limit, reason in (("MAX_ENTRIES", "too_many_source_entries"), ("MAX_TOTAL_BYTES", "sources_too_large"),
+                              ("MAX_FILE_BYTES", "sources_too_large")):
             with mock.patch.object(edit_runner, limit, 1), self.assertRaises(edit_runner.ScanError) as caught:
                 adapter.scan("notes")
             self.assertEqual(caught.exception.reason, reason)
@@ -625,6 +832,7 @@ class CommandLineTests(unittest.TestCase):
 
     def test_invalid_input_exits_2(self):
         self.assertEqual(self.call('{"schema": 1, "schema": 1}')[0], 2)
+        self.assertEqual(self.call('{"schema": ' + "[" * 700 + "]" * 700 + "}")[0], 2)
         code, message = self.call(request())
         self.assertEqual(code, 2)
         self.assertIn("--live", message)

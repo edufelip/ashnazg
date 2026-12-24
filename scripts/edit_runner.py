@@ -40,7 +40,7 @@ MAX_HISTORY = 200
 MAX_LISTED = 50
 MAX_OUTPUT_TAIL = 2_000
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # SIGHUP: the terminal was closed.
-MAX_REWRITES = 2  # Extra builds allowed when the sources are rewritten during a run.
+MAX_DISTURBED_RUNS = 4  # Commands in a row whose sources changed. One more is tried after a pause.
 STEPS = ("build", "test")
 
 _REQUEST_KEYS = {"schema", "run_id", "allow_live_execution", "poll_ms", "quiet_ms", "max_seconds",
@@ -220,6 +220,7 @@ class _Flight:
     stamp: str
     started: float
     deadline: float
+    disturbed: bool = False  # The sources were seen to differ, or could not be read, at least once.
 
 
 class _Workspace:
@@ -237,7 +238,8 @@ class _Workspace:
         self.current: _Generation | None = None
         self.next_number = spec["first_generation"]
         self.flight: _Flight | None = None
-        self.rewrites = 0
+        self.disturbed_runs = 0
+        self.changed_at = self.last_run = 0.0  # When the sources last moved, and how long the last command took.
         self.history: deque[dict[str, Any]] = deque(maxlen=MAX_HISTORY)
         self.archived = 0
         self.published: dict[str, Any] | None = None
@@ -247,12 +249,19 @@ class _Workspace:
         self.history.append({"generation": generation.number, "status": generation.status,
                              "reason": generation.reason, **generation.describe()})
 
-    def observe(self, adapter: EditRunnerAdapter, now: float, *, fresh: bool = False) -> bool:
+    def observe(self, adapter: EditRunnerAdapter, *, fresh: bool = False) -> bool:
+        now, flight = adapter.now(), self.flight
         try:
             scan = _checked_scan(adapter.scan(self.id, fresh=fresh))
         except ScanError as error:
             self.blind = error
+            if flight is not None:
+                flight.disturbed = True
             return False
+        if flight is not None and (scan["stamp"], scan["files"]) != (flight.stamp, flight.generation.files):
+            flight.disturbed = True  # Stays set when the content comes back, because the command may have read it.
+        if scan["stamp"] != self.stamp or scan["files"] != self.seen:
+            self.changed_at = now
         self.blind, self.stamp, self.unwatched = None, scan["stamp"], scan["unwatched"]
         if self.seen is None:
             self.built = self.seen = scan["files"]
@@ -273,6 +282,8 @@ class _Workspace:
             if old.status is None:
                 old.settle("superseded", "newer_save")
             self.archive(old)
+        if old is None or old.status in _SETTLED:
+            self.disturbed_runs = 0  # This save came after a result, so no command of ours caused it.
         files = dict(self.seen or {})
         changed = {**self.unproven, **_diff(self.built, files)}
         self.current = new = _Generation(self.next_number, "rewritten_sources" if stale and files == old.files
@@ -288,10 +299,15 @@ class _Workspace:
         if edit_plan.MODES.index(plan["mode"]) > edit_plan.MODES.index(self.spec["build_covers"]):
             new.settle("inconclusive", f"edit_needs_{plan['mode']}")
 
-    def start_next(self, adapter: EditRunnerAdapter, now: float) -> None:
-        new = self.current
+    def start_next(self, adapter: EditRunnerAdapter) -> None:
+        new, now = self.current, adapter.now()
         if self.flight or self.blind or self.moved_at is not None or new is None or new.status is not None:
             return
+        if not new.steps and self.disturbed_runs > MAX_DISTURBED_RUNS:
+            new.settle("inconclusive", "sources_changed_during_every_run")
+            return
+        if not new.steps and self.disturbed_runs == MAX_DISTURBED_RUNS and now - self.changed_at < self.last_run:
+            return  # Someone who keeps saving gets a pause. A command that changes its own sources does not need one.
         step = STEPS[len(new.steps)]
         command = self.spec[step]
         self.flight = _Flight(new, step, self.stamp, now, now + command["timeout_seconds"])
@@ -301,8 +317,9 @@ class _Workspace:
             self.flight = None
             new.settle("inconclusive", f"{step}_not_started")
 
-    def receive(self, receipt: dict[str, Any], adapter: EditRunnerAdapter, now: float,
+    def receive(self, receipt: dict[str, Any], adapter: EditRunnerAdapter, polled: float,
                 *, timed_out: bool = False) -> None:
+        """Attach one command result. *polled* is when the command was found to have ended."""
         flight, step = self.flight, receipt["step"]
         status, reason = _verdict(receipt, timed_out)
         if flight is None or (flight.generation.number, flight.step) != (receipt["generation"], step):
@@ -312,15 +329,15 @@ class _Workspace:
             self.history.append({"generation": receipt["generation"], "status": "late", "step": step,
                                  "late_outcome": status, "reason": "receipt_after_run_ended"})
             return
-        self.flight = None
         run_ = flight.generation
-        readable = self.observe(adapter, now, fresh=True)
-        # The marker: what was built or tested must still be exactly what is on disk.
-        moved = self.seen != run_.files
-        matched = readable and not moved and self.stamp == flight.stamp
+        # The marker: what was built or tested must be on disk now, and must have been there the whole time.
+        readable = self.observe(adapter, fresh=True)
+        matched = not flight.disturbed
+        self.flight, self.last_run = None, polled - flight.started
+        self.disturbed_runs += not matched
         run_.steps.append({
             "step": step, "status": status, "reason": reason, "exit_code": receipt["exit_code"],
-            "duration_ms": round((now - flight.started) * 1000), "sources_matched": matched if readable else None,
+            "duration_ms": round(self.last_run * 1000), "sources_matched": matched if readable else None,
             "leftover_processes_stopped": receipt["leftovers"],
             **({} if status == "passed" else {"output_tail": receipt["output_tail"]}),
         })
@@ -333,34 +350,24 @@ class _Workspace:
         if superseded:
             run_.settle("superseded", "newer_save")
             self.archive(run_)
-        elif not readable:
-            run_.settle("inconclusive", f"sources_unreadable_after_{step}")
         elif not matched:
-            self._mark_stale(run_, step, moved, now)
+            cause = "unreadable_after" if not readable else "changed_during" if self.seen != run_.files else "rewritten_during"
+            run_.settle("stale", f"sources_{cause}_{step}")
+            if self.moved_at is None:
+                self.moved_at = adapter.now()  # Nothing new to wait for, so plan the next run here.
         elif status != "passed" or step == STEPS[-1]:
-            self.rewrites = 0
             run_.settle(status, reason)
 
-    def _mark_stale(self, run_: _Generation, step: str, moved: bool, now: float) -> None:
-        if moved:
-            run_.settle("stale", f"sources_changed_during_{step}")
-            return
-        self.rewrites += 1
-        if self.rewrites > MAX_REWRITES:
-            run_.settle("inconclusive", "sources_rewritten_during_every_run")
-        else:
-            run_.settle("stale", f"sources_rewritten_during_{step}")
-            self.moved_at = now
-
-    def tick(self, adapter: EditRunnerAdapter, now: float, receipts: list[dict[str, Any]]) -> None:
-        self.observe(adapter, now)
+    def tick(self, adapter: EditRunnerAdapter, polled: float, receipts: list[dict[str, Any]]) -> None:
+        """Handle one poll. Stopping leftovers can take seconds, so only limits and durations use *polled*."""
+        self.observe(adapter)
         for receipt in receipts:
-            self.receive(receipt, adapter, now)
+            self.receive(receipt, adapter, polled)
         flight = self.flight
-        if flight is not None and now >= flight.deadline:
+        if flight is not None and polled >= flight.deadline:
             receipt = _checked_receipt(adapter.stop(self.id, flight.generation.number, flight.step))
-            self.receive(receipt, adapter, now, timed_out=True)
-        self.start_next(adapter, now)
+            self.receive(receipt, adapter, polled, timed_out=True)
+        self.start_next(adapter)
 
     def cancel(self) -> None:
         if self.flight is not None:
@@ -447,23 +454,25 @@ def run(request: dict[str, Any], adapter: EditRunnerAdapter, *, live: bool = Fal
         adapter.open([dict(row) for row in spec["workspaces"]])
         deadline = adapter.now() + spec["max_seconds"]
         while True:
-            now = adapter.now()
+            polled = adapter.now()
             receipts = [_checked_receipt(row) for row in adapter.collect()]
             if any(row["workspace_id"] not in workspaces for row in receipts):
                 raise ValueError("receipt for an unknown workspace")
             for name, row in workspaces.items():
-                row.tick(adapter, now, [item for item in receipts if item["workspace_id"] == name])
+                row.tick(adapter, polled, [item for item in receipts if item["workspace_id"] == name])
             started = started or any(row.flight is not None for row in workspaces.values())
             publish(True)
             if spec["stop_when_settled"] and all(row.settled for row in workspaces.values()):
                 stop_reason = "settled"
-            elif now >= deadline:
+            elif polled >= deadline:
                 stop_reason = "max_seconds"
             elif not adapter.wait(spec["poll"]):
                 stop_reason = "stop_requested"
             else:
                 continue
             break
+        for row in workspaces.values():
+            row.observe(adapter)  # A save since the last poll must not leave an older pass standing.
     except Exception as error:
         error_type = type(error).__name__
     finally:
@@ -595,13 +604,13 @@ class ScriptedAdapter:
 
 # Real adapter ------------------------------------------------------------------
 
-_TAG = "ASHNAZG_EDIT_RUNNER"
+_TAG = "ASHNAZG_RUN_TAG"
 _PROC = Path("/proc")
 
 
 class _Child:
-    def __init__(self, argv: list[str], root: str, tag: str) -> None:
-        self.process = subprocess.Popen(argv, cwd=root, env={**os.environ, _TAG: tag}, stdin=subprocess.DEVNULL,
+    def __init__(self, argv: list[str], root: str, extra: dict[str, str]) -> None:
+        self.process = subprocess.Popen(argv, cwd=root, env={**os.environ, **extra}, stdin=subprocess.DEVNULL,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         self.tail = b""
         self.reader = threading.Thread(target=self._drain, daemon=True)
@@ -634,13 +643,54 @@ def group_alive(pgid: int) -> bool:
     return False
 
 
-def _poll_until(done: Callable[[], bool], seconds: float) -> bool:
+def poll_until(done: Callable[[], bool], seconds: float) -> bool:
     deadline = time.monotonic() + seconds
     while not done():
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.01)
     return True
+
+
+class DetachedChildren:
+    """Finds children that left their process group by a tag in their environment. Linux only."""
+
+    supported = (_PROC / "self/environ").exists() and hasattr(os, "pidfd_open")
+
+    def __init__(self) -> None:
+        self._tag = secrets.token_hex(16)
+        self.environment = {_TAG: self._tag}
+
+    def _tagged(self, pid: int) -> bool:
+        try:
+            return f"{_TAG}={self._tag}".encode() in (_PROC / str(pid) / "environ").read_bytes().split(b"\0")
+        except OSError:
+            return False
+
+    def _found(self) -> list[int]:
+        return [int(entry.name) for entry in _PROC.iterdir() if entry.name.isdigit() and self._tagged(int(entry.name))]
+
+    def stop(self, grace: float) -> str:
+        if not self.supported:
+            return "not_checked"
+        if not self._found():
+            return "none"
+        for number in (signal.SIGTERM, signal.SIGKILL):
+            for pid in self._found():
+                try:
+                    handle = os.pidfd_open(pid)  # Pins the process, so the ID cannot be reused under us.
+                except OSError:
+                    continue
+                try:
+                    if self._tagged(pid):
+                        signal.pidfd_send_signal(handle, number)
+                except ProcessLookupError:
+                    pass
+                finally:
+                    os.close(handle)
+            if poll_until(lambda: not self._found(), grace):
+                return "stopped"
+        return "survived"
 
 
 class LocalAdapter:
@@ -653,8 +703,9 @@ class LocalAdapter:
         self._annotations, self._grace, self._on_publish = annotations, grace_seconds, on_publish
         self._workspaces: dict[str, dict[str, Any]] = {}
         self._children: dict[tuple[str, int, str], _Child] = {}
+        self._survivors: list[_Child] = []
         self._hashes: dict[str, tuple[tuple[int, ...], str]] = {}
-        self._tag = secrets.token_hex(16)
+        self._detached = DetachedChildren()
         self._stopping = False
         self._wake: tuple[int, int] | None = None
 
@@ -701,9 +752,13 @@ class LocalAdapter:
                 try:
                     info = os.lstat(path)
                     if stat.S_ISDIR(info.st_mode):
+                        if not self._may_hold_ignored(relative, spec):
+                            stamps.append((relative, info.st_ino, info.st_mtime_ns, info.st_ctime_ns))
                         pending += [str(PurePosixPath(relative, name)) for name in os.listdir(path)
                                     if not self._ignored(str(PurePosixPath(relative, name)), spec)]
                         continue
+                    # The change time cannot be set back, so it also shows an edit that was undone.
+                    stamps.append((relative, info.st_ino, info.st_mtime_ns, info.st_ctime_ns))
                     if not stat.S_ISREG(info.st_mode):
                         unwatched.append(relative)
                         # The target is not read, but pointing the link elsewhere is still an edit.
@@ -713,7 +768,6 @@ class LocalAdapter:
                     if info.st_size > MAX_FILE_BYTES or total > MAX_TOTAL_BYTES:
                         raise ScanError("sources_too_large", relative)
                     files[relative] = self._digest(path, info, fresh)
-                    stamps.append((relative, info.st_ino, info.st_size, info.st_mtime_ns))
                 except FileNotFoundError:
                     continue  # Replaced or deleted between listing and reading. The next poll settles it.
         except UnicodeEncodeError as error:
@@ -727,6 +781,12 @@ class LocalAdapter:
     def _ignored(relative: str, spec: dict[str, Any]) -> bool:
         return (PurePosixPath(relative).name in spec["ignore_names"]
                 or any(_inside(relative, ignored) for ignored in spec["ignore_paths"]))
+
+    @staticmethod
+    def _may_hold_ignored(relative: str, spec: dict[str, Any]) -> bool:
+        """Whether ignored output can appear directly in this folder. Then the folder's own times say nothing."""
+        return bool(spec["ignore_names"]) or any(
+            str(PurePosixPath(ignored).parent) == relative for ignored in spec["ignore_paths"])
 
     def _digest(self, path: str, info: os.stat_result, fresh: bool) -> str:
         key = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
@@ -746,7 +806,7 @@ class LocalAdapter:
 
     def start(self, workspace_id: str, generation: int, step: str, argv: list[str]) -> None:
         try:
-            child = _Child(argv, self._workspaces[workspace_id]["root"], self._tag)
+            child = _Child(argv, self._workspaces[workspace_id]["root"], self._detached.environment)
         except OSError as error:
             raise StartError(type(error).__name__) from error
         self._children[workspace_id, generation, step] = child
@@ -757,14 +817,16 @@ class LocalAdapter:
         leftovers = child.process.poll() is not None and group_alive(child.process.pid)
         if child.process.returncode is None or leftovers:
             terminate_process_group(child.process, grace_seconds=self._grace)
-        stopped = _poll_until(lambda: not group_alive(child.process.pid), 2)
-        if stopped:
-            del self._children[key]
+        stopped = poll_until(lambda: not group_alive(child.process.pid), 2)
+        del self._children[key]
+        if not stopped:
+            self._survivors.append(child)  # Reported once here, and checked again when the runner closes.
         return {"workspace_id": key[0], "generation": key[1], "step": key[2], "exit_code": child.process.returncode,
                 "leftovers": leftovers, "stopped": stopped, "output_tail": child.output()}
 
     def collect(self) -> list[dict[str, Any]]:
-        return [self._finish(key) for key, child in list(self._children.items()) if child.process.poll() is not None]
+        ended = [key for key, child in self._children.items() if child.process.poll() is not None]
+        return [self._finish(key) for key in ended]
 
     def stop(self, workspace_id: str, generation: int, step: str) -> dict[str, Any]:
         return self._finish((workspace_id, generation, step))
@@ -774,42 +836,6 @@ class LocalAdapter:
             write_json_atomic(self._annotations / f"{annotation['workspace_id']}.json", annotation)
         if self._on_publish is not None:
             self._on_publish(annotation)
-
-    def _detached(self) -> list[int]:
-        found = []
-        for entry in _PROC.iterdir():
-            if entry.name.isdigit() and self._tagged(int(entry.name)):
-                found.append(int(entry.name))
-        return found
-
-    def _tagged(self, pid: int) -> bool:
-        try:
-            return f"{_TAG}={self._tag}".encode() in (_PROC / str(pid) / "environ").read_bytes().split(b"\0")
-        except OSError:
-            return False
-
-    def _stop_detached(self) -> str:
-        """Stop children that left their process group. They still carry this run's environment tag."""
-        if not (_PROC / "self/environ").exists() or not hasattr(os, "pidfd_open"):
-            return "not_checked"
-        if not self._detached():
-            return "none"
-        for number in (signal.SIGTERM, signal.SIGKILL):
-            for pid in self._detached():
-                try:
-                    handle = os.pidfd_open(pid)  # Pins the process, so the ID cannot be reused under us.
-                except OSError:
-                    continue
-                try:
-                    if self._tagged(pid):
-                        signal.pidfd_send_signal(handle, number)
-                except ProcessLookupError:
-                    pass
-                finally:
-                    os.close(handle)
-            if _poll_until(lambda: not self._detached(), self._grace):
-                return "stopped"
-        return "survived"
 
     def close(self) -> dict[str, Any]:
         verified = True
@@ -822,7 +848,8 @@ class LocalAdapter:
                 verified = self._finish(key)["stopped"] and verified
             except OSError:
                 verified = False  # Keep going: the other groups still have to stop.
-        detached = self._stop_detached()
+        verified = verified and not any(group_alive(child.process.pid) for child in self._survivors)
+        detached = self._detached.stop(self._grace)
         wake, self._wake = self._wake, None
         for handle in wake or ():
             os.close(handle)
@@ -869,7 +896,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("annotations must stay outside every watched source root")
         if not spec["allow_live_execution"]:
             raise ValueError("live execution requires allow_live_execution=true in the request")
-    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as error:
         print(json.dumps({"schema": SCHEMA_VERSION, "error": f"invalid edit-runner request: {error}"}), file=sys.stderr)
         return 2
     adapter = LocalAdapter(annotations=folder, on_publish=_describe, grace_seconds=args.grace_seconds)
