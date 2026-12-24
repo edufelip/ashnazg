@@ -924,3 +924,40 @@ accessibility label is complete), marks only `allowed_truncation: true`
 controls as `exempt`, requires a second settled render pass per configuration,
 and releases only acquired handles in `finally:`. All three tools run offline
 (`live_execution: "not_performed"`) without touching devices or the network.
+
+## Plan split installs, rehearse upgrades and detect duplicate fetches
+
+From a source checkout, compute the smallest valid split APK install plan using
+[split-plan.json](../examples/adoption/split-plan.json), rehearse an upgrade
+and rollback with isolated per-schema state using
+[upgrade-rehearsal.json](../examples/adoption/upgrade-rehearsal.json), or
+detect duplicate requests within a screen focus using
+[duplicate-fetch.json](../examples/development/duplicate-fetch.json):
+
+```sh
+python3 -B -m scripts.experience split-plan examples/adoption/split-plan.json
+python3 -B -m scripts.upgrade_rehearsal --request examples/adoption/upgrade-rehearsal.json
+python3 -B -m scripts.experience duplicate-fetch examples/development/duplicate-fetch.json
+```
+
+`split-plan` verifies identical package and version across archive splits,
+resolves transitive required module dependencies, selects compatible ABI,
+density, and locale splits once each, refuses incompatible ABIs or unsupported
+delivery modes with no executable plan, distinguishes `compressed_bytes` from
+`installed_bytes`, and compares against pinned `expected_bundletool_files`.
+
+`scripts.upgrade_rehearsal.run(request, adapter, *, live=False)` checks host,
+helper, protocol, guest catalog, and session schema compatibility, blocks on
+active affected leases or unknown migration directions, stages and validates
+candidates in versioned directories, journals every phase for interrupted-switch
+recovery, keeps newer schema state isolated from previous binaries, disables
+rollback when `previous_manifest` is absent, and cleans up only acquired handles
+in `finally:`.
+
+`duplicate-fetch` groups network events by `(navigation_id, focus_seq)`,
+computes canonical logical keys while redacting raw query values before
+recording, separates distinct focus visits, pagination pages/cursors, retries,
+prefetches, and intentional refreshes from unintended effect duplicates, and
+routes events missing a focus ID into `unclassified` (`inconclusive`). All
+three tools run offline (`live_execution: "not_performed"`) and exit 0 on
+`passed`, 1 on `failed`/`blocked`/`inconclusive`, and 2 on invalid input.

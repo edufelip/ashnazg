@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "device": {
+    "sdk": 34,
+    "abis": ["x86_64", "arm64-v8a"],
+    "locales": ["pt-BR"],
+    "density": "xxhdpi",
+    "required_modules": ["base"]
+  },
+  "archive": {
+    "mode": "split",
+    "package_name": "com.ashnazg.sample.splitdemo",
+    "version_code": 42,
+    "splits": [
+      {
+        "id": "base-master",
+        "path": "splits/base-master.apk",
+        "module": "base",
+        "role": "master",
+        "delivery_mode": "install_time",
+        "depends_on": [],
+        "min_sdk": 26,
+        "package_name": "com.ashnazg.sample.splitdemo",
+        "version_code": 42,
+        "compressed_bytes": 41943040,
+        "installed_bytes": 62914560
+      },
+      {
+        "id": "base-x86_64",
+        "path": "splits/base-x86_64.apk",
+        "module": "base",
+        "role": "abi",
+        "abi": "x86_64",
+        "delivery_mode": "install_time",
+        "min_sdk": 26,
+        "package_name": "com.ashnazg.sample.splitdemo",
+        "version_code": 42,
+        "compressed_bytes": 12582912,
+        "installed_bytes": 25165824
+      },
+      {
+        "id": "base-arm64_v8a",
+        "path": "splits/base-arm64_v8a.apk",
+        "module": "base",
+        "role": "abi",
+        "abi": "arm64-v8a",
+        "delivery_mode": "install_time",
+        "min_sdk": 26,
+        "package_name": "com.ashnazg.sample.splitdemo",
+        "version_code": 42,
+        "compressed_bytes": 14680064,
+        "installed_bytes": 29360128
+      },
+      {
+        "id": "base-pt",
+        "path": "splits/base-pt.apk",
+        "module": "base",
+        "role": "language",
+        "language": "pt",
+        "delivery_mode": "install_time",
+        "min_sdk": 26,
+        "package_name": "com.ashnazg.sample.splitdemo",
+        "version_code": 42,
+        "compressed_bytes": 2097152,
+        "installed_bytes": 3145728
+      },
+      {
+        "id": "base-en",
+        "path": "splits/base-en.apk",
+        "module": "base",
+        "role": "language",
+        "language": "en",
+        "delivery_mode": "install_time",
+        "min_sdk": 26,
+        "package_name": "com.ashnazg.sample.splitdemo",
+        "version_code": 42,
+        "compressed_bytes": 1572864,
+        "installed_bytes": 2621440
+      },
+      {
+        "id": "base-xxhdpi",
+        "path": "splits/base-xxhdpi.apk",
+        "module": "base",
+        "role": "density",
+        "density": "xxhdpi",
+        "delivery_mode": "install_time",
+        "min_sdk": 26,
+        "package_name": "com.ashnazg.sample.splitdemo",
+        "version_code": 42,
+        "compressed_bytes": 4194304,
+        "installed_bytes": 7340032
+      }
+    ]
+  },
+  "expected_bundletool_files": [
+    "splits/base-master.apk",
+    "splits/base-x86_64.apk",
+    "splits/base-pt.apk",
+    "splits/base-xxhdpi.apk"
+  ]
+}

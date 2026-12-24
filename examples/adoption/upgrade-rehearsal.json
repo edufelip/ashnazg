@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "run_id": "a05-worked-example",
+  "allow_live": false,
+  "prefix": "/disposable/ashnazg-a",
+  "home": "/disposable/home-a",
+  "installed": {
+    "host": 1,
+    "helper": 1,
+    "protocol": 1,
+    "guest_catalog": 1,
+    "session_schema": 1
+  },
+  "candidate": {
+    "host": 2,
+    "helper": 2,
+    "protocol": 1,
+    "guest_catalog": 2,
+    "session_schema": 2
+  },
+  "previous_manifest": {
+    "host": 1,
+    "helper": 1,
+    "protocol": 1,
+    "guest_catalog": 1,
+    "session_schema": 1
+  },
+  "active_leases": [],
+  "migration_rules": [
+    {
+      "from_schema": 1,
+      "to_schema": 2,
+      "reversible": true
+    }
+  ],
+  "fault": "after_staging",
+  "rollback_after_switch": false
+}
