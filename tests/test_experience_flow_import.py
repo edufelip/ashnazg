@@ -397,7 +397,8 @@ class AgentDeviceTests(unittest.TestCase):
                 self.assertIn(line.split()[0], render_text(report))
 
     def test_secrets_are_not_echoed(self):
-        for script in ("press id=password\ntype hunter2\n", "fill id=pin hunter2\n", "env PASSWORD=hunter2\npress id=a\n",
+        for script in ("press id=password\ntype hunter2\n", "fill id=pin hunter2\n", "fill id=pwd hunter2\n",
+                       "press id=loginPwd\ntype hunter2\n", "env PASSWORD=hunter2\npress id=a\n",
                        "find label \"Password\" fill \"hunter2\"\n", "open https://me:hunter2@example.org\n"):
             report = agent_device(script)
             self.assertFalse(report["runnable"])

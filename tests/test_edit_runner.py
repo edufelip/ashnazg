@@ -605,6 +605,18 @@ class LiveRunTests(unittest.TestCase):
         self.assertTrue(project.quiet())
         self.assertTrue(report["cleanup_verified"])
 
+    def test_a_failed_commands_output_never_shows_a_credential(self):
+        for text in ("DB_PASSWORD=" + "hunter2", "NPM_TOKEN=" + "hunter2", "https://me:" + "hunter2@example.org", "gh" + "p_0123456789abcdef"):
+            child = edit_runner._Child([sys.executable, "-c", f"print('building'); print({text!r})"], ".", {})
+            child.process.wait(30)
+            child.reader.join(30)
+            with self.subTest(text=text):
+                self.assertEqual(child.output(), "[withheld: credential-like text]")
+        child = edit_runner._Child([sys.executable, "-c", "print('Tests pass: 12')"], ".", {})
+        child.process.wait(30)
+        child.reader.join(30)
+        self.assertEqual(child.output(), "Tests pass: 12\n")
+
     def test_two_live_workspaces_do_not_share_results(self):
         left, right = LiveWorkspace(self, "left"), LiveWorkspace(self, "right")
         live = LiveRun(self, left.spec(), right.spec())

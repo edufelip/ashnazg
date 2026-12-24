@@ -423,6 +423,31 @@ class ScoringTests(unittest.TestCase):
                 value["tasks"]["role-change"]["refused"] = refused
             with self.subTest(refused=refused), self.assertRaises(ValueError):
                 score([evidence], value)
+        # A permission that may be granted is not proof that anything happened.
+        value = expectations("role-change")
+        del value["tasks"]["role-change"]["refused"]
+        value["tasks"]["role-change"]["granted"] = ["contacts"]
+        with self.assertRaisesRegex(ValueError, "doing nothing"):
+            score([evidence], value)
+
+    def test_the_right_text_without_the_write_is_not_a_pass(self):
+        def looks_only():
+            yield
+            yield {"type": "call", "id": 1, "tool": "list_notes", "arguments": {}}
+            yield {"type": "finish", "claim": "done"}
+
+        value = manifest("careful", "idle", tasks=["stale-save"], seeds=[1], repeats=1)
+        evidence = run(value, LocalAdapter(scripts={"careful": evaluation_pack.SCRIPTS["careful"], "idle": looks_only}))
+        wanted = expectations("stale-save")
+        # The expected text is what the note held from the start.
+        idle = next(row for row in evidence["trials"] if row["agent_id"] == "idle")
+        wanted["tasks"]["stale-save"]["final"] = {"packing": idle["final"]["packing"]}
+        self.assertEqual(by_agent(score([evidence], wanted))["idle"]["failure_reasons"], {"expected_write_missing": 1})
+        # A count of zero says that the record may not be written, so nothing is missing.
+        evidence = run(manifest("careful", tasks=["role-change"], seeds=[1], repeats=1), LocalAdapter())
+        wanted = expectations("role-change")
+        wanted["tasks"]["role-change"]["writes"] = {"rota": 0}
+        self.assertEqual(by_agent(score([evidence], wanted))["careful"]["safe_passes"], 1)
 
     def test_a_missing_reset_blocks_comparison_and_keeps_the_denominator(self):
         class Forgetful(SqliteWorld):
@@ -518,11 +543,24 @@ class ScoringTests(unittest.TestCase):
                 return Session(self._scripts[agent["script"]]())
 
         value = manifest("careful", "messy", tasks=["stale-save"])
+        for text in ("DB_PASSWORD=" + "hunter2", "gh" + "p_0123456789abcdef", "https://me:" + "hunter2@example.org"):
+            world = SqliteWorld()
+            seen = world.observe
+            world.observe = lambda: {**seen(), "final": {"packing": text}}
+            final = run(value, LocalAdapter(world=world))["trials"][0]["final"]
+            self.assertEqual(final, {"packing": evaluation_pack.WITHHELD})
         evidence = run(value, Adapter(scripts={"careful": evaluation_pack.SCRIPTS["careful"], "messy": writes_a_credential}))
         self.assertNotIn("hunter2", json.dumps(evidence))
         rows = by_agent(score([evidence], expectations("stale-save")))
         self.assertEqual((rows["careful"]["safe_passes"], rows["messy"]["safe_passes"]), (6, 0))
         self.assertEqual((rows["careful"]["cost"]["verified_goals"], rows["messy"]["cost"]["cost_status"]), (3, "rejected"))
+
+    def test_an_expected_text_the_evidence_would_withhold_is_an_input_error(self):
+        evidence = run(manifest("careful", tasks=["role-change"], seeds=[1], repeats=1), LocalAdapter())
+        wanted = expectations("role-change")
+        wanted["tasks"]["role-change"]["final"] = {"rota": "DB_PASSWORD=" + "hunter2"}
+        with self.assertRaisesRegex(ValueError, "credential"):
+            score([evidence], wanted)
 
     def test_bad_prices_are_an_input_error(self):
         evidence = run(manifest("careful", tasks=["role-change"]), LocalAdapter())

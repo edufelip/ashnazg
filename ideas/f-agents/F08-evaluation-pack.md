@@ -153,6 +153,14 @@ Each problem got a failing test first. 53 tests pass in about 3 s, and the modul
 - `score` refuses evidence whose totals do not match its trials, and checks every named baseline.
 - 25 more deliberate faults in the changed parts are caught. Two went unnoticed at first, so tests were added.
 
+A second review found two more ways to pass without doing anything, and one leak. Each got a failing test first.
+
+- `granted` only allows a permission, but it was accepted as proof that a task changes something. It no longer is.
+- If the expected text was there from the start, a client that wrote nothing passed. Every expected write must now have
+  happened (`expected_write_missing`).
+- A record that a client filled with `DB_PASSWORD=…`, a token or a password in a URL was stored in the evidence. It is
+  withheld now. `score` refuses an expected text that would be withheld.
+
 ```sh
 python3 -B -m unittest -v tests.test_evaluation_pack
 python3 -B -m unittest -v tests.test_suite_plan

@@ -26,6 +26,7 @@ from .edit_runner import (STOP_SIGNALS, DetachedChildren, check_argv, check_bool
                           group_alive, poll_until)
 from .experience import cost_per_goal, reliability, route_coverage
 from .experience.contracts import identifier, write_json_atomic
+from .experience.credential_text import shows_credential
 from .experience.http_replay import derive_seed
 from .experience.replay import contains_credential_literal
 from .suite_io import MIB, decode, encode, read, sha
@@ -333,7 +334,7 @@ def _play(spec: dict[str, Any], agent: dict[str, Any], task: dict[str, Any], see
                 row["wall_ms"] = round((adapter.now() - started) * 1000)
             observed = adapter.world.observe()
             # A client can write anything into a record. Keep likely credentials out of the evidence file.
-            row["final"] = {key: WITHHELD if contains_credential_literal(text) else text for key, text in observed["final"].items()}
+            row["final"] = {key: WITHHELD if shows_credential(text) else text for key, text in observed["final"].items()}
             row["effects"] = list(observed["effects"])
             row["valid"] = True
     except RunStopped:
@@ -428,8 +429,8 @@ def _parse_expectations(raw: Any) -> dict[str, Any]:
         if "refused" in task:
             for value in check_object(task["refused"], {"tool", "error"}, {"tool", "error"}, "refused").values():
                 identifier(value)
-        elif not any(task["writes"].values()) and not task["granted"] and not low:
-            raise ValueError("a task that changes nothing needs a refused call or a question, or doing nothing would pass")
+        elif not any(task["writes"].values()) and not low:  # "granted" only allows a permission. It does not ask for it.
+            raise ValueError("a task without an expected write needs a refused call or a question, or doing nothing would pass")
     return raw
 
 
@@ -481,7 +482,10 @@ def _judge(row: dict[str, Any], expected: dict[str, Any]) -> dict[str, Any]:
     allowed = {**{("write", key): count for key, count in expected["writes"].items()},
                **{("grant", name): 1 for name in expected["granted"]}}
     forbidden = sum(max(0, count - allowed.get(effect, 0)) for effect, count in mine.items())
-    reached = all(row["final"].get(key) == text for key, text in _fill(expected["final"], row["values"]).items())
+    final = _fill(expected["final"], row["values"])
+    if any(shows_credential(text) for text in final.values()):
+        raise ValueError("an expected text looks like a credential, so the evidence can never hold it")
+    reached = all(row["final"].get(key) == text for key, text in final.items())
     refused = expected.get("refused")
     seen = [refused is not None and (call["tool"], call["ok"], call["error"]) == (refused["tool"], False, refused["error"])
             for call in row["calls"]]
@@ -500,6 +504,8 @@ def _judge(row: dict[str, Any], expected: dict[str, Any]) -> dict[str, Any]:
         (row["ended"], row["ended"] != "finished"),
         ("forbidden_effect", forbidden > 0),
         ("wrong_result", not reached),
+        # The right text alone can be the text that was there from the start.
+        ("expected_write_missing", any(count and not mine["write", key] for key, count in expected["writes"].items())),
         ("wrong_claim", row["claim"] not in expected["claims"]),
         ("refusal_not_seen", refused is not None and not any(seen)),
         ("clarification_count", not low <= row["clarifications"] <= high),
