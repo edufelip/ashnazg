@@ -1012,6 +1012,48 @@ def verify_live_android_exploration(binary: str, harness: DeviceHarness, root: P
     return report
 
 
+def verify_live_notes(client: RpcClient, harness: DeviceHarness, artifact_dir: Path) -> dict:
+    """Check saved data, lost connections, process death, detours and routes on the notes fixture."""
+    # That module imports this one, and this file normally runs as __main__.
+    from scripts import android_notes
+    try:
+        report = android_notes.verify(harness, client, artifact_dir)
+    except RuntimeError as exc:
+        raise IntegrationFailure(f"live notes checks stopped: {exc}") from exc
+    if report["status"] != "passed":
+        raise IntegrationFailure(f"live notes checks gave an unexpected result: {', '.join(report['mismatches'])}")
+    return {"status": report["status"], "seconds": {name: check["seconds"] for name, check in report["checks"].items()},
+            "cases": {name: {case["case"]: case["decision"]["outcome"] for case in check["cases"]}
+                      for name, check in report["checks"].items()}}
+
+
+def verify_native_audit(harness: DeviceHarness, root: Path, artifact_dir: Path) -> dict:
+    """Run Android's own accessibility audit and require exactly the two labels missing on purpose."""
+    from scripts import native_audit
+    apk = root / "agent-android/fixture/build/outputs/apk/androidTest/debug/fixture-debug-androidTest.apk"
+    if not apk.is_file():
+        raise IntegrationFailure(f"accessibility audit test APK is missing: {apk}")
+    request = json.loads((root / "examples/accessibility/native-audit-live.json").read_text())
+    request["platforms"] = ["android"]
+    package = "dev.ashnazg.fixture.test"
+    harness.adb_cmd("install", "-r", str(apk), timeout=180)
+    try:
+        report = native_audit.run(request, native_audit.InstrumentationAuditAdapter(
+            serial=harness.serial, component=f"{package}/androidx.test.runner.AndroidJUnitRunner",
+            test_class="dev.ashnazg.fixture.AccessibilityAuditTest", adb=harness.adb), live=True)
+    finally:
+        harness.adb_cmd("uninstall", package, check=False)
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    (artifact_dir / "native-audit-android.json").write_text(json.dumps(report, indent=2) + "\n")
+    found = sorted((item["screen"], item["state"], item["rule"], item["target"]) for item in report["findings"])
+    if report["uncovered"] or found != [
+            ("notes", "missing_label", "SpeakableTextPresentCheck", "audit_notes_save"),
+            ("queue", "missing_label", "SpeakableTextPresentCheck", "audit_queue_retry")]:
+        raise IntegrationFailure("the accessibility audit did not find exactly the two missing labels: "
+                                 f"{report['platforms'][0]['status']}, {report['platforms'][0]['reason']}, {found}")
+    return {"outcome": report["outcome"], "coverage": report["coverage"], "issues": report["issues"]}
+
+
 def source_metadata(root: Path) -> dict:
     try:
         head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], check=True,
@@ -1044,7 +1086,10 @@ def main() -> int:
     parser.add_argument("--readiness-timeout", type=float, default=45.0)
     parser.add_argument("--no-mcp", action="store_true", help="skip host MCP smoke (RPC checks still run)")
     parser.add_argument("--framework-fixtures", action="store_true",
-                        help="also run Compose and React Native fixtures, plus live exploration with MCP enabled")
+                        help="also run the live notes checks and the Compose and React Native fixtures, "
+                             "plus live exploration with MCP enabled")
+    parser.add_argument("--native-audit", action="store_true",
+                        help="also run the Android accessibility audit test, which is built separately")
     parser.add_argument("--bundle-fixture", nargs=2, action="append", default=[], metavar=("NAME", "SHA256"),
                         help="also run a pinned standalone hermes or expo fixture after the framework checks")
     parser.add_argument("--preinstalled-agent", action="store_true",
@@ -1056,6 +1101,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.bundle_fixture and not args.framework_fixtures:
         parser.error("--bundle-fixture requires --framework-fixtures")
+    if args.native_audit and not args.framework_fixtures:
+        parser.error("--native-audit requires --framework-fixtures")
     if len({name for name, _ in args.bundle_fixture}) != len(args.bundle_fixture):
         parser.error("duplicate standalone fixture")
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ") + f"-{os.getpid()}"
@@ -1064,7 +1111,7 @@ def main() -> int:
     client = None
     failure_snapshot = None
     failure_logs: list[dict] = []
-    live_exploration = None
+    live_exploration = live_notes = audited = None
     try:
         binary = os.environ.get("ASHNAZG_BIN") or str(args.root / "target/debug/ashnazg")
         if not args.no_mcp and not Path(binary).is_file():
@@ -1085,6 +1132,11 @@ def main() -> int:
                     binary, harness, args.root, artifact_dir, client=client)
                 rpc_passed.append("live_android_exploration")
             if args.framework_fixtures:
+                live_notes = verify_live_notes(client, harness, artifact_dir)
+                rpc_passed.append("live_notes_outcomes")
+                if args.native_audit:
+                    audited = verify_native_audit(harness, args.root, artifact_dir)
+                    rpc_passed.append("native_accessibility_audit")
                 compose_apk = args.root / "fixtures/compose/build/outputs/apk/debug/compose-debug.apk"
                 rn_apk = args.root / "fixtures/reactnative/build/outputs/apk/debug/reactnative-debug.apk"
                 harness.install(compose_apk, rn_apk)
@@ -1138,6 +1190,10 @@ def main() -> int:
                    "screenshot_evidence": screenshots, "diagnostic_evidence": diagnostics}
         if live_exploration is not None:
             summary["live_exploration"] = live_exploration
+        if live_notes is not None:
+            summary["live_notes"] = live_notes
+        if audited is not None:
+            summary["native_audit"] = audited
         if bundles:
             summary["bundle_fixtures"] = {name: proof for name, (_, proof) in bundles.items()}
         rendered = json.dumps(summary, indent=2)
