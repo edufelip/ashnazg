@@ -1,0 +1,349 @@
+{
+  "schema": 1,
+  "run_id": "localization-clipping-demo",
+  "allow_live": false,
+  "unit": "dp",
+  "configurations": [
+    {
+      "locale": "pt-BR",
+      "font_scale": 1.0,
+      "width": 320,
+      "height": 640,
+      "density": 2.0
+    },
+    {
+      "locale": "pt-BR",
+      "font_scale": 1.35,
+      "width": 320,
+      "height": 640,
+      "density": 2.0
+    },
+    {
+      "locale": "pt-BR",
+      "font_scale": 1.0,
+      "width": 480,
+      "height": 800,
+      "density": 2.0
+    },
+    {
+      "locale": "qps-ploc",
+      "font_scale": 1.5,
+      "width": 320,
+      "height": 640,
+      "density": 2.0
+    },
+    {
+      "locale": "qps-ploc",
+      "font_scale": 1.0,
+      "width": 480,
+      "height": 800,
+      "density": 2.0
+    }
+  ],
+  "controls": [
+    {
+      "control_id": "primary_continue",
+      "role": "primary_action",
+      "expected_text": {
+        "pt-BR": "Salvar alterações e continuar",
+        "qps-ploc": "[Šàĺṽàŕ àĺţéŕàçõéš é çöñţîñûàŕ !!!]"
+      },
+      "accessibility_label": {
+        "pt-BR": "Salvar alterações e continuar",
+        "qps-ploc": "[Šàĺṽàŕ àĺţéŕàçõéš é çöñţîñûàŕ !!!]"
+      },
+      "allowed_truncation": false,
+      "wrap": false,
+      "max_lines": 1
+    },
+    {
+      "control_id": "secondary_hint",
+      "role": "secondary_label",
+      "expected_text": {
+        "pt-BR": "Detalhes opcionais da entrega",
+        "qps-ploc": "[Đéţàĺĥéš öþçîöñàîš đà éñţŕéğà !!!]"
+      },
+      "accessibility_label": {
+        "pt-BR": "Detalhes opcionais da entrega",
+        "qps-ploc": "[Đéţàĺĥéš öþçîöñàîš đà éñţŕéğà !!!]"
+      },
+      "allowed_truncation": true,
+      "wrap": false,
+      "max_lines": 1
+    }
+  ],
+  "fixture": {
+    "measurements": {
+      "pt-BR-1.0-320x640": [
+        {
+          "control_id": "primary_continue",
+          "rendered_text": "Salvar alterações...",
+          "line_count": 1,
+          "ellipsized": true,
+          "bounds": {
+            "x": 16,
+            "y": 520,
+            "width": 180,
+            "height": 24,
+            "unit": "dp"
+          },
+          "ancestors": [
+            {
+              "id": "action_bar",
+              "clips_children": true,
+              "bounds": {
+                "x": 16,
+                "y": 512,
+                "width": 150,
+                "height": 40,
+                "unit": "dp"
+              }
+            }
+          ]
+        },
+        {
+          "control_id": "secondary_hint",
+          "rendered_text": "Detalhes opcionais...",
+          "line_count": 1,
+          "ellipsized": true,
+          "bounds": {
+            "x": 16,
+            "y": 568,
+            "width": 200,
+            "height": 20,
+            "unit": "dp"
+          },
+          "ancestors": [
+            {
+              "id": "hint_row",
+              "clips_children": true,
+              "bounds": {
+                "x": 16,
+                "y": 564,
+                "width": 140,
+                "height": 28,
+                "unit": "dp"
+              }
+            }
+          ]
+        }
+      ],
+      "pt-BR-1.35-320x640": [
+        {
+          "control_id": "primary_continue",
+          "rendered_text": "Salvar alter...",
+          "line_count": 1,
+          "ellipsized": true,
+          "bounds": {
+            "x": 16,
+            "y": 520,
+            "width": 240,
+            "height": 32,
+            "unit": "dp"
+          },
+          "ancestors": [
+            {
+              "id": "action_bar",
+              "clips_children": true,
+              "bounds": {
+                "x": 16,
+                "y": 512,
+                "width": 150,
+                "height": 40,
+                "unit": "dp"
+              }
+            }
+          ]
+        },
+        {
+          "control_id": "secondary_hint",
+          "rendered_text": "Detalhes opc...",
+          "line_count": 1,
+          "ellipsized": true,
+          "bounds": {
+            "x": 16,
+            "y": 568,
+            "width": 248,
+            "height": 26,
+            "unit": "dp"
+          },
+          "ancestors": [
+            {
+              "id": "hint_row",
+              "clips_children": true,
+              "bounds": {
+                "x": 16,
+                "y": 564,
+                "width": 140,
+                "height": 28,
+                "unit": "dp"
+              }
+            }
+          ]
+        }
+      ],
+      "pt-BR-1.0-480x800": [
+        {
+          "control_id": "primary_continue",
+          "rendered_text": "Salvar alterações e continuar",
+          "line_count": 1,
+          "ellipsized": false,
+          "bounds": {
+            "x": 24,
+            "y": 640,
+            "width": 180,
+            "height": 24,
+            "unit": "dp"
+          },
+          "ancestors": [
+            {
+              "id": "action_bar",
+              "clips_children": true,
+              "bounds": {
+                "x": 24,
+                "y": 632,
+                "width": 432,
+                "height": 40,
+                "unit": "dp"
+              }
+            }
+          ]
+        },
+        {
+          "control_id": "secondary_hint",
+          "rendered_text": "Detalhes opcionais da entrega",
+          "line_count": 1,
+          "ellipsized": false,
+          "bounds": {
+            "x": 24,
+            "y": 688,
+            "width": 200,
+            "height": 20,
+            "unit": "dp"
+          },
+          "ancestors": [
+            {
+              "id": "hint_row",
+              "clips_children": true,
+              "bounds": {
+                "x": 24,
+                "y": 684,
+                "width": 432,
+                "height": 28,
+                "unit": "dp"
+              }
+            }
+          ]
+        }
+      ],
+      "qps-ploc-1.5-320x640": [
+        {
+          "control_id": "primary_continue",
+          "rendered_text": "[Šàĺṽàŕ àĺţ...",
+          "line_count": 1,
+          "ellipsized": true,
+          "bounds": {
+            "x": 16,
+            "y": 520,
+            "width": 280,
+            "height": 34,
+            "unit": "dp"
+          },
+          "ancestors": [
+            {
+              "id": "action_bar",
+              "clips_children": true,
+              "bounds": {
+                "x": 16,
+                "y": 512,
+                "width": 150,
+                "height": 40,
+                "unit": "dp"
+              }
+            }
+          ]
+        },
+        {
+          "control_id": "secondary_hint",
+          "rendered_text": "[Đéţàĺĥéš...",
+          "line_count": 1,
+          "ellipsized": true,
+          "bounds": {
+            "x": 16,
+            "y": 568,
+            "width": 270,
+            "height": 26,
+            "unit": "dp"
+          },
+          "ancestors": [
+            {
+              "id": "hint_row",
+              "clips_children": true,
+              "bounds": {
+                "x": 16,
+                "y": 564,
+                "width": 140,
+                "height": 28,
+                "unit": "dp"
+              }
+            }
+          ]
+        }
+      ],
+      "qps-ploc-1.0-480x800": [
+        {
+          "control_id": "primary_continue",
+          "rendered_text": "[Šàĺṽàŕ àĺţéŕàçõéš é çöñţîñûàŕ !!!]",
+          "line_count": 1,
+          "ellipsized": false,
+          "bounds": {
+            "x": 24,
+            "y": 640,
+            "width": 260,
+            "height": 24,
+            "unit": "dp"
+          },
+          "ancestors": [
+            {
+              "id": "action_bar",
+              "clips_children": true,
+              "bounds": {
+                "x": 24,
+                "y": 632,
+                "width": 432,
+                "height": 40,
+                "unit": "dp"
+              }
+            }
+          ]
+        },
+        {
+          "control_id": "secondary_hint",
+          "rendered_text": "[Đéţàĺĥéš öþçîöñàîš đà éñţŕéğà !!!]",
+          "line_count": 1,
+          "ellipsized": false,
+          "bounds": {
+            "x": 24,
+            "y": 688,
+            "width": 250,
+            "height": 20,
+            "unit": "dp"
+          },
+          "ancestors": [
+            {
+              "id": "hint_row",
+              "clips_children": true,
+              "bounds": {
+                "x": 24,
+                "y": 684,
+                "width": 432,
+                "height": 28,
+                "unit": "dp"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

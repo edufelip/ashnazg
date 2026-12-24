@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "namespace": "ashnazg-demo",
+  "failures": [
+    {
+      "case_id": "save-flow-en",
+      "attempt": 1,
+      "is_recovery": false,
+      "locale": "en",
+      "stage": "save",
+      "screen": "EditorScreen",
+      "assertion_id": "save.count",
+      "error_key": "save.count.mismatch",
+      "message": "Expected 3 saved items",
+      "exception_class": "AssertionError",
+      "stack": [
+        "/Users/builder/workspace/app/src/Store.ts:42:9 Store.save"
+      ],
+      "build_family": "symbolicated",
+      "endpoint": "/v1/projects/1042/items/550e8400-e29b-41d4-a716-446655440000",
+      "request_id": "req-99102",
+      "attempt_ref": "recordings/0/receipt.json"
+    },
+    {
+      "case_id": "save-flow-pt",
+      "attempt": 1,
+      "is_recovery": false,
+      "locale": "pt",
+      "stage": "save",
+      "screen": "EditorScreen",
+      "assertion_id": "save.count",
+      "error_key": "save.count.mismatch",
+      "message": "Esperado 3 itens salvos",
+      "exception_class": "AssertionError",
+      "stack": [
+        "/home/ci/builds/app/src/Store.ts:48:11 Store.save"
+      ],
+      "build_family": "symbolicated",
+      "endpoint": "/v1/projects/8841/items/123e4567-e89b-12d3-a456-426614174000",
+      "request_id": "req-44219",
+      "attempt_ref": "recordings/1/receipt.json"
+    },
+    {
+      "case_id": "save-flow-es",
+      "attempt": 2,
+      "is_recovery": true,
+      "locale": "es",
+      "stage": "save",
+      "screen": "EditorScreen",
+      "assertion_id": "save.count",
+      "error_key": "save.count.mismatch",
+      "message": "Se esperaban 3 elementos guardados",
+      "exception_class": "AssertionError",
+      "stack": [
+        "C:\\runner\\work\\app\\src\\Store.ts:51:4 Store.save"
+      ],
+      "build_family": "symbolicated",
+      "endpoint": "/v1/projects/7730/items/987e6543-e21b-34d5-a678-426614174999",
+      "request_id": "req-10023",
+      "attempt_ref": "recordings/2/receipt.json"
+    },
+    {
+      "case_id": "auth-flow-en",
+      "attempt": 1,
+      "is_recovery": false,
+      "locale": "en",
+      "stage": "save",
+      "screen": "EditorScreen",
+      "assertion_id": "auth.expired",
+      "error_key": "auth.session.expired",
+      "message": "Session expired",
+      "exception_class": "AuthError",
+      "stack": [
+        "/workspace/app/src/Auth.ts:19:3 Auth.check"
+      ],
+      "build_family": "symbolicated",
+      "endpoint": "/v1/sessions/5512",
+      "request_id": "req-55120",
+      "attempt_ref": "recordings/3/receipt.json"
+    }
+  ]
+}
