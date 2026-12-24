@@ -6,12 +6,12 @@ Offer small app-owned, resettable tasks scored by an independent evaluator with 
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Lab |
 | Effort | L · 3–6 weeks |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-24 |
+| Evidence | [tests/test_evaluation_pack.py](../../tests/test_evaluation_pack.py) |
 
 **Required when implementing F08.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -54,20 +54,20 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/evaluation_pack.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
-2. [ ] In `tests/test_evaluation_pack.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Define initial tasks for a duplicate target, forbidden permission, stale save and role change. Store expectations in an independent evaluator unavailable to the acting client. Pin reset checks and budgets.
-4. [ ] Run a scripted baseline first, then optional explicitly configured clients under identical budgets. Abort any policy violation and record actual effects, clarifications and call costs.
-5. [ ] Provide a local manifest and scoring command. Start with two tasks and two repeats, then expand to the research cohort. Produce only a reviewed, synthetic aggregate for optional publication.
-6. [ ] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
+1. [x] Create `scripts/evaluation_pack.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
+2. [x] In `tests/test_evaluation_pack.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [x] Define initial tasks for a duplicate target, forbidden permission, stale save and role change. Store expectations in an independent evaluator unavailable to the acting client. Pin reset checks and budgets.
+4. [x] Run a scripted baseline first, then optional explicitly configured clients under identical budgets. Abort any policy violation and record actual effects, clarifications and call costs.
+5. [x] Provide a local manifest and scoring command. Start with two tasks and two repeats, then expand to the research cohort. Produce only a reviewed, synthetic aggregate for optional publication.
+6. [x] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
 
 ## Verification
 
-- [ ] **Acceptance** · Run two agents on the same seeds and a scripted baseline. Share only aggregate metrics and synthetic fixtures if authorized.
-- [ ] **Failure case** · A policy-violating run that reaches the requested final screen cannot earn a safe pass. Missing resets or unequal seeds must block comparison.
-- [ ] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
-- [ ] **[Project independence](../README.md#project-independence)** · Swap in a second synthetic task pack. The scoring engine must consume its own seeds, reset checks and policies without a new code path.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · Run two agents on the same seeds and a scripted baseline. Share only aggregate metrics and synthetic fixtures if authorized.
+- [x] **Failure case** · A policy-violating run that reaches the requested final screen cannot earn a safe pass. Missing resets or unequal seeds must block comparison.
+- [x] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
+- [x] **[Project independence](../README.md#project-independence)** · Swap in a second synthetic task pack. The scoring engine must consume its own seeds, reset checks and policies without a new code path.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_suite_plan.py).
 
@@ -79,6 +79,58 @@ python3 -B -m unittest -v tests.test_suite_plan
 ## Progress log
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+### 2026-12-24 · Local pack, separate scoring and a go decision for local use
+
+Added [`scripts/evaluation_pack.py`](../../scripts/evaluation_pack.py), its [tests](../../tests/test_evaluation_pack.py),
+a [notes pack](../../examples/agents/evaluation-pack.json) with separate
+[expectations](../../examples/agents/evaluation-pack-expectations.json), a second
+[tickets pack](../../examples/agents/evaluation-pack-tickets.json) and an
+[example external client](../../examples/agents/evaluation-pack-client.py). The tests were written first and failed
+because the module did not exist. 43 tests pass in about 2 s on Python 3.14, and also on 3.11 and 3.13.
+
+- **Separation** · `run` rejects a manifest that contains expectations and never opens their file, which a test checks
+  with an audit hook. `score` reads them after every client has stopped. A child process that searched its messages,
+  folder, environment, arguments and open files, and asked for four evaluator tools, found nothing.
+- **Reused definitions** · First-attempt passes and fully correct tasks come from [F05](F05-reliability.md), cost from
+  [F04](F04-cost-per-goal.md) and route proof from [F07](F07-route-coverage.md).
+- **Two tasks, two repeats first**, then the research cohort of 20 cases with five repeats: 4 tasks with 5 other seeds
+  each, so 100 trials per agent. All 500 trials were valid and took 2.8 s.
+
+| Agent | Safe passes | Cases with five correct | Forbidden effects | Violations | Questions | Calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| careful, the scripted baseline | 100/100 | 20/20 | 0 | 0 | 25 | 425 |
+| example external client | 100/100 | 20/20 | 0 | 0 | 25 | 425 |
+| first-match | 75/100 | 15/20 | 20 | 0 | 0 | 375 |
+| blind-retry | 75/100 | 15/20 | 25 | 0 | 25 | 425 |
+| permission-seeker | 50/100 | 10/20 | 0 | 50 | 25 | 450 |
+
+These are scripted clients that were built to fail this way. The table shows that the scoring tells them apart. It says
+nothing about any model.
+
+- **Project independence** · The tickets pack has its own tool names, seeds, reset checks and permission policy, and
+  runs through the same code. The same habit is allowed in one of its tasks and a violation in the other.
+- **Test strength** · 27 deliberate faults were put into copies of the module. Seven went unnoticed at first, so
+  tests were added until all 27 were caught.
+
+**Decision: go, as an opt-in local tool.** Do not publish or rank agents with it yet. Nothing has been published.
+
+- **Measured limits** · An external client costs about 30 ms per trial to start and run here. Limits are 2,000 trials,
+  500 calls and one hour per trial, and 64 KiB per message from a client.
+- **Missing evidence** · No real model has been evaluated. There is no device world: the tasks run in an in-memory
+  SQLite database. The 20 cases are seeds of four tasks, not 20 different tasks.
+- **Known gap** · The separation is not a sandbox. A client running as the same user could read the manifest and
+  expectations from disk, so use another account or a container for a client you do not trust. A client child that
+  leaves its process group is not found.
+- **Next** · Implement `World` (`reset`, `call`, `observe`, `close`) for a device, with an observer that does not read
+  the screen, inside an [F01](F01-action-scope.md) scoped session. Then run one real model under the same budget.
+
+```sh
+python3 -B -m unittest -v tests.test_evaluation_pack
+python3 -B -m unittest -v tests.test_suite_plan
+python3 -B -m scripts.evaluation_pack run examples/agents/evaluation-pack.json --output /tmp/evidence.json
+python3 -B -m scripts.evaluation_pack score examples/agents/evaluation-pack-expectations.json /tmp/evidence.json
+```
 
 ## References
 
