@@ -541,12 +541,22 @@ async fn test_owned_canonical_xoff_terminal_is_cancelled_without_input_or_output
         1
     );
     drive_output_until_backpressured(&mut writer).await;
-    pollfd.revents = 0;
-    assert_eq!(
-        unsafe { libc::poll(&mut pollfd, 1, 0) },
-        0,
-        "XOFF must actually suppress terminal output"
-    );
+    // The terminal handles XOFF a moment after it is written, so output that was
+    // already on its way can still arrive. That takes a few reads. A terminal that
+    // never stopped needs about 60, until every buffer is empty.
+    let mut early = [0; 4096];
+    let mut silent = false;
+    for _ in 0..16 {
+        pollfd.revents = 0;
+        if unsafe { libc::poll(&mut pollfd, 1, 100) } == 0 {
+            silent = true;
+            break;
+        }
+        assert!(
+            unsafe { libc::read(master.as_raw_fd(), early.as_mut_ptr().cast(), early.len()) } > 0
+        );
+    }
+    assert!(silent, "XOFF must actually suppress terminal output");
     tokio::time::timeout(Duration::from_secs(2), bridge.shutdown())
         .await
         .unwrap()
