@@ -471,7 +471,8 @@ final class UiController {
             ActionScope.requireForeground(expectedPackage, foreground);
             snap.windowId = foreground.windowId;
             walk(root, 0, snap, includeInvisible, 0, "0", expectedPackage, foreground.windowId);
-            recordExposure(sample, snap);
+            // This capture cleared the cache first, so its bounds are current and may earn exposure.
+            recordExposure(sample, foreground.windowId, exposureWindows(), exposureNodes(snap));
             snap.json = toJson(snap, maxBytes, keyed);
             remember(snap, includeInvisible);
             current = snap;
@@ -489,12 +490,12 @@ final class UiController {
         releaseCurrent();
         int id = nextSnapshotId++;
         Snapshot snap = new Snapshot(id);
-        ExposureSample sample = beginExposureSample();
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) throw new NoActiveWindowException();
         walk(root, 0, snap, includeInvisible, 0, "0", null, -1);
         root.recycle();
-        recordExposure(sample, snap);
+        // These nodes may come from the accessibility cache, so they can only remove exposure.
+        exposure.retainMatching(exposureNodes(snap));
         snap.json = toJson(snap, maxBytes, keyed);
         remember(snap, includeInvisible);
         current = snap;
@@ -505,17 +506,16 @@ final class UiController {
         return new ExposureSample(SystemClock.elapsedRealtime(), windowEventGeneration.get(), accessibilityEvents.mark());
     }
 
-    private void recordExposure(ExposureSample sample, Snapshot snap) {
+    private Map<String, ExposureLedger.Node> exposureNodes(Snapshot snap) {
         Map<String, ExposureLedger.Node> nodes = new HashMap<>(snap.records.size() * 2);
         for (Record record : snap.records) nodes.put(record.path, exposureNode(record.node, record.rect));
-        int windowId = snap.records.isEmpty() ? -1 : snap.records.get(0).windowId;
-        recordExposure(sample, windowId, exposureWindows(), nodes);
+        return nodes;
     }
 
     private void recordExposure(ExposureSample sample, int windowId, List<ExposureLedger.Window> windows,
                                 Map<String, ExposureLedger.Node> nodes) {
         if (windowEventGeneration.get() != sample.windowGeneration) { exposure.clear(); return; }
-        exposure.record(new ExposureLedger.Scene(windowId, sample.windowGeneration, windows),
+        exposure.recordFresh(new ExposureLedger.Scene(windowId, sample.windowGeneration, windows),
                 sample.eventMark, sample.startedMs, SystemClock.elapsedRealtime(), nodes);
     }
 

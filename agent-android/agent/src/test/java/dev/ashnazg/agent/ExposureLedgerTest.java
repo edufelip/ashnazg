@@ -101,13 +101,48 @@ public class ExposureLedgerTest {
     }
 
     @Test public void anUnknownWindowListEarnsNoCredit() {
-        ledger.record(scene(5, List.of()), 3, 1000, 1010, nodes(HERE));
+        ledger.recordFresh(scene(5, List.of()), 3, 1000, 1010, nodes(HERE));
         assertEquals(0, ledger.exposedMs(scene(5, List.of()), 3, 5000, "0/1", node(1, HERE)));
     }
 
-    /** One earlier snapshot or navigation sample. */
+    @Test public void aCachedReadNeverAddsCredit() {
+        // First tap after ordinary snapshots only: nothing fresh was read, so the full interval applies.
+        ledger.retainMatching(nodes(HERE));
+        ledger.retainMatching(nodes(HERE));
+        assertReadyAfter(500, 5000, 3, HERE);
+    }
+
+    @Test public void aCachedReadDoesNotExtendOrRefreshAnEarlierSample() {
+        see(1000, 3, HERE);
+        ledger.retainMatching(nodes(HERE));
+        // Still counted from the fresh sample at 1000, and the gap is still measured from it.
+        assertReadyAfter(300, 1200, 3, HERE);
+        assertReadyAfter(500, 1200, 4, HERE);
+    }
+
+    @Test public void aCachedReadThatShowsMovementDropsTheCredit() {
+        see(1000, 3, HERE);
+        ledger.retainMatching(nodes(MOVED));
+        ledger.retainMatching(nodes(HERE));
+        assertReadyAfter(500, 5000, 3, HERE);
+    }
+
+    @Test public void aNodeMissingFromACachedReadLosesItsCredit() {
+        see(1000, 3, HERE);
+        ledger.retainMatching(new HashMap<>());
+        assertReadyAfter(500, 5000, 3, HERE);
+    }
+
+    @Test public void aFreshReadOfAMovedTargetRestartsTheExposureAfterItReturns() {
+        see(1000, 3, HERE);
+        see(2000, 3, MOVED);
+        see(3000, 3, HERE);
+        assertReadyAfter(400, 3100, 3, HERE);
+    }
+
+    /** One earlier fresh sample: a navigation check or a scoped snapshot. */
     private void see(long startedMs, long events, WindowGeometryStability.Bounds at) {
-        ledger.record(scene(5, APP_ONLY), events, startedMs, startedMs, nodes(at));
+        ledger.recordFresh(scene(5, APP_ONLY), events, startedMs, startedMs, nodes(at));
     }
 
     /** A tap on a window with no earlier ready observation becomes ready exactly after expectedMs. */
