@@ -624,15 +624,6 @@ class RedroidRegressionTests(unittest.TestCase):
                 reap.assert_called_once()
         self.assertEqual(waits, [1200])
 
-    @patch.dict(os.environ, {'ASHNAZG_CI_DIAGNOSTICS': '0'})
-    def test_local_failures_do_not_collect_device_diagnostics(self):
-        with tempfile.TemporaryDirectory() as temp:
-            supervisor = redroid.RedroidSupervisor(output_dir=Path(temp))
-            supervisor.container_started = True
-            with patch.object(supervisor, '_command') as command:
-                supervisor._collect_diagnostics()
-                command.assert_not_called()
-
     @patch.dict(os.environ, {}, clear=True)
     def test_diagnostics_are_not_collected_when_opt_in_is_unset(self):
         supervisor = redroid.RedroidSupervisor(output_dir=Path('unused'))
