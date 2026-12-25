@@ -33,6 +33,9 @@ final class StableTargetObservation {
     private WindowGeometryStability.Bounds lastNode, lastNodeWindow, lastWindow;
     private long lastGeneration = -1;
     private boolean changedWindow;
+    private boolean disturbed;
+    private long priorExposureMs;
+    private java.util.List<ExposureLedger.Window> creditedWindows;
 
     StableTargetObservation(long timeoutMs) {
         this(timeoutMs, -1, -1, null);
@@ -53,6 +56,20 @@ final class StableTargetObservation {
                      WindowGeometryStability.Bounds nodeWindow,
                      WindowGeometryStability.Bounds windowScreen,
                      boolean active, boolean focused, long elapsedMs) {
+        return observe(windowId, beforeGeneration, afterGeneration, nodeScreen, nodeWindow, windowScreen,
+                active, focused, elapsedMs, 0, null);
+    }
+
+    /**
+     * exposedMs: how long earlier samples already showed the target at these bounds. It counts toward
+     * CHANGED_WINDOW_MS only when given with this policy's first sample, and only while windows stays equal.
+     */
+    Decision observe(int windowId, long beforeGeneration, long afterGeneration,
+                     WindowGeometryStability.Bounds nodeScreen,
+                     WindowGeometryStability.Bounds nodeWindow,
+                     WindowGeometryStability.Bounds windowScreen,
+                     boolean active, boolean focused, long elapsedMs,
+                     long exposedMs, java.util.List<ExposureLedger.Window> windows) {
         if (elapsedMs < 0 || elapsedMs >= deadlineMs) return Decision.EXPIRED;
         if (firstWindow == null) firstWindow = windowId;
         if (windowId != firstWindow) return Decision.REJECT;
@@ -71,15 +88,20 @@ final class StableTargetObservation {
         boolean firstSample = lastNode == null;
         boolean changed = firstSample || !lastNode.equals(nodeScreen)
                 || !java.util.Objects.equals(lastNodeWindow, nodeWindow) || lastWindow == null
-                || !lastWindow.equals(windowScreen) || lastGeneration != beforeGeneration;
+                || !lastWindow.equals(windowScreen) || lastGeneration != beforeGeneration
+                || priorExposureMs > 0 && !creditedWindows.equals(windows);
         if (changed) {
             lastNode = nodeScreen; lastNodeWindow = nodeWindow; lastWindow = windowScreen; stableSince = elapsedMs;
             lastGeneration = beforeGeneration;
             if (firstSample) changedWindow = changedWindow || !unchangedReadyWindow;
             else changedWindow = true;
+            priorExposureMs = firstSample && !disturbed && windows != null ? Math.max(0, exposedMs) : 0;
+            creditedWindows = windows;
             return Decision.WAIT;
         }
-        return elapsedMs - stableSince >= (changedWindow ? CHANGED_WINDOW_MS : STEADY_WINDOW_MS)
+        long stableMs = elapsedMs - stableSince;
+        return stableMs >= STEADY_WINDOW_MS
+                && (!changedWindow || priorExposureMs + stableMs >= CHANGED_WINDOW_MS)
                 ? Decision.READY : Decision.WAIT;
     }
 
@@ -92,6 +114,8 @@ final class StableTargetObservation {
         lastWindow = null;
         lastGeneration = -1;
         changedWindow = true;
+        disturbed = true;
+        priorExposureMs = 0;
     }
 
     private static boolean empty(WindowGeometryStability.Bounds bounds) {
