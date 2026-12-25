@@ -1,6 +1,6 @@
 //! Local session authority with private proofs, expiry and generation fences.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -33,6 +33,10 @@ const DEFAULT_TTL_SECONDS: u64 = 300;
 const MAX_TTL_SECONDS: u64 = 7 * 24 * 60 * 60;
 const RANDOM_BYTES: usize = 32;
 const SESSION_ID_BYTES: usize = 16;
+// Change the number whenever a record that was valid to skip no longer is.
+const RELEASED_INDEX_HEADER: &str = "ashnazg-released-index 1";
+const RELEASED_INDEX_MAX_BYTES: u64 = 64 * 1024 * 1024;
+const RELEASED_INDEX_MIN_BATCH: usize = 64;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
@@ -466,7 +470,7 @@ impl LeaseAuthority {
             }
         }
         let _lock = self.lock_exclusive()?;
-        for record in self.read_records_locked()? {
+        for record in self.read_unreleased_records_locked()? {
             if record.state != LeaseState::Released
                 && record.worktree == worktree
                 && record.owner_id == request.owner_id
@@ -540,9 +544,122 @@ impl LeaseAuthority {
     }
 
     fn read_records_locked(&self) -> Result<Vec<LeaseRecord>> {
+        self.scan_records_locked(|_| false)
+    }
+
+    /// Records that can still conflict with another lease.
+    ///
+    /// Released sessions are kept for their owner, so their number only grows.
+    /// The released index remembers which record files held a released lease
+    /// and the stamp each file had. A record is skipped only while its file
+    /// still has that stamp. Any later write, whoever made it, changes the
+    /// stamp and the record is read again. The index is therefore only a cache:
+    /// losing or damaging it costs time and never hides a lease.
+    fn read_unreleased_records_locked(&self) -> Result<Vec<LeaseRecord>> {
+        let index = self.read_released_index().unwrap_or_default();
+        let known: HashMap<&str, &str> = index
+            .lines()
+            .skip(1)
+            .filter_map(|line| line.split_once(' '))
+            .collect();
+        let sessions = if known.is_empty() {
+            None
+        } else {
+            Some(File::open(self.sessions_root())?)
+        };
+        let mut skipped = Vec::new();
+        let mut stamps = HashMap::new();
+        let mut records = self.scan_records_locked(|entry| {
+            let name = entry.file_name();
+            let Some(session_id) = name.to_str() else {
+                return false;
+            };
+            if let Some(sessions) = &sessions
+                && let Some((id, stamp)) = known.get_key_value(session_id)
+                && RecordStamp::parse(stamp)
+                    .is_some_and(|stamp| stamp.is_current(sessions, session_id))
+            {
+                skipped.push((*id, *stamp));
+                return true;
+            }
+            // Taken before the record is read, so that it is never too new.
+            if let Some(stamp) = RecordStamp::settled(&entry.path().join("lease.json")) {
+                stamps.insert(session_id.to_owned(), stamp.to_string());
+            }
+            false
+        })?;
+        records.retain(|record| {
+            if record.state != LeaseState::Released {
+                stamps.remove(&record.session_id);
+                return true;
+            }
+            false
+        });
+        // Rewriting costs time in proportion to the index, so wait for a batch.
+        if stamps.len() >= RELEASED_INDEX_MIN_BATCH.max(skipped.len() / 64) {
+            let mut text = format!("{RELEASED_INDEX_HEADER}\n");
+            let fresh = stamps.iter().map(|(id, stamp)| (&**id, &**stamp));
+            for (session_id, stamp) in skipped.into_iter().chain(fresh) {
+                text.extend([session_id, " ", stamp, "\n"]);
+            }
+            let _ = self.write_released_index(&text);
+        }
+        Ok(records)
+    }
+
+    fn read_released_index(&self) -> Result<String> {
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
+        let file = options.open(self.state_root.join("released.index"))?;
+        let metadata = file.metadata()?;
+        ensure_private_metadata(&metadata, false)?;
+        ensure!(
+            metadata.len() <= RELEASED_INDEX_MAX_BYTES,
+            "released index is too large"
+        );
+        let mut text = String::new();
+        file.take(RELEASED_INDEX_MAX_BYTES)
+            .read_to_string(&mut text)?;
+        ensure!(
+            text.lines().next() == Some(RELEASED_INDEX_HEADER),
+            "unsupported released index"
+        );
+        Ok(text)
+    }
+
+    /// Replace the index as a whole. It is not synced: after a power loss a
+    /// damaged index matches no record file and is built again.
+    fn write_released_index(&self, text: &str) -> Result<()> {
+        ensure!(
+            text.len() as u64 <= RELEASED_INDEX_MAX_BYTES,
+            "released index is too large"
+        );
+        let temporary = self.state_root.join("released.index.tmp");
+        let _ = fs::remove_file(&temporary);
+        let written = create_private(&temporary).and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            fs::rename(&temporary, self.state_root.join("released.index"))?;
+            Ok(())
+        });
+        if written.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        written
+    }
+
+    /// Read the record of every session that `skip` does not accept.
+    fn scan_records_locked(
+        &self,
+        mut skip: impl FnMut(&fs::DirEntry) -> bool,
+    ) -> Result<Vec<LeaseRecord>> {
         let mut records = Vec::new();
         for entry in fs::read_dir(self.sessions_root())? {
             let entry = entry?;
+            if skip(&entry) {
+                continue;
+            }
             let path = entry.path();
             let metadata = fs::symlink_metadata(&path)?;
             ensure!(
@@ -583,6 +700,8 @@ impl LeaseAuthority {
     }
 
     fn read_record_path(&self, root: &Path) -> Result<LeaseRecord> {
+        #[cfg(test)]
+        tests::RECORD_READS.with(|reads| reads.set(reads.get() + 1));
         let path = root.join("lease.json");
         let metadata = fs::symlink_metadata(&path)?;
         ensure!(
@@ -1174,7 +1293,7 @@ impl LeaseAuthority {
             requested.len() == endpoints.len(),
             "duplicate endpoint address"
         );
-        for live in self.read_records_locked()? {
+        for live in self.read_unreleased_records_locked()? {
             if live.state != LeaseState::Released && live.session_id != record.session_id {
                 for endpoint in live.endpoints {
                     ensure!(
@@ -1283,7 +1402,7 @@ impl LeaseAuthority {
             record.generation > 0,
             "session generation must remain positive"
         );
-        for live in self.read_records_locked()? {
+        for live in self.read_unreleased_records_locked()? {
             ensure!(
                 live.session_id == record.session_id
                     || live.state == LeaseState::Released
@@ -1962,6 +2081,82 @@ fn read_bundle_identity_marker(path: &Path) -> Result<BundleIdentity> {
     validate_bundle_id(&identity.bundle_id)?;
     validate_digest(&identity.digest)?;
     Ok(identity)
+}
+
+/// Identifies one version of a record file by inode, size, modification time
+/// and change time. Every write, rename or permission change gives the file a
+/// new change time, which programs cannot choose.
+#[derive(Eq, PartialEq)]
+struct RecordStamp([i64; 6]);
+
+impl RecordStamp {
+    fn parse(text: &str) -> Option<Self> {
+        let mut parts = text.split('.');
+        let mut values = [0; 6];
+        for value in &mut values {
+            *value = i64::from_str_radix(parts.next()?, 16).ok()?;
+        }
+        parts.next().is_none().then_some(Self(values))
+    }
+}
+
+impl std::fmt::Display for RecordStamp {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [ino, size, mtime, mtime_nsec, ctime, ctime_nsec] = self.0;
+        write!(
+            formatter,
+            "{ino:x}.{size:x}.{mtime:x}.{mtime_nsec:x}.{ctime:x}.{ctime_nsec:x}"
+        )
+    }
+}
+
+#[cfg(unix)]
+impl RecordStamp {
+    fn new(file: &CleanupIdentity) -> Self {
+        Self([
+            file.ino as i64,
+            file.size as i64,
+            file.mtime.0,
+            file.mtime.1,
+            file.ctime.0,
+            file.ctime.1,
+        ])
+    }
+
+    /// `None` for a file that changed too recently: a second change within the
+    /// clock's resolution could leave the same stamp.
+    fn settled(path: &Path) -> Option<Self> {
+        let file = file_identity(&fs::symlink_metadata(path).ok()?);
+        let settled = i64::try_from(now_ms() / 1000).ok()? - 2;
+        (file.ctime.0 < settled).then(|| Self::new(&file))
+    }
+
+    /// Whether the session directory is still private and its record is still
+    /// this version. The record's own type, owner and mode need no check: they
+    /// were checked when it was read, and changing them changes the stamp.
+    fn is_current(&self, sessions: &File, session_id: &str) -> bool {
+        let stat = |name: String| {
+            let name = CString::new(name).ok()?;
+            Some(stat_identity(
+                &stat_named(sessions.as_raw_fd(), &name).ok()?,
+            ))
+        };
+        stat(session_id.to_owned())
+            .is_some_and(|directory| validate_private_directory_identity(directory).is_ok())
+            && stat(format!("{session_id}/lease.json"))
+                .is_some_and(|file| Self::new(&file) == *self)
+    }
+}
+
+#[cfg(not(unix))]
+impl RecordStamp {
+    fn settled(_path: &Path) -> Option<Self> {
+        None
+    }
+
+    fn is_current(&self, _sessions: &File, _session_id: &str) -> bool {
+        false
+    }
 }
 
 fn validate_session_id(session_id: &str) -> Result<()> {
@@ -2827,4 +3022,286 @@ fn utc_from_ms(milliseconds: u64) -> String {
     let minute = (day_seconds % 3_600) / 60;
     let second = day_seconds % 60;
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        pub(super) static RECORD_READS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    const RELEASED: usize = 100;
+
+    struct Fixture {
+        home: tempfile::TempDir,
+        authority: LeaseAuthority,
+        released: Vec<String>,
+    }
+
+    impl Fixture {
+        /// Many released sessions, old enough to be indexed.
+        fn new() -> Self {
+            let home = tempfile::tempdir().unwrap();
+            fs::create_dir(home.path().join("worktree")).unwrap();
+            fs::set_permissions(
+                home.path().join("worktree"),
+                fs::Permissions::from_mode(0o700),
+            )
+            .unwrap();
+            let authority = LeaseAuthority::for_test(home.path().join("state"));
+            let mut fixture = Self {
+                home,
+                authority,
+                released: Vec::new(),
+            };
+            for index in 0..RELEASED {
+                let lease = fixture.acquire(&format!("old-{index}")).unwrap();
+                fixture.release(&lease.fence);
+                fixture.released.push(lease.fence.session_id);
+            }
+            std::thread::sleep(Duration::from_millis(3100));
+            fixture
+        }
+
+        fn acquire(&self, owner: &str) -> Result<SessionHandle> {
+            self.authority.acquire(SessionRequest {
+                worktree: self.home.path().join("worktree"),
+                owner_id: owner.to_owned(),
+                backend: Backend::Adb,
+                mode: SessionMode::Relaunch,
+                client_kind: ClientKind::Test,
+                ttl_seconds: 300,
+            })
+        }
+
+        fn release(&self, fence: &LeaseFence) {
+            self.authority.drain(fence).unwrap();
+            self.authority.confirm_drained(fence).unwrap();
+            self.authority.release(fence).unwrap();
+        }
+
+        fn index(&self) -> PathBuf {
+            self.authority.state_root().join("released.index")
+        }
+
+        fn record(&self, session_id: &str) -> PathBuf {
+            self.authority
+                .sessions_root()
+                .join(session_id)
+                .join("lease.json")
+        }
+
+        fn scan(&self) -> Result<(Vec<LeaseRecord>, usize)> {
+            let _lock = self.authority.lock_exclusive()?;
+            RECORD_READS.set(0);
+            let records = self.authority.read_unreleased_records_locked()?;
+            Ok((records, RECORD_READS.get()))
+        }
+
+        /// Give a released session back to its owner behind the authority's
+        /// back, with the same record size and modification time.
+        fn revive(&self, session_id: &str, in_place: bool) {
+            let path = self.record(session_id);
+            let modified = fs::metadata(&path).unwrap().modified().unwrap();
+            let before = fs::read_to_string(&path).unwrap();
+            let after = before.replace("\"released\"", "\"draining\"");
+            assert_ne!(before, after);
+            assert_eq!(before.len(), after.len());
+            if in_place {
+                fs::write(&path, after).unwrap();
+            } else {
+                atomic_private_write(&path, after.as_bytes()).unwrap();
+            }
+            File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(modified)
+                .unwrap();
+        }
+    }
+
+    fn endpoint() -> Vec<BoundEndpoint> {
+        vec![BoundEndpoint {
+            name: "agent".to_owned(),
+            address: "127.0.0.1:19999".to_owned(),
+        }]
+    }
+
+    #[test]
+    fn released_records_are_not_read_again() {
+        let fixture = Fixture::new();
+        let first = fixture.acquire("first").unwrap();
+        RECORD_READS.set(0);
+        let second = fixture.acquire("second").unwrap();
+        assert_eq!(RECORD_READS.get(), 1, "only the live record is read");
+
+        // Live leases still conflict, in every state and in every scan.
+        fixture
+            .authority
+            .publish_endpoints(&first.fence, endpoint())
+            .unwrap();
+        assert!(
+            fixture
+                .authority
+                .publish_endpoints(&second.fence, endpoint())
+                .is_err()
+        );
+        fixture.authority.drain(&first.fence).unwrap();
+        assert!(fixture.acquire("first").is_err());
+        assert_eq!(fixture.authority.list().unwrap().len(), RELEASED + 2);
+        assert_eq!(
+            fixture
+                .authority
+                .status(&fixture.released[0])
+                .unwrap()
+                .state,
+            LeaseState::Released
+        );
+        assert_eq!(fs::metadata(fixture.index()).unwrap().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_released_record_made_live_by_hand_conflicts_again() {
+        let fixture = Fixture::new();
+        fixture.scan().unwrap();
+        for (index, in_place) in [(0, true), (1, false)] {
+            fixture.revive(&fixture.released[index], in_place);
+            assert!(fixture.acquire(&format!("old-{index}")).is_err());
+        }
+        // Still so once the change is old enough to be indexed.
+        std::thread::sleep(Duration::from_millis(3100));
+        let (records, _) = fixture.scan().unwrap();
+        assert_eq!(records.len(), 2);
+        assert!(fixture.acquire("old-0").is_err());
+
+        // A session directory put back from a copy is a different file.
+        let path = fixture.record(&fixture.released[2]);
+        let live = fs::read_to_string(&path)
+            .unwrap()
+            .replace("\"released\"", "\"active\"");
+        fs::remove_file(&path).unwrap();
+        write_new_private(&path, live.as_bytes()).unwrap();
+        assert!(fixture.acquire("old-2").is_err());
+    }
+
+    #[test]
+    fn a_record_that_just_changed_is_not_indexed() {
+        let fixture = Fixture::new();
+        for session_id in &fixture.released {
+            let bytes = fs::read(fixture.record(session_id)).unwrap();
+            atomic_private_write(&fixture.record(session_id), &bytes).unwrap();
+        }
+        assert_eq!(fixture.scan().unwrap().1, RELEASED);
+        assert!(!fixture.index().exists());
+    }
+
+    #[test]
+    fn a_damaged_index_never_hides_a_live_lease() {
+        let fixture = Fixture::new();
+        let live = fixture.acquire("live").unwrap();
+        let id = &live.fence.session_id;
+        let good = fs::read_to_string(fixture.index()).unwrap();
+        let stamp = good.lines().nth(1).unwrap().split_once(' ').unwrap().1;
+        let foreign = format!("{good}{} {stamp}\n", "f".repeat(32));
+        let mut binary = good.clone().into_bytes();
+        binary[good.len() / 2] = 0xff;
+        let damaged: Vec<(&str, Vec<u8>, usize)> = vec![
+            ("empty", Vec::new(), RELEASED),
+            ("zeros", vec![0; good.len()], RELEASED),
+            ("not UTF-8", binary, RELEASED),
+            ("no header", good.as_bytes()[25..].to_vec(), RELEASED),
+            (
+                "other version",
+                good.replacen("index 1", "index 2", 1).into(),
+                RELEASED,
+            ),
+            ("torn", good.as_bytes()[..good.len() - 3].to_vec(), 1),
+            ("bare live ID", format!("{good}{id}\n").into(), 0),
+            (
+                "live ID with another stamp",
+                format!("{good}{id} {stamp}\n").into(),
+                0,
+            ),
+            (
+                "live ID with a torn stamp",
+                format!("{good}{id} {}", &stamp[..9]).into(),
+                0,
+            ),
+            ("foreign ID", foreign.into(), 0),
+        ];
+        for (name, bytes, released_reads) in damaged {
+            fs::write(fixture.index(), bytes).unwrap();
+            let (records, reads) = fixture.scan().unwrap();
+            assert_eq!(records.len(), 1, "{name}");
+            assert_eq!(&records[0].session_id, id, "{name}");
+            assert_eq!(reads, released_reads + 1, "{name}");
+            assert!(fixture.acquire("live").is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_untrusted_index_is_ignored_and_does_not_block_sessions() {
+        let fixture = Fixture::new();
+        let live = fixture.acquire("live").unwrap();
+        let index = fixture.index();
+        let check = |name: &str| {
+            let (records, reads) = fixture.scan().unwrap();
+            assert_eq!(records.len(), 1, "{name}");
+            assert_eq!(records[0].session_id, live.fence.session_id, "{name}");
+            assert_eq!(reads, RELEASED + 1, "{name}");
+        };
+
+        fs::set_permissions(&index, fs::Permissions::from_mode(0o666)).unwrap();
+        check("writable by others");
+        assert_eq!(fs::metadata(&index).unwrap().mode() & 0o777, 0o600);
+
+        let target = fixture.home.path().join("target");
+        fs::rename(&index, &target).unwrap();
+        let good = fs::read(&target).unwrap();
+        std::os::unix::fs::symlink(&target, &index).unwrap();
+        check("symlink");
+        assert_eq!(fs::read(&target).unwrap(), good, "the target is untouched");
+        assert!(fs::symlink_metadata(&index).unwrap().is_file());
+
+        fs::remove_file(&index).unwrap();
+        let fifo = CString::new(index.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        check("FIFO");
+
+        // An index that cannot be replaced only costs time.
+        fs::remove_file(&index).unwrap();
+        fs::create_dir(&index).unwrap();
+        check("directory");
+        check("directory again");
+        assert!(
+            !fixture
+                .authority
+                .state_root()
+                .join("released.index.tmp")
+                .exists()
+        );
+    }
+
+    #[test]
+    fn skipped_sessions_keep_their_permission_checks() {
+        let fixture = Fixture::new();
+        fixture.scan().unwrap();
+        assert_eq!(fixture.scan().unwrap().1, 0);
+        let record = fixture.record(&fixture.released[0]);
+        for path in [record.as_path(), record.parent().unwrap()] {
+            let mode = fs::metadata(path).unwrap().permissions();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(fixture.scan().is_err(), "{}", path.display());
+            fs::set_permissions(path, mode).unwrap();
+        }
+        fs::write(&record, b"{").unwrap();
+        assert!(
+            fixture.scan().is_err(),
+            "a malformed record is still refused"
+        );
+    }
 }
