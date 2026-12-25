@@ -1,4 +1,5 @@
 use std::{
+    mem::MaybeUninit,
     net::SocketAddr,
     sync::{
         Arc,
@@ -8,6 +9,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
+use socket2::SockRef;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
@@ -104,7 +106,9 @@ impl GuestClient {
         let _single_flight = timeout(self.rpc_timeout, self.request_lock.lock())
             .await
             .map_err(|_| GuestError::Timeout)?;
-        let mut reader = self.stream.lock().await.take();
+        // Nothing of this request has been written yet, so using a fresh
+        // connection here is its first send and never a retry.
+        let mut reader = self.stream.lock().await.take().filter(is_reusable);
         if reader.is_none() {
             let remaining = self.rpc_timeout.saturating_sub(started.elapsed());
             if remaining.is_zero() {
@@ -197,10 +201,26 @@ impl GuestClient {
     }
 }
 
+/// A kept connection may carry another request only while it is open and silent.
+/// The agent closes a connection after two idle minutes. Ask the kernel instead
+/// of `TcpStream::try_read`: Tokio answers that from cached readiness, which
+/// misses a close that the runtime has not polled yet.
+fn is_reusable(reader: &BufReader<TcpStream>) -> bool {
+    reader.buffer().is_empty()
+        && matches!(
+            SockRef::from(reader.get_ref()).peek(&mut [MaybeUninit::uninit()]),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{GuestClient, GuestError};
-    use serde_json::json;
+    use serde_json::{Value, json};
+    use std::{
+        io::{BufRead, Write},
+        sync::mpsc,
+    };
     use tokio::{
         io::{AsyncBufReadExt, BufReader},
         net::TcpListener,
@@ -270,5 +290,207 @@ mod tests {
         ));
         server.await.unwrap();
         assert!(first.await.unwrap().is_err());
+    }
+
+    /// What a scripted agent does on one connection after its replies.
+    enum After {
+        /// Close the idle connection when the test says so.
+        Close,
+        /// Send these bytes unasked, then stay open.
+        Stray(&'static [u8]),
+        /// Read one more request and close without answering it.
+        DropNext,
+    }
+
+    /// A blocking agent on its own thread, so it makes progress while the
+    /// client's runtime does not. Each script entry is one connection: answer
+    /// that many requests, then misbehave once the test calls `misbehave`.
+    struct Agent {
+        addr: std::net::SocketAddr,
+        go: mpsc::Sender<()>,
+        done: mpsc::Receiver<()>,
+        requests: mpsc::Receiver<(usize, Value)>,
+    }
+
+    impl Agent {
+        fn start(script: Vec<(usize, After)>) -> Self {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let (go, wait) = mpsc::channel();
+            let (finished, done) = mpsc::channel();
+            let (seen, requests) = mpsc::channel();
+            std::thread::spawn(move || {
+                for (connection, (replies, after)) in script.into_iter().enumerate() {
+                    let (mut socket, _) = listener.accept().unwrap();
+                    let mut lines = std::io::BufReader::new(socket.try_clone().unwrap()).lines();
+                    let read = |lines: &mut dyn Iterator<Item = std::io::Result<String>>| {
+                        let request: Value = serde_json::from_str(&lines.next()?.ok()?).unwrap();
+                        seen.send((connection, request.clone())).ok()?;
+                        Some(request)
+                    };
+                    for _ in 0..replies {
+                        let Some(request) = read(&mut lines) else {
+                            return;
+                        };
+                        let reply = json!({"jsonrpc":"2.0","id":request["id"],"result":{}});
+                        socket.write_all(format!("{reply}\n").as_bytes()).unwrap();
+                    }
+                    if let After::DropNext = after {
+                        read(&mut lines);
+                        continue;
+                    }
+                    if wait.recv().is_err() {
+                        return;
+                    }
+                    match after {
+                        After::Stray(bytes) => {
+                            socket.write_all(bytes).unwrap();
+                            finished.send(()).unwrap();
+                            // Record anything that still arrives here.
+                            while read(&mut lines).is_some() {}
+                        }
+                        _ => {
+                            socket.shutdown(std::net::Shutdown::Both).unwrap();
+                            drop((socket, lines));
+                            finished.send(()).unwrap();
+                        }
+                    }
+                }
+            });
+            Self {
+                addr,
+                go,
+                done,
+                requests,
+            }
+        }
+
+        /// Blocks this thread, and with it a current-thread runtime, until the
+        /// agent is done. The client cannot have polled the event afterwards.
+        fn misbehave(&self) {
+            self.go.send(()).unwrap();
+            self.done.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+
+        /// Connection number, method and token of each request received.
+        fn received(&self) -> Vec<(usize, String, String)> {
+            self.requests
+                .try_iter()
+                .map(|(connection, request)| {
+                    let field = |name: &str| request[name].as_str().unwrap().to_owned();
+                    (connection, field("method"), field("token"))
+                })
+                .collect()
+        }
+    }
+
+    fn request(connection: usize, method: &str) -> (usize, String, String) {
+        (connection, method.into(), "token".into())
+    }
+
+    #[tokio::test]
+    async fn idle_close_moves_the_next_call_to_a_fresh_connection() {
+        let agent = Agent::start(vec![(1, After::Close), (1, After::Close)]);
+        let client = GuestClient::new(agent.addr, "token".into());
+        client.call("ui_snapshot", json!({})).await.unwrap();
+        agent.misbehave();
+        // The usual case: the runtime has seen the close long before the call.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        client.call("ui_act", json!({})).await.unwrap();
+        // The new connection carries the token again, and the action went once.
+        assert_eq!(
+            agent.received(),
+            [request(0, "ui_snapshot"), request(1, "ui_act")]
+        );
+    }
+
+    #[tokio::test]
+    async fn idle_close_is_seen_before_the_runtime_has_polled_it() {
+        let agent = Agent::start(vec![(1, After::Close), (1, After::Close)]);
+        let client = GuestClient::new(agent.addr, "token".into());
+        client.call("ui_snapshot", json!({})).await.unwrap();
+        // No await point between the close and the call: Tokio's cached
+        // readiness still says that there is nothing to read.
+        agent.misbehave();
+        client.call("ui_act", json!({})).await.unwrap();
+        assert_eq!(
+            agent.received(),
+            [request(0, "ui_snapshot"), request(1, "ui_act")]
+        );
+    }
+
+    #[tokio::test]
+    async fn unexpected_bytes_discard_the_idle_connection() {
+        // The second request on a fresh client has ID 2, so without the check
+        // this forged reply would be taken as the answer to the action.
+        let forged = b"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"forged\":true}}\n";
+        let agent = Agent::start(vec![(1, After::Stray(forged)), (1, After::Close)]);
+        let client = GuestClient::new(agent.addr, "token".into());
+        client.call("ui_snapshot", json!({})).await.unwrap();
+        agent.misbehave();
+        let reply = client.call("ui_act", json!({})).await.unwrap();
+        assert_eq!(reply, json!({}));
+        assert_eq!(
+            agent.received(),
+            [request(0, "ui_snapshot"), request(1, "ui_act")]
+        );
+    }
+
+    #[tokio::test]
+    async fn connection_lost_during_a_call_is_never_resent() {
+        let agent = Agent::start(vec![(1, After::DropNext), (1, After::Close)]);
+        let client = GuestClient::new(agent.addr, "token".into());
+        client.call("ui_snapshot", json!({})).await.unwrap();
+        assert!(matches!(
+            client.call("ui_act", json!({})).await,
+            Err(GuestError::Io(_))
+        ));
+        client.call("ui_snapshot", json!({})).await.unwrap();
+        assert_eq!(
+            agent.received(),
+            [
+                request(0, "ui_snapshot"),
+                request(0, "ui_act"),
+                request(1, "ui_snapshot")
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn close_just_after_the_check_fails_without_a_resend() {
+        let agent = Agent::start(vec![(1, After::Close), (1, After::Close)]);
+        let client = GuestClient::new(agent.addr, "token".into());
+        client.call("ui_snapshot", json!({})).await.unwrap();
+        // `before_write` runs between the check and the first written byte.
+        let result = client
+            .call_checked("ui_act", json!({}), || {
+                agent.misbehave();
+                Ok(())
+            })
+            .await;
+        assert!(matches!(result, Err(GuestError::Io(_))));
+        client.call("ui_snapshot", json!({})).await.unwrap();
+        assert_eq!(
+            agent.received(),
+            [request(0, "ui_snapshot"), request(1, "ui_snapshot")]
+        );
+    }
+
+    #[tokio::test]
+    async fn agent_that_is_gone_fails_promptly() {
+        let agent = Agent::start(vec![(1, After::Close)]);
+        let client = GuestClient::new(agent.addr, "token".into());
+        client.call("ui_snapshot", json!({})).await.unwrap();
+        agent.misbehave();
+        // The script is over, so the listener closes with its thread.
+        while agent.go.send(()).is_ok() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let started = std::time::Instant::now();
+        assert!(matches!(
+            client.call("ui_act", json!({})).await,
+            Err(GuestError::Connect(_))
+        ));
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }
