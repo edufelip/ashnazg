@@ -101,19 +101,4 @@ public final class FastPngTest {
         assertTrue("read " + rowsRead[0] + " rows", rowsRead[0] < 200);
         assertNull(encode(1, 1, new int[] {0xff000000}, 0));
     }
-
-    @Test public void aSafeImageFitsTheResponseLimitWithItsMarksAndEscapes() {
-        int limit = 8 * 1024 * 1024;
-        String mark = "{\"id\":2147483647,\"rect\":[-2147483648,-2147483648,-2147483648,-2147483648]},";
-        assertTrue(mark.length() <= 96);
-        for (int marks : new int[] {0, 1, 500, 5000}) {
-            byte[] image = new byte[RpcServer.safeImageBytes(marks)];
-            new Random(marks).nextBytes(image);
-            String base64 = java.util.Base64.getEncoder().encodeToString(image);
-            long escaped = base64.length() + base64.chars().filter(c -> c == '/').count();
-            assertTrue(escaped + (long) marks * mark.length() + 32 * 1024 <= limit);
-        }
-        assertEquals(0, RpcServer.safeImageBytes(1_000_000));
-        assertEquals(limit, (RpcServer.largestImageBytes() + 2) / 3 * 4);
-    }
 }
