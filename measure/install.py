@@ -153,14 +153,15 @@ def faults(arm, supervisor):
         host.n += 1
         host.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": host.n, "method": "ping"}).encode() + b"\n"); host.p.stdin.flush()
     attempt("cancelled after 0.4 s", {"path": apks["100 MB"], "launch": True}, cancel)
+    facts["cancelled after 0.4 s"]["first reply"] = facts["cancelled after 0.4 s"]["reply"]
     while f'"id":{host.n}' not in facts["cancelled after 0.4 s"]["reply"]:
         facts["cancelled after 0.4 s"]["reply"] = host.p.stdout.readline().decode().strip()[-300:]
         facts["cancelled after 0.4 s"]["also replied"] = True
 
     def vanish():
-        time.sleep(.4)
+        time.sleep(.12)
         os.killpg(supervisor.process.pid, signal.SIGKILL)
-    attempt("emulator killed after 0.4 s", {"path": apks["100 MB"], "launch": True}, vanish)
+    attempt("emulator killed after 0.12 s", {"path": apks["100 MB"], "launch": True}, vanish)
     host.close()
 
 
