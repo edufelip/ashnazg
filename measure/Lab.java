@@ -44,6 +44,8 @@ final class Lab {
         return b;
     }
 
+    static byte[] line(byte[] png) throws Exception { return ImageResponse.line(new JSONObject().put("id", 1).put("result", new JSONObject().put("data", new ImageResponse.Image(png))), RpcServer.MAX_MESSAGE); }
+
     static JSONObject selftest(UiAutomation automation) throws Exception {
         JSONArray out = new JSONArray();
         ColorSpace srgb = ColorSpace.get(ColorSpace.Named.SRGB), p3 = ColorSpace.get(ColorSpace.Named.DISPLAY_P3), linear = ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB);
@@ -84,12 +86,10 @@ final class Lab {
         JSONArray limits = new JSONArray(); boolean slowerRescues = false;
         for (int amplitude : new int[] {3, 5, 6, 7, 8, 10, 12, 16, 40, 156}) {
             Bitmap b = noise(1440, 3120, amplitude, Bitmap.Config.ARGB_8888, false, srgb);
-            byte[] reference = android(b); String result;
-            try { byte[] got = UiController.encodePng(b, 0); result = Arrays.equals(got, reference) ? "Android file" : "fast file"; if (got.length > RpcServer.largestImageBytes()) result = "TOO LARGE"; }
-            catch (IllegalStateException e) { result = e.getMessage(); }
-            boolean possible = reference.length <= RpcServer.largestImageBytes(); slowerRescues |= result.equals("Android file");
-            limits.put(new JSONObject().put("amplitude", amplitude).put("androidBytes", reference.length).put("result", result)
-                    .put("ok", possible ? result.endsWith("file") : result.equals(RpcServer.RESPONSE_TOO_LARGE) || result.equals("fast file")));
+            byte[] reference = android(b), got = UiController.encodePng(b, 0);
+            boolean same = Arrays.equals(got, reference), fits = line(got) != null; slowerRescues |= same && fits;
+            limits.put(new JSONObject().put("amplitude", amplitude).put("androidBytes", reference.length).put("result", (same ? "Android file" : "fast file") + (fits ? "" : ", response too large"))
+                    .put("ok", fits == (line(reference) != null) && (same || fits)));
             b.recycle();
         }
         return new JSONObject().put("checks", out).put("limits", limits).put("slowerRescues", slowerRescues);

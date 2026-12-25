@@ -151,6 +151,11 @@ def lab_suite():
             show("feed"); result = agent.rpc("lab"); facts[f"selftest {arm}"] = result
             bad = [c for c in result["checks"] + result["limits"] if not c["ok"]]
             if bad: problems.append(f"{arm} selftest: {bad}")
+            # A request id that looks like the start of the image, on Android's own JSON classes.
+            for kind, start in (("png", b"\x89PNG"), ("webp", b"RIFF")):
+                reply = agent.rpc("ui_screenshot", {"format": kind, "somOverlay": True, "trace": True})
+                image = base64.b64decode(reply["data"], validate=True)
+                facts[f"hostile request id {arm} {kind}"] = {"valid": image.startswith(start), "bytes": len(image), "fields": sorted(reply)}
             for screen in ("text", "feed", "photo"):
                 show(screen); agent.rpc("lab", {"rounds": 3})
                 for name, data in agent.rpc("lab", {"rounds": 20}).items():
@@ -168,15 +173,17 @@ def lab_suite():
                     agent.rpc("ui_snapshot"); shell(f"echo 5 > /proc/{pid}/clear_refs"); before = read("VmRSS")
                     shell("logcat -c", check=False)
                     try:
-                        for n in range(5): agent.shot({"format": "png"})
-                        memory.setdefault(f"{screen} {arm}", []).append([before, read("VmHWM")])
+                        for n in range(5):
+                            agent.shot({"format": "png"})
+                            if n == 0: once = read("VmHWM")
+                        memory.setdefault(f"{screen} {arm}", []).append([before, once, read("VmHWM")])
                     except RuntimeError as error:
                         log = shell("logcat -d -b main,system,crash,events | grep -iE 'ashnazg|OutOfMemory|lowmemorykiller|am_kill|am_crash|AndroidRuntime|adbd' | tail -60", check=False)
                         facts.setdefault("agent lost during the memory check", []).append({"arm": arm, "screen": screen, "round": i, "call": n + 1, "error": str(error)[:200], "log": log[-5000:]})
                 finally: agent.close()
-    facts["agent memory KiB [before, peak]"] = memory
-    facts["agent memory, median rise in MiB"] = {k: round(statistics.median(p - b for b, p in v) / 1024, 1) for k, v in memory.items()}
-    facts["agent memory, median peak in MiB"] = {k: round(statistics.median(p for b, p in v) / 1024, 1) for k, v in memory.items()}
+    facts["agent memory KiB [before, peak after 1 call, peak after 5]"] = memory
+    facts["agent memory, median rise in MiB after 1 call and after 5"] = {k: [round(statistics.median(x[n] - x[0] for x in v) / 1024, 1) for n in (1, 2)] for k, v in memory.items()}
+    facts["agent memory, median peak in MiB after 5"] = {k: round(statistics.median(x[2] for x in v) / 1024, 1) for k, v in memory.items()}
 
 
 def report():
