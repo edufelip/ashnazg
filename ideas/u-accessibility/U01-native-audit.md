@@ -154,6 +154,12 @@ jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("acce
 No person has reviewed either fixture with a screen reader, and the report always
 says so. No physical device was used.
 
+### 2026-12-24 · Hosted evidence · Unreleased
+
+The Android audit passed its checks in hosted CI on the emulator (API 35). It found the
+missing label on both faulty screens and none on the corrected one. The
+[saved report](../../docs/evidence/live-outcomes-167db47/README.md) is from commit `167db47`.
+
 ## References
 
 - [Android · accessibility checking](https://developer.android.com/training/testing/espresso/accessibility-checking) — Automated accessibility checks for Android views.

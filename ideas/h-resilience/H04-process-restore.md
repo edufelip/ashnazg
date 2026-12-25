@@ -94,6 +94,11 @@ the [live check's tests](../../tests/test_android_notes.py) refuse any command
 that stops, clears or reads another package. The live run was repeated and all
 four cases gave the expected result.
 
+### 2026-12-24 · Hosted evidence · Unreleased
+
+The live run passed in hosted CI on the Android emulator and on ReDroid, both API 35.
+The [saved reports](../../docs/evidence/live-outcomes-167db47/README.md) are from commit `167db47`.
+
 ## References
 
 - [Hypothesis · stateful testing](https://hypothesis.readthedocs.io/en/latest/stateful.html) — Sequences of rules and invariants.

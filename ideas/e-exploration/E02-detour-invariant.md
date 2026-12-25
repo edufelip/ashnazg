@@ -109,6 +109,11 @@ with `wrong_baseline`. [Tests](../../tests/test_android_notes.py) cover a search
 that finds nothing, finds the wrong color or shows no list. The live run was
 repeated and both cases gave the expected result.
 
+### 2026-12-24 · Hosted evidence · Unreleased
+
+The live run passed in hosted CI on the Android emulator and on ReDroid, both API 35.
+The [saved reports](../../docs/evidence/live-outcomes-167db47/README.md) are from commit `167db47`.
+
 ## References
 
 - [Genie · non-crashing Android bugs](https://arxiv.org/abs/2008.03585) — Independent event insertions and metamorphic testing.

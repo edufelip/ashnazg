@@ -1,0 +1,152 @@
+{
+ "schema": 1,
+ "run_id": "native-audit-live",
+ "live_execution": "performed",
+ "outcome": "issues_found",
+ "coverage": "complete",
+ "uncovered": [],
+ "issues": 2,
+ "findings": [
+  {
+   "platform": "android",
+   "source": "android-atf",
+   "rule": "SpeakableTextPresentCheck",
+   "target": "audit_notes_save",
+   "severity": "error",
+   "screen": "notes",
+   "state": "missing_label",
+   "scope": "activity-content",
+   "alias": "notes.save",
+   "occurrences": 1
+  },
+  {
+   "platform": "android",
+   "source": "android-atf",
+   "rule": "SpeakableTextPresentCheck",
+   "target": "audit_queue_retry",
+   "severity": "error",
+   "screen": "queue",
+   "state": "missing_label",
+   "scope": "activity-content",
+   "alias": "queue.retry",
+   "occurrences": 1
+  }
+ ],
+ "platforms": [
+  {
+   "platform": "android",
+   "source": "android-atf",
+   "status": "issues",
+   "reason": null,
+   "cleanup": "verified",
+   "audits": [
+    {
+     "screen": "notes",
+     "state": "missing_label",
+     "status": "issues",
+     "reason": null,
+     "scope": "activity-content",
+     "raw_findings": 1,
+     "evaluated_rules": [
+      "ClassNameCheck",
+      "DuplicateClickableBoundsCheck",
+      "DuplicateSpeakableTextCheck",
+      "LinkPurposeUnclearCheck",
+      "SpeakableTextPresentCheck",
+      "TextSizeCheck",
+      "TouchTargetSizeCheck",
+      "TraversalOrderCheck"
+     ],
+     "not_run_rules": [
+      "ClickableSpanCheck",
+      "EditableContentDescCheck",
+      "ImageContrastCheck",
+      "RedundantDescriptionCheck",
+      "TextContrastCheck"
+     ]
+    },
+    {
+     "screen": "notes",
+     "state": "corrected",
+     "status": "clean",
+     "reason": null,
+     "scope": "activity-content",
+     "raw_findings": 0,
+     "evaluated_rules": [
+      "ClassNameCheck",
+      "DuplicateClickableBoundsCheck",
+      "DuplicateSpeakableTextCheck",
+      "LinkPurposeUnclearCheck",
+      "RedundantDescriptionCheck",
+      "SpeakableTextPresentCheck",
+      "TextSizeCheck",
+      "TouchTargetSizeCheck",
+      "TraversalOrderCheck"
+     ],
+     "not_run_rules": [
+      "ClickableSpanCheck",
+      "EditableContentDescCheck",
+      "ImageContrastCheck",
+      "TextContrastCheck"
+     ]
+    },
+    {
+     "screen": "queue",
+     "state": "missing_label",
+     "status": "issues",
+     "reason": null,
+     "scope": "activity-content",
+     "raw_findings": 1,
+     "evaluated_rules": [
+      "ClassNameCheck",
+      "DuplicateClickableBoundsCheck",
+      "DuplicateSpeakableTextCheck",
+      "LinkPurposeUnclearCheck",
+      "SpeakableTextPresentCheck",
+      "TextSizeCheck",
+      "TouchTargetSizeCheck",
+      "TraversalOrderCheck"
+     ],
+     "not_run_rules": [
+      "ClickableSpanCheck",
+      "EditableContentDescCheck",
+      "ImageContrastCheck",
+      "RedundantDescriptionCheck",
+      "TextContrastCheck"
+     ]
+    },
+    {
+     "screen": "queue",
+     "state": "corrected",
+     "status": "clean",
+     "reason": null,
+     "scope": "activity-content",
+     "raw_findings": 0,
+     "evaluated_rules": [
+      "ClassNameCheck",
+      "DuplicateClickableBoundsCheck",
+      "DuplicateSpeakableTextCheck",
+      "LinkPurposeUnclearCheck",
+      "RedundantDescriptionCheck",
+      "SpeakableTextPresentCheck",
+      "TextSizeCheck",
+      "TouchTargetSizeCheck",
+      "TraversalOrderCheck"
+     ],
+     "not_run_rules": [
+      "ClickableSpanCheck",
+      "EditableContentDescCheck",
+      "ImageContrastCheck",
+      "TextContrastCheck"
+     ]
+    }
+   ]
+  }
+ ],
+ "unplanned": [],
+ "human_review": {
+  "status": "not_performed",
+  "note": "Automated rules cannot replace a review with a screen reader."
+ },
+ "exit_code": 1
+}

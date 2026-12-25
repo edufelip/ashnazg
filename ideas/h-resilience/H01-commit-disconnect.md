@@ -110,6 +110,11 @@ result, also after the changes from the second review listed in
 [B01](../b-outcomes/B01-durable-result.md). A test now also covers an app that needs
 six seconds to recover.
 
+### 2026-12-24 · Hosted evidence · Unreleased
+
+The live run passed in hosted CI on the Android emulator and on ReDroid, both API 35.
+The [saved reports](../../docs/evidence/live-outcomes-167db47/README.md) are from commit `167db47`.
+
 ## References
 
 - [Shopify · Toxiproxy](https://github.com/shopify/toxiproxy) — Controlled network degradation.
