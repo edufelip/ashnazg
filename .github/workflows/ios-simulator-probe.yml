@@ -151,6 +151,8 @@ jobs:
           trap 'exit 130' INT
           trap 'exit 143' TERM
           printf '%s\n' "$simulator" > "$output/owned-simulator.txt"
+          # A new device needs a slow first boot. Start it now, so it runs while the fixture compiles.
+          xcrun simctl boot "$simulator"
           xcodegen generate
           xcodebuild test -project AshnazgSimulatorProbe.xcodeproj -scheme AshnazgSimulatorProbe \
             -destination "platform=iOS Simulator,id=$simulator" \
