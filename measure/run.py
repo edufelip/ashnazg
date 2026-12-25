@@ -1,6 +1,6 @@
 """Compare two agent builds on one CI emulator. Records samples only; it never asserts a timing.
 
-usage: run.py SUITE     (timing | timing-load | moving | moving-load | silent)
+usage: run.py SUITE     (timing | timing-load | moving | moving-load | silent | silent-close | opening)
 Environment: SOURCE_ROOT (repository with scripts/), APK_DIR, OUT_DIR, ASHNAZG_BIN.
 """
 import json, multiprocessing, os, random, re, statistics, subprocess, sys, time
@@ -205,6 +205,27 @@ def silent_block(harness, client, arm, cycles, rng):
         scenario(harness, client, arm, "away and back, then slides near the tap", gone + f"&slide={rng.randint(4100, 4900)}", 4.3)
 
 
+def close_block(harness, client, arm, cycles, rng):
+    """The hardest silent case: the target comes back only just before the tap is asked for."""
+    for _ in range(cycles):
+        scenario(harness, client, arm, "away and back just before the tap", f"away=2500&ret={rng.randint(3800, 4350)}", 4.3)
+
+
+def opening_block(harness, client, arm, cycles):
+    """The same opening tap from an idle app, and straight after back + tap."""
+    for _ in range(cycles):
+        harness.open("reset=1")
+        client.call("ui_snapshot", {}); time.sleep(0.7)
+        count = tap(client, arm, "first tap after an ordinary snapshot", [0, 0]); time.sleep(1.5)
+        act(client, arm, "opening tap, app idle for 1.5 s", action="tap", target={"text": "Open next"}); time.sleep(1.5)
+        began = time.perf_counter()
+        act(client, arm, "back", action="back")
+        tap(client, arm, "tap after back", count)
+        last = act(client, arm, "opening tap straight after back + tap", action="tap", target={"text": "Open next"})
+        rows.append({"arm": arm, "case": "back + tap + opening tap, end to end", "settled": last["settled"], "error": last["error"],
+                     "ms": round((time.perf_counter() - began) * 1000, 2), "phases": {}})
+
+
 def one_block(harness_args, arm, index):
     harness = Harness(40, local_port=0, serial=harness_args)
     rng = random.Random(7900 + index)  # both arms of a pair get the same moments
@@ -219,6 +240,10 @@ def one_block(harness_args, arm, index):
                 timing_block(harness, client, arm, 4)
             elif SUITE.startswith("moving"):
                 moving_block(harness, client, arm, 4, rng)
+            elif SUITE == "silent-close":
+                close_block(harness, client, arm, 8, rng)
+            elif SUITE == "opening":
+                opening_block(harness, client, arm, 8)
             else:
                 silent_block(harness, client, arm, 4, rng)
         finally:
