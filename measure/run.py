@@ -93,7 +93,7 @@ def order(i):
 
 
 def compare_suite():
-    blocks, each = len(ARMS), 4 if len(ARMS) == 6 else 6
+    blocks, each = 2 * len(ARMS), 4
     rng, images = random.Random(5), {}
     for block in range(blocks):
         for arm in order(block):
@@ -157,7 +157,7 @@ def lab_suite():
                     rows.extend({"case": f"{screen}: {name}", "arm": arm, "ms": ms, "bytes": data["bytes"]} for ms in data["ms"])
         finally: agent.close()
     # Largest memory of the agent process while it answers five PNG calls, from the kernel's own mark.
-    adb("root"); time.sleep(3); adb("wait-for-device"); memory = {}
+    adb("root"); time.sleep(10); adb("wait-for-device"); facts["heap"] = shell("getprop | grep dalvik.vm.heap"); memory = {}
     for i in range(len(ARMS)):
         for arm in order(i):
             for screen in ("feed", "photo") if i % 2 else ("photo", "feed"):
@@ -166,8 +166,13 @@ def lab_suite():
                     pid = shell(f"pidof {agent.package}").strip()
                     read = lambda name: int(re.search(name + r":\s+(\d+)", shell(f"cat /proc/{pid}/status"))[1])
                     agent.rpc("ui_snapshot"); shell(f"echo 5 > /proc/{pid}/clear_refs"); before = read("VmRSS")
-                    for _ in range(5): agent.shot({"format": "png"})
-                    memory.setdefault(f"{screen} {arm}", []).append([before, read("VmHWM")])
+                    shell("logcat -c", check=False)
+                    try:
+                        for n in range(5): agent.shot({"format": "png"})
+                        memory.setdefault(f"{screen} {arm}", []).append([before, read("VmHWM")])
+                    except RuntimeError as error:
+                        log = shell("logcat -d -b main,system,crash,events | grep -iE 'ashnazg|OutOfMemory|lowmemorykiller|am_kill|am_crash|AndroidRuntime|adbd' | tail -60", check=False)
+                        facts.setdefault("agent lost during the memory check", []).append({"arm": arm, "screen": screen, "round": i, "call": n + 1, "error": str(error)[:200], "log": log[-5000:]})
                 finally: agent.close()
     facts["agent memory KiB [before, peak]"] = memory
     facts["agent memory, median rise in MiB"] = {k: round(statistics.median(p - b for b, p in v) / 1024, 1) for k, v in memory.items()}
