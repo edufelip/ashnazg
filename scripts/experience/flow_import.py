@@ -113,11 +113,11 @@ _FIELD = (r"(?:(?:(?<![a-z])(?:pass|auth|pin|otp)|Pass|Auth|Pin|Otp)(?![a-z])"
           # Joined, as in "userpin" and "pinfield". "Shipping" and "compass" are ordinary words.
           r"|(?i:cvv|cvc|(?:pin|otp|pass)code|(?<![a-z])(?:(?:mfa|totp|2fa)(?![a-z])"
           r"|(?:pin|otp|pass)(?:box|digit|entry|field|input|number|pad|text|value|view)"
-          r"|(?:account|app|atm|card|change|confirm|create|current|device|edt|enter|input|login|m|my|new|old|repeat|reset|set|sim|txt|unlock|user"
-          r"|verify|wallet)"
+          r"|(?:account|app|atm|card|change|confirm|create|current|device|edt|email|enter|input|login|m|my|new|old|phone|repeat|reset|set|sim|sms"
+          r"|txt|unlock|user|verify|wallet)"
           r"(?:pin|otp|pass)(?![a-z]))"
-          r"|(?:2fa|access|activation|auth|authenticator|backup|confirmation|login|mfa|one[-_ ]?time|recovery|security|sms|two[-_ ]?factor"
-          r"|verification|verify)[-_ ]?code))")
+          r"|(?:2fa|access|activation|auth(?:entication|enticator)?|backup|confirm(?:ation)?|digit|email|login|mfa|one[-_ ]?time|recovery"
+          r"|(?<!p)reset|security|sign[-_ ]?in|sms|temporary|(?:2|two)[-_ ]?(?:factor|step)|unlock|validation|verification|verify)[-_ ]?code))")
 _SECRET_FIELD = re.compile(_FIELD)
 # The same as the name of a value: pinCode: "4821", ?userPin=4821, output["pin"] = "4821", setPin("4821") and --pin 4821
 _SECRET_VALUE = re.compile(rf"{_FIELD}[\w.-]{{0,64}}[\"']?\]?\s{{0,8}}[:=(]|(?<![\w-])--?[\w-]{{0,64}}{_FIELD}[\w-]{{0,64}}\s")

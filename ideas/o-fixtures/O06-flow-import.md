@@ -88,7 +88,7 @@ Append dated entries here as work proceeds. Include the next unfinished step or 
   - named values, such as `pinCode: "4821"` in `launchApp` arguments, `?userPin=4821` in a link and `--pin 4821`;
   - text typed after a step that moves the focus in another way: a `tapOn` inside `runFlow` or `repeat`, `{tapOn: password}`, `"tapOn": password`, and a password field that keeps the focus after `pressKey`.
   - Typing into `mapPin` or `PinIcon` blocks too, although no secret is involved. The guide says so.
-- **2026-12-25** · A re-check found more names for one-time codes and PINs, such as `confirmationCode`, `backupCode`, `twoFactorCode`, `pinview` and `mpin`. They are redacted and block now. This is a list of names, so a control with an unusual name can still be missed.
+- **2026-12-25** · A re-check found more names for one-time codes and PINs, such as `Authentication code`, `confirmationCode`, `6-digit code`, `backupCode`, `pinview` and `mpin`. They are redacted and block now. This is a list of names, so a control with an unusual name can still be missed.
 - **Not covered** · Neither Maestro nor agent-device was run, and no imported flow ran on a device (`live_execution: "not_performed"`). Their behavior was taken from the documentation and source of the pinned versions. The `import-flow` command is covered by `tests/test_experience_cli.py`.
 
 ## References

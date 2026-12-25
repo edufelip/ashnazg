@@ -359,7 +359,9 @@ class MaestroSemanticsTests(unittest.TestCase):
                                "pincode", "PINCODE", "otpcode", "OTPCODE", "otpinput", "cvvfield", "cardcvv", "userpin", "userpass", "loginpass",
                                "cvc", "cardCvc", "securityCode", "security_code", "verificationCode", "smsCode", "passfield", "mfa",
                                "confirmationCode", "Confirmation code", "activationCode", "backupCode", "authenticatorCode", "twoFactorCode",
-                               "two-factor code", "verifyCode", "pinview", "otpview", "inputpin", "createpin", "verifypin", "mpin", "resetpin", "changepin")),
+                               "two-factor code", "verifyCode", "pinview", "otpview", "inputpin", "createpin", "verifypin", "mpin", "resetpin", "changepin",
+                               "Authentication code", "authenticationCode", "confirmCode", "validationCode", "2-factor code", "2-step code",
+                               "twoStepCode", "6-digit code", "emailCode", "signInCode", "resetCode", "unlockCode", "temporaryCode", "smsotp", "emailotp")),
                            ('- tapOn: "Password" # hunter2\n', 3), ('- tapOn: Password 5000\n', 3),
                            ('- tapOn: Note\n- inputText: E2E_PASS=hunter2\n', 4),
                            ('- assertVisible: "ghp_0123456789abcdef"\n', 3)):
@@ -372,7 +374,8 @@ class MaestroSemanticsTests(unittest.TestCase):
                 self.assertTrue(body(f"- tapOn: Note\n- inputText: {text}\n")["runnable"])
         for field in ("Passenger", "passenger", "Compass", "bypass", "Author", "AUTHOR", "Pinned", "spinInput", "SPINNER", "SPIN", "BYPASS", "Opinion",
                       "Shipping", "shippingcode", "Compassfield", "zipCode", "promoCode", "Footprint", "hotpink", "Codec", "Barcode",
-                      "Overview", "shippingview", "Confirmation", "Backup name", "Champion", "campina", "inviteCode"):
+                      "Overview", "shippingview", "Confirmation", "Backup name", "Champion", "campina", "inviteCode", "Digital code",
+                      "Preset code", "Sign in", "Email"):
             with self.subTest(field=field):
                 self.assertTrue(body(f"- tapOn: {field}\n- inputText: Ann\n")["runnable"])
         self.assertEqual(reasons(body("- tapOn:\n    id: secretKeyField\n- inputText: abc\n")), [(5, "credential_like_value")])

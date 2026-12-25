@@ -608,6 +608,8 @@ class ScriptedAdapter:
 
 _TAG = "ASHNAZG_RUN_TAG"
 _PROC = Path("/proc")
+# Control characters and terminal commands, such as a reset of the colors or a new window title. They show nothing.
+_INVISIBLE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][ -~]|[ -~])|[\x00-\x1f\x7f]")
 
 
 class _Child:
@@ -629,7 +631,7 @@ class _Child:
         text = self.tail.decode("utf-8", "replace")
         if len(self.tail) >= 4 * MAX_OUTPUT_TAIL:  # The first line may be the end of one that names a password.
             text = text.partition("\n")[2]
-            blank = not re.sub(r"\x1b(?:\[[0-9;?]*[A-Za-z]|\([A-Z0-9])", "", text).strip()  # A terminal reset alone shows nothing.
+            blank = not _INVISIBLE.sub("", text).strip()
             text = "[withheld: one line that is too long to check]" if blank else text
         return withhold_lines(text)[-MAX_OUTPUT_TAIL:]
 

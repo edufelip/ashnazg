@@ -630,7 +630,8 @@ class LiveRunTests(unittest.TestCase):
                 self.assertNotIn("hunter" + "2", child.output())
 
     def test_one_line_that_is_too_long_to_check_is_withheld(self):
-        for end in ("", "\\n", "\\n\\n", "\\n \\n\\n", "\\n\\x1b[0m", "\\n\\x1b[0;39m\\n", "\\n\\x1b(B\\x1b[m", "\\n\\x1b[K", "\\n\\x1b[?25h"):
+        for end in ("", "\\n", "\\n\\n", "\\n \\n\\n", "\\n\\x1b[0m", "\\n\\x1b[0;39m\\n", "\\n\\x1b(B\\x1b[m", "\\n\\x1b[K", "\\n\\x1b[?25h",
+                    "\\n\\x1b[m\\x0f", "\\n\\x1bc\\x1b[!p", "\\n\\x1b]0;done\\x07"):
             child = edit_runner._Child([sys.executable, "-c", f"print('DB_PASSWORD=' + 'x' * 9_000, end='{end}')"], ".", {})
             child.process.wait(30)
             child.reader.join(30)

@@ -32,6 +32,7 @@ MAX_ENTRIES = 100_000
 MAX_DEPTH = 12
 MAX_VARIANTS = 500
 MAX_NESTING = 64
+MAX_APPLY_CALLS = 100  # In one statement. A real script has one or two.
 
 MANIFEST = "AndroidManifest.xml"
 READ = {"settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts", MANIFEST,
@@ -268,6 +269,8 @@ def _parse(tokens: list[Token]) -> Block:
             frames[-1][1].append(block)
         else:
             if _is(token, "(", "["):
+                if len(brackets) >= MAX_NESTING:
+                    raise _Syntax
                 brackets.append(token.value)
             elif _is(token, ")", "]") and (not brackets or brackets.pop() != _CLOSING[str(token.value)]):
                 raise _Syntax
@@ -473,10 +476,13 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
                 found.append((head, None, "libs" in tail))
     inside = {id(statement) for block in declared for statement in _statements(block)}
     for statement in _statements(script.block):
-        for at, item in enumerate(statement):
-            if id(statement) in inside or not _is(item, "apply"):
-                continue
-            rest = statement[at + 1:]
+        calls = [at for at, item in enumerate(statement) if _is(item, "apply")] if id(statement) not in inside else []
+        if len(calls) > MAX_APPLY_CALLS:  # Reading each one would take minutes.
+            script.note(statement[calls[0]], "included_script", FIELDS)
+            found.append((statement[calls[0]], None, False))
+            continue
+        for at in calls:
+            item, rest = statement[at], statement[at + 1:]
             wrapped = bool(rest) and _is(rest[0], "(") and _is(rest[-1], ")")
             named = rest[1:-1] if wrapped else rest
             if len(named) > 1 and _is(named[0], "from", "plugin") and _is(named[1], ":", "="):
@@ -484,7 +490,7 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
                     script.note(item, "included_script", FIELDS)
                 else:
                     add(item, named[2:])
-            elif at > 1 and _is(statement[at - 2], "plugins", "pluginManager"):
+            elif at > 1 and _is(statement[at - 1], ".", "?.") and _receiver(statement[:at - 1]) in _PLUGIN_HOLDERS:
                 add(item, rest)
             elif rest and isinstance(rest[0], Block) and (
                     not script.kotlin or _on_a_project(statement[:at]) or _names_a_script(rest)):
@@ -493,18 +499,27 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
                 for inner in rest[0]:
                     if _is(inner[0], "plugin"):
                         add(inner[0], inner[1:])
-                    elif _mentions(inner, "plugin"):  # apply { if (ci) plugin("x") }
+                    elif _adds_a_plugin(inner):  # apply { if (ci) plugin("x") }
                         found.append((item, None, False))
             elif rest and not isinstance(rest[0], Block):
                 if _mentions(rest, "from"):  # apply(mapOf("from" to "x.gradle")) or apply to: project, from: 'x.gradle'
                     script.note(item, "included_script", FIELDS)
                 elif at == 0 or _mentions(rest, "plugin") or _is(rest[0], "<") or _applies(statement, at):
                     found.append((item, None, False))
+            elif at and _is(statement[at - 1], "::", "&"):  # val add = pluginManager::apply
+                found.append((item, None, False))
     return found
 
 
 def _mentions(items: list, word: str) -> bool:
     return any(item.value == word if isinstance(item, Token) else _mentions(item, word) for item in items)
+
+
+def _adds_a_plugin(items: list) -> bool:
+    """Find ``plugin("x")`` and ``type(DevPlugin)`` in a block. ``type`` alone is a common name, so only a call counts."""
+    return any(_adds_a_plugin(item) if not isinstance(item, Token) else _is(item, "plugin") or (
+        _is(item, "type") and isinstance(after, Token) and (after.kind in {"id", "str"} or _is(after, "(")))
+        for item, after in zip(items, [*items[1:], None]))
 
 
 def _names_a_script(items: list) -> bool:
@@ -515,32 +530,41 @@ def _names_a_script(items: list) -> bool:
 def _applies(statement: list, at: int) -> bool:
     """Tell a call such as ``if (x) apply(common)`` from a variable, a method or ``apply false``."""
     rest, before = statement[at + 1:], statement[at - 1]
+    argument = rest[1] if _is(rest[0], "(") and len(rest) > 1 else rest[0]
     if _is(before, ".", "?."):
-        return _on_a_project(statement[:at])
-    if _is(before, "def", "fun", "void") or _is(rest[1] if _is(rest[0], "(") and len(rest) > 1 else rest[0], "false"):
+        return _on_a_project(statement[:at]) or _is(argument, "project", "rootProject", "this")  # DevPlugin().apply(project)
+    if _is(before, "::", "&"):  # forEach(pluginManager::apply)
+        return True
+    if _is(before, "def", "fun", "void") or _is(argument, "false"):
         return False
     return rest[0].kind in {"id", "str"} or _is(rest[0], "(", "[")
 
 
-_PROJECT_CALLS = {"evaluationDependsOn", "findProject", "getProject", "getRootProject", "project"}
+_PROJECTS = {"Project", "evaluationDependsOn", "findProject", "getProject", "getRootProject", "project", "rootProject", "this"}
+_PLUGIN_HOLDERS = {"getPluginManager", "getPlugins", "pluginManager", "plugins"}
 
 
-def _is_a_project(items: list) -> bool:
-    """Read an expression in brackets: ``(project)``, ``(this as Project)`` or ``requireNotNull(project)``."""
-    while items:
-        if isinstance(items[-1], Block):  # requireNotNull(project) { "message" }
-            items = items[:-1]
-        if not items or not _is(items[-1], ")"):
-            break
-        depth, start = 0, len(items)
-        while start and (depth or start == len(items)):
-            start -= 1
-            depth += _is(items[start], ")") - _is(items[start], "(")
-        name = items[start - 1] if start else None
-        if isinstance(name, Token) and name.kind == "id" and not _is(name, "requireNotNull", "checkNotNull", *_KEYWORDS):
-            return _is(name, *_PROJECT_CALLS)
-        items = items[start + 1:-1]
-    return bool(items) and _is(items[-1], "Project", "project", "rootProject", "this")
+def _receiver(items: list) -> str | None:
+    """Name what a call is made on: ``project`` for ``(project!!)``, ``(this as Project)`` or ``requireNotNull(project)``."""
+    first, end = 0, len(items)
+    while end > first:
+        last = items[end - 1]
+        if isinstance(last, Block) or _is(last, "!", "?", ","):  # requireNotNull(project) { "message" }
+            end -= 1
+        elif _is(last, "also", "apply") and end - first > 2 and _is(items[end - 2], ".", "?."):
+            end -= 2  # These return what they are called on.
+        elif not _is(last, ")"):
+            return last.value
+        else:
+            depth, start = 1, end - 1
+            while start > first and depth:
+                start -= 1
+                depth += _is(items[start], ")") - _is(items[start], "(")
+            name = items[start - 1] if start > first else None
+            if isinstance(name, Token) and name.kind == "id" and not _is(name, "requireNotNull", "checkNotNull", *_KEYWORDS):
+                return name.value
+            first, end = start + 1, end - 1
+    return None
 
 
 def _on_a_project(before: list) -> bool:
@@ -552,7 +576,7 @@ def _on_a_project(before: list) -> bool:
         return True
     end = len(before) - 2
     if end >= 0 and (_is(before[end], ")") or isinstance(before[end], Block)):
-        return _is_a_project(before[:end + 1])
+        return _receiver(before[:end + 1]) in _PROJECTS
     return end >= 0 and not _is(before[end], "distributions", "publishing", "tasks") and (
         end == 0 or not _is(before[end - 1], ".", "?.") or _is(before[end], "project", "rootProject"))
 
