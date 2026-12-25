@@ -108,11 +108,21 @@ _CREDENTIAL_WORD = re.compile(
     r"(?i)pass(?:word|wd|code|phrase)|pwd|(?:secret|token)(?:s|(?-i:(?![a-z])))|authoriz|credential"
     r"|(?:access|api|private|signing)[-_ ]?key|(?<![a-z])(?:pin|otp|cvv)(?![a-z])")
 # As the name of a field these are clear. In a typed text such as "Buy a bus pass" they are not.
-_SECRET_FIELD = re.compile(r"(?:(?<![a-z])(?:pass|auth|pin|otp|cvv)|Pass|Auth|Pin|Otp|Cvv)(?![a-z])"
-                           r"|(?<![A-Z])(?:PASS|AUTH|PIN|OTP|CVV)(?![A-Z](?![a-z]))")
+_FIELD = (r"(?:(?:(?<![a-z])(?:pass|auth|pin|otp)|Pass|Auth|Pin|Otp)(?![a-z])"
+          r"|(?<![A-Z])(?:PASS|AUTH|PIN|OTP)(?![A-Z](?![a-z]))"
+          # Joined, as in "userpin" and "pinfield". "Shipping" and "compass" are ordinary words.
+          r"|(?i:cvv|cvc|(?:pin|otp|pass)code|(?<![a-z])(?:(?:mfa|totp|2fa)(?![a-z])"
+          r"|(?:pin|otp|pass)(?:box|digit|entry|field|input|number|pad|text|value)"
+          r"|(?:account|app|atm|card|confirm|current|device|edt|enter|login|my|new|old|repeat|sim|txt|unlock|user|wallet)"
+          r"(?:pin|otp|pass)(?![a-z]))"
+          r"|(?:2fa|access|auth|login|mfa|one[-_ ]?time|recovery|security|sms|verification)[-_ ]?code))")
+_SECRET_FIELD = re.compile(_FIELD)
+# The same as the name of a value: pinCode: "4821", ?userPin=4821, output["pin"] = "4821", setPin("4821") and --pin 4821
+_SECRET_VALUE = re.compile(rf"{_FIELD}[\w.-]{{0,64}}[\"']?\]?\s{{0,8}}[:=(]|(?<![\w-])--?[\w-]{{0,64}}{_FIELD}[\w-]{{0,64}}\s")
 _WAIT_TIMEOUT = re.compile(r"(?<=\S)\s+\d{1,9}\s*$")  # In "wait id=password 5000" it is not the password.
 _TYPING = {"inputText", "pasteText", "setClipboard", "type", "fill"}
-_TYPED = re.compile(rf"(?<![A-Za-z])(?:{'|'.join(sorted(_TYPING))})(?![A-Za-z])")
+_TYPED = re.compile(rf"(?i)(?<![a-z])(?:{'|'.join(sorted(_TYPING))})(?![a-z])")
+_FOCUSING = re.compile(r"(?i)tap|press(?!_?key)|click|focus|find|fill")
 # These commands name a control or a text on the screen. Every other command can carry a value.
 _NAMING = {"tapOn", "doubleTapOn", "longPressOn", "assertVisible", "assertNotVisible", "scrollUntilVisible",
            "extendedWaitUntil", "copyTextFrom", "takeScreenshot", "press", "click", "wait", "is", "get", "screenshot"}
@@ -455,11 +465,15 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         typing = row["command"] in _TYPING or (not naming and _TYPED.search(raw) is not None)
         words = _CREDENTIAL_WORD.search(raw) is not None
         names_a_secret = words or _SECRET_FIELD.search(raw) is not None
-        # Text typed after a tap on a password field is a secret even when nothing else says so.
-        if not typing and re.search(r"(?i)tap|press|click|focus|find", row["command"] or ""):
-            secret_focus = names_a_secret
         only_types = row["command"] in _TYPING - {"fill"}  # Unlike "fill", it does not name the field itself.
-        secret = (words and not naming) or (typing and (secret_focus or (names_a_secret and not only_types))) or any(
+        # Text typed after a tap on a password field is a secret even when nothing else says so.
+        if _FOCUSING.search(row["command"] or ""):
+            secret_focus = names_a_secret
+        elif names_a_secret and not naming and not only_types and _FOCUSING.search(raw):
+            secret_focus = True  # A nested or oddly written step can move the focus too.
+        typed = typing and (secret_focus or (names_a_secret and not only_types))
+        carried = not naming and (words or (not only_types and _SECRET_VALUE.search(raw) is not None))
+        secret = typed or carried or any(
             map(shows_credential, [_WAIT_TIMEOUT.sub("", text) if row["command"] == "wait" else text for _, text in row["raw"]]
                 if naming else [raw]))
         shown = {"index": index, "line": row["raw"][0][0], "end_line": row["raw"][-1][0], "command": row["command"],

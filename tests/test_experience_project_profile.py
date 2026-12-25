@@ -540,7 +540,9 @@ class ReviewTests(unittest.TestCase):
         for tail in ('create<MavenPublication>("release").apply { from(components["release"]) }', 'tasks.jar.apply { from("raw") }',
                      'tasks.named<Copy>("raw").get().apply { from("raw") }',
                      'publishing.apply { publications { create<MavenPublication>("x") { from(components["release"]) } } }',
-                     'tasks.apply { register<Copy>("raw") { from("raw") } }', 'distributions.apply { main { contents { from("raw") } } }'):
+                     'tasks.apply { register<Copy>("raw") { from("raw") } }', 'distributions.apply { main { contents { from("raw") } } }',
+                     '(project.tasks.getByName("raw") as Copy).apply { from("raw") }', 'copySpec(project).apply { from("raw") }',
+                     "copySpec(project).apply { from(shared) }"):
             with self.subTest(tail=tail):
                 self.assertEqual((kotlin(tail)["outcome"], kotlin(tail)["review"]), ("passed", []))
         for tail in ('apply { from("more.gradle") }', 'project.apply { from("more.gradle") }', 'rootProject.apply { from("more.gradle") }',
@@ -554,7 +556,12 @@ class ReviewTests(unittest.TestCase):
                      'sub.apply(mapOf("from" to "more.gradle"))', 'if (x) apply { from("more.gradle") }',
                      'val p = apply { from("more.gradle") }', 'sub.apply { with(y) { from("more.gradle") } }', 'when (x) { 1 -> apply { with(y) { from("more.gradle") } } }',
                      *(f'{project}.apply {{ with(x) {{ from("more.gradle") }} }}' for project in (
-                         "project", "rootProject", "this", 'project(":mobile")'))):
+                         "project", "rootProject", "this", 'project(":mobile")', 'findProject(":mobile")?', "(project)", "(this as Project)",
+                         "requireNotNull(project)", 'requireNotNull(findProject(":mobile"))', 'evaluationDependsOn(":mobile")', "(rootProject)")),
+                     # The name of the script is computed, so only the receiver tells.
+                     *(f"{project}.apply {{ from(shared) }}" for project in (
+                         'findProject(":mobile")?', "(project)", "(this as Project)", "requireNotNull(project)", 'evaluationDependsOn(":mobile")')),
+                     'lookup(":mobile").apply { from("more.gradle") }', 'lookup(":mobile").apply { from("more.gradle.kts") }'):
             with self.subTest(tail=tail):
                 self.assertIn("included_script", reasons(kotlin(tail)))
         # Groovy has no apply { } of its own.
@@ -569,6 +576,26 @@ class ReviewTests(unittest.TestCase):
                      "apply(common)", "project.apply(common)"):
             with self.subTest(tail=tail):
                 self.assertIn("computed_value", reasons(android(BASE, tail=tail, variant="debug")))
+
+    def test_a_plugin_class_that_is_applied_after_a_condition_is_not_missed(self):
+        def outcome(tail, kotlin=True):
+            body, head = ('namespace = "com.demo"\ndefaultConfig { applicationId = "com.demo" }',
+                          'plugins { id("com.android.application") }\n') if kotlin else (BASE, PLUGIN)
+            return android(body, head=head, tail=tail, kotlin=kotlin, variant="debug", present=("gradlew", "buildSrc"))
+
+        for tail in ("apply<DevPlugin>()", "if (ci) apply<DevPlugin>()", "val p = apply<DevPlugin>()", "when { ci -> apply<DevPlugin>() }",
+                     "if (ci) this.apply<DevPlugin>()", "this.apply<DevPlugin>()", "if (ci) project.apply<DevPlugin>()", "sub.apply<DevPlugin>()",
+                     "if (ci) { apply<DevPlugin>() }", "if (ci) apply(common)", "this.apply(common)"):
+            with self.subTest(tail=tail):
+                self.assertWithheld(outcome(tail), "computed_value", ("variants",))
+        for tail in ("if (ci) apply common", "if (ci) apply(common)", "def p = apply(common)"):
+            with self.subTest(tail=tail):
+                self.assertWithheld(outcome(tail, kotlin=False), "computed_value", ("variants",))
+        # A variable or a method with this name applies nothing.
+        for tail in ("val apply = true", "println(apply)", "class DevPlugin : Plugin<Project> { override fun apply(target: Project) { } }",
+                     "tasks.jar.apply(common)"):
+            with self.subTest(tail=tail):
+                self.assertNotIn("computed_value", reasons(outcome(tail)))
 
     def test_plugins_applied_through_the_project(self):
         for tail in ("project.apply { plugin 'team.flavors' }", "project.apply plugin: 'team.flavors'"):

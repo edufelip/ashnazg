@@ -17,7 +17,9 @@ class CredentialTextTests(unittest.TestCase):
                      "PASSWORD_PROD={0}", "tokenValue: {0}", "--pwd {0}", "--proxy-user me:{0}", "encryptionKey={0}",
                      "KEY_PASSPHRASE={0}", "passcode: {0}", "credentials={0}", "sshpass -p {0} ssh me", "--session-token {0}", "authToken {0}", "secrettoken={0}", "['x', '-storepass', '{0}']",
                      '["--password", "{0}"]', "['--api-key', '{0}']", "Unexpected token = {0}", "Unexpected token 'hunter', '{0}' password: x", "Unexpected token -{0}",
-                     "Unexpected token '}}' token: {0}", "[keytool, -storepass, {0}]", "Command [sh, --api-key, {0}] failed"):
+                     "Unexpected token '}}' token: {0}", "[keytool, -storepass, {0}]", "Command [sh, --api-key, {0}] failed",
+                     "[docker, login, -p, {0}]", "['docker', 'login', '-u', 'me', '-p', '{0}']", "[sshpass, -p, {0}, ssh]",
+                     "[curl, -u, admin:{0}]", '["curl", "--user", "admin:{0}"]', "['--password', {0}]", "[sh, '--api-key', {0}]"):
             with self.subTest(text=text):
                 self.assertTrue(shows_credential("line\n" + text.format(VALUE) + "\nline"))
         self.assertTrue(shows_credential("x gh" + "p_0123456789abcdef"))
@@ -34,6 +36,10 @@ class CredentialTextTests(unittest.TestCase):
                      "SyntaxError: Unexpected token '}'", "Unexpected token } in JSON at position 3", "app.js: Unexpected token (3:10)",
                      "SyntaxError: Unexpected token 'export'", "the secretary called", "Tokenizer x", '["password", "username"]',
                      "['--no-auth', '--watch']", "[vite, --no-auth, --watch]", "[build, --token-file]",
+                     "[vite, --no-auth, src/app.ts]", "[gradle, --no-token, assembleDebug]", "Options: --verbose, --no-auth, and --watch",
+                     "['vite', '--skip-auth', 'src/app.ts']", "vite --no-auth src/app.ts", "[docker, run, -u, 1000:1000, -p, 80:80, image]",
+                     "['docker', 'run', '-u', '1000:1000']", "[maestro, test, login.yaml, -p, android]", "[curl, -u]",
+                     'Unknown option "--password", did you mean --passive?',
                      "BUILD FAILED in 3s", "pwd && ls", "npm run login && serve -s -l 80", "http://localhost:8081/x@2x.png"):
             with self.subTest(text=text):
                 self.assertFalse(shows_credential(text))

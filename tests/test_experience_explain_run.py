@@ -395,6 +395,19 @@ class ExplainRunTests(unittest.TestCase):
         # A failure that a retry repaired does not explain why the whole run failed.
         repaired = [passed[0], both, {"id": "b", "status": "passed", "attempt": 2}]
         self.assertEqual(timeline(evaluate_external({**base, "report_records": repaired}), "a")["outcome"], "failed")
+        # The same holds when two tests are named b, and both passed in the last run.
+        first = [{**row, "attempt": 1} for row in (*passed, both)]
+        for last, outcome in ((("passed", "passed"), "failed"), (("passed", "failed"), "passed"), (("failed", "passed"), "passed")):
+            with self.subTest(last=last):
+                rows = [*first, *({"id": "b", "status": status, "attempt": 2} for status in last)]
+                imported = evaluate_external({**base, "report_records": rows})
+                self.assertEqual([row["case"] for row in imported["collisions"]], ["b"])
+                self.assertEqual(timeline(imported, "a")["outcome"], outcome)
+        # Two test names stand for b. The one that failed was never run again, so it still explains the exit code.
+        aliases = evaluate_external({**base, "case_map": {"b one": "b", "b two": "b"}, "report_records": [
+            {"id": "a", "status": "passed", "attempt": 1}, {"id": "b one", "status": "failed", "attempt": 1},
+            {"id": "b two", "status": "failed", "attempt": 1}, {"id": "b two", "status": "passed", "attempt": 2}]})
+        self.assertEqual(timeline(aliases, "a")["outcome"], "passed")
         # The second attempt belongs to b only.
         retried = evaluate_external({**base, "exit_code": 0, "report_records": [
             passed[0], {"id": "b", "status": "failed", "attempt": 1}, {"id": "b", "status": "passed", "attempt": 2}]})

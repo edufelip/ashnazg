@@ -83,6 +83,11 @@ Append dated entries here as work proceeds. Include the next unfinished step or 
 - **2026-12-24** · A second review found that a field named `pwd` was not treated as a password field, so the text typed into it was shown. It is redacted now and blocks like `password`.
 - **2026-12-24** · A fourth review found that the preview still showed text typed into fields such as `E2E_PASS` and `login_pass`, and commands such as `--password x` in a script step. The importer now also uses the credential check that the project profile, the edit runner and the agent pack share. A step that is redacted always blocks. The check can still miss a credential, and the guide says so. 12 deliberate defects in the changed parts are each caught by a test.
 - **2026-12-24** · A fifth review found that this blocked `wait id="password" 5000`, because the timeout was taken for the password. It is imported again. Codes typed into fields such as `pinInput`, `otpInput` and `cvvField` were still shown. They are redacted now and block.
+- **2026-12-25** · A sixth review found more typed secrets in the preview. All of these were shown and are redacted now, and the import blocks:
+  - text typed into fields with a joined name, such as `pincode`, `userpass`, `cvc` and `securityCode`;
+  - named values, such as `pinCode: "4821"` in `launchApp` arguments, `?userPin=4821` in a link and `--pin 4821`;
+  - text typed after a step that moves the focus in another way: a `tapOn` inside `runFlow` or `repeat`, `{tapOn: password}`, `"tapOn": password`, and a password field that keeps the focus after `pressKey`.
+  - Typing into `mapPin` or `PinIcon` blocks too, although no secret is involved. The guide says so.
 - **Not covered** · Neither Maestro nor agent-device was run, and no imported flow ran on a device (`live_execution: "not_performed"`). Their behavior was taken from the documentation and source of the pinned versions. The `import-flow` command is covered by `tests/test_experience_cli.py`.
 
 ## References
