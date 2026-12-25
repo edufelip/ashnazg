@@ -609,7 +609,7 @@ class ScriptedAdapter:
 _TAG = "ASHNAZG_RUN_TAG"
 _PROC = Path("/proc")
 # Control characters and terminal commands, such as a reset of the colors or a new window title. They show nothing.
-_INVISIBLE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][ -~]|[ -~])|[\x00-\x1f\x7f]")
+_INVISIBLE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\](?:R|[^\x07\x1b]*(?:\x07|\x1b\\))|[()][ -~]|[ -~])|[\x00-\x1f\x7f]")
 
 
 class _Child:

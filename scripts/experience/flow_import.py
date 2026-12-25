@@ -108,14 +108,15 @@ _CREDENTIAL_WORD = re.compile(
     r"(?i)pass(?:word|wd|code|phrase)|pwd|(?:secret|token)(?:s|(?-i:(?![a-z])))|authoriz|credential"
     r"|(?:access|api|private|signing)[-_ ]?key|(?<![a-z])(?:pin|otp|cvv)(?![a-z])")
 # As the name of a field these are clear. In a typed text such as "Buy a bus pass" they are not.
-_FIELD = (r"(?:(?:(?<![a-z])(?:pass|auth|pin|otp)|Pass|Auth|Pin|Otp)(?![a-z])"
-          r"|(?<![A-Z])(?:PASS|AUTH|PIN|OTP)(?![A-Z](?![a-z]))"
+_WORD_END = r"(?-i:(?![a-z])(?!(?<=[A-Z])[A-Z](?![a-z])))"  # "mfaInput" and "MFAInput", but not "NEWPASSENGER"
+_FIELD = (r"(?:(?:(?<![a-z])(?:pass|auth|pin|otp)|Pass|Auth|Pin|Otp|Mfa|Totp)(?![a-z])"
+          r"|(?<![A-Z])(?:PASS|AUTH|PIN|OTP|MFA|TOTP)(?![A-Z](?![a-z]))"
           # Joined, as in "userpin" and "pinfield". "Shipping" and "compass" are ordinary words.
-          r"|(?i:cvv|cvc|(?:pin|otp|pass)code|(?<![a-z])(?:(?:mfa|totp|2fa)(?![a-z])"
-          r"|(?:pin|otp|pass)(?:box|digit|entry|field|input|number|pad|text|value|view)"
+          r"|(?i:cvv|cvc|(?:pin|otp|pass)code|(?<![a-z])(?:(?:mfa|totp|2fa)" + _WORD_END +
+          r"|(?:pin|otp|pass|mfa|totp|2fa)(?:box|digit|entry|field|input|number|pad|text|value|view)"
           r"|(?:account|app|atm|card|change|confirm|create|current|device|edt|email|enter|input|login|m|my|new|old|phone|repeat|reset|set|sim|sms"
           r"|txt|unlock|user|verify|wallet)"
-          r"(?:pin|otp|pass)(?![a-z]))"
+          r"(?:pin|otp|pass)" + _WORD_END + ")"
           r"|(?:2fa|access|activation|auth(?:entication|enticator)?|backup|confirm(?:ation)?|digit|email|login|mfa|one[-_ ]?time|recovery"
           r"|(?<!p)reset|security|sign[-_ ]?in|sms|temporary|(?:2|two)[-_ ]?(?:factor|step)|unlock|validation|verification|verify)[-_ ]?code))")
 _SECRET_FIELD = re.compile(_FIELD)
