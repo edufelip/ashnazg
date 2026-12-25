@@ -65,7 +65,7 @@ public final class FeedActivity extends Activity {
             }
             root.addView(col);
         }
-        Button target = new Button(this); target.setText("Checkout");
+        Button target = new Button(this); target.setAllCaps(false); target.setText("Checkout");
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(400, 140, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL); lp.bottomMargin = 160;
         root.addView(target, lp);
         setContentView(root);

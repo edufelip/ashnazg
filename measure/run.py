@@ -298,19 +298,19 @@ def direct_install(apk):
 
 def install_suite():
     apks = make_apks()
-    arms = ["base", "poll", "full", "direct"]
-    hosts = {arm: Mcp(f"ashnazg-{arm}", 9, "unused") for arm in arms[:3]}
+    arms = ["base", "poll", "direct"]
+    hosts = {arm: Mcp(f"ashnazg-{arm}", 9, "unused") for arm in arms[:2]}
     replies = {}
     try:
-        for size, count in (("small", 20), ("100 MB", 8)):
+        for size, count in (("small", 40 if SUITE.endswith("load") else 60), ("100 MB", 12 if SUITE.endswith("load") else 24)):
             adb("uninstall", "dev.ashnazg.fixture", check=False)
             adb("install", apks[size])
             for i in range(count + 1):
                 if left() < 60: problems.append(f"time budget: stopped {size} at {i}"); break
-                order = arms[i % 4:] + arms[:i % 4]
-                if i % 8 >= 4: order = order[::-1]
+                order = arms[i % 3:] + arms[:i % 3]
+                if i % 6 >= 3: order = order[::-1]
                 for arm in order:
-                    row = {"case": f"{size}: install and launch", "arm": arm, "via": "mcp"}
+                    row = {"case": f"{size}: install and launch", "arm": arm, "round": i, "via": "mcp"}
                     if arm == "direct":
                         row["ms"], row["phases"] = direct_install(apks[size]); row["via"] = "adb"
                     else:
@@ -320,11 +320,11 @@ def install_suite():
                 if size == "small" and i % 2 == 0:
                     for arm in [a for a in order if a in ("base", "poll")]:
                         took = hosts[arm].tool("app_install", {"path": apks[size]})[0]
-                        if i: rows.append({"case": f"{size}: install only", "arm": arm, "via": "mcp", "ms": took})
+                        if i: rows.append({"case": f"{size}: install only", "arm": arm, "round": i, "via": "mcp", "ms": took})
         facts["replies by arm"] = {arm: sorted(found) for arm, found in replies.items()}
         # Failures must still fail in the same way.
         broken = Path(apks["small"]).with_name("broken.apk"); broken.write_bytes(b"not an apk")
-        for arm in arms[:3]:
+        for arm in arms[:2]:
             for launch in (False, True):
                 try: outcome = str(hosts[arm].tool("app_install", {"path": str(broken), "launch": launch}))
                 except RuntimeError as exc: outcome = str(exc)
@@ -385,6 +385,21 @@ def snapshot_suite(mode):
         host.close(); agent.close(); shell(f"am force-stop {TREE}")
 
 
+def scale_suite():
+    """How the cost of an uncached walk grows, and how much of it is a few slow child reads."""
+    agent, tree = Agent(MEASURE), Tree()
+    try:
+        for mode in ("scroll", "grid"):
+            for nodes in (500, 1000, 2000, 4000, 6000, 8000, 10000):
+                tree.send(f"build {mode} {nodes * 61 // 250}"); time.sleep(1 + nodes / 2000); tree.send("tick 0")
+                for i in range(10):
+                    agent.rpc.call("bench_clear"); agent.bench()
+                    took, line = agent.rpc.raw("ui_snapshot")
+                    rows.append({"case": f"{mode}, {nodes} nodes: new screen (cache empty)", "arm": "base", "via": "rpc", "ms": took, "bytes": len(line), "phases": agent.bench()})
+    finally:
+        agent.close(); shell(f"am force-stop {TREE}")
+
+
 # ---------------------------------------------------------------- screenshot
 
 def screenshot_suite():
@@ -403,6 +418,7 @@ def screenshot_suite():
     try:
         for screen in ("text", "feed", "photo"):
             shell(f"am start -W -n {TREE}/.FeedActivity --es mode {screen}"); time.sleep(4)
+            facts[f"{screen} nodes"] = [n["text"][:40] for n in agent.rpc.call("ui_snapshot")["nodes"]][-4:]
             for i in range(22):
                 if left() < 60: problems.append(f"time budget: stopped {screen} at {i}"); break
                 names = list(variants); rng.shuffle(names)
@@ -515,7 +531,7 @@ class Supervisor(EmulatorSupervisor):
             for worker in workers: worker.start()
         load = os.getloadavg()
         try:
-            {"logs": logs_suite, "install": install_suite, "install-load": install_suite, "screenshot": screenshot_suite, "startup": startup_suite,
+            {"logs": logs_suite, "install": install_suite, "install-load": install_suite, "screenshot": screenshot_suite, "startup": startup_suite, "snapshot-scale": scale_suite,
              "snapshot-grid": lambda: snapshot_suite("grid"), "snapshot-scroll": lambda: snapshot_suite("scroll")}[SUITE]()
         except Exception:
             problems.append(traceback.format_exc()[-3000:]); traceback.print_exc()
