@@ -86,3 +86,7 @@ path = "rust-tests/session_cli.rs"
 [[test]]
 name = "capability_help"
 path = "rust-tests/capability_help.rs"
+
+[[test]]
+name = "app_install"
+path = "rust-tests/app_install.rs"
