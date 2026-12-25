@@ -1,0 +1,113 @@
+name: Measure performance leads
+
+on:
+  push:
+    branches: [10wh/measure-leads]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-leads
+  cancel-in-progress: true
+
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Build three hosts from main
+        run: |
+          set -eu
+          BASE_SHA=$(git merge-base HEAD origin/main)
+          echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
+          git worktree add --detach arms/base "$BASE_SHA"
+          mkdir -p out
+          cd arms/base
+          cargo build --release --locked --bin ashnazg; cp target/release/ashnazg ../../out/ashnazg-base
+          patch -p1 < ../../measure/poll.patch
+          cargo build --release --locked --bin ashnazg; cp target/release/ashnazg ../../out/ashnazg-poll
+          patch -p1 < ../../measure/manifest.patch
+          cargo build --release --locked --bin ashnazg; cp target/release/ashnazg ../../out/ashnazg-full
+      - name: Build the shipped agent, the timed agent and the test screens
+        run: |
+          set -eu
+          python3 scripts/ci_gradle.py --workdir arms/base/agent-android -- :agent:assembleDebug :fixture:assembleDebug
+          python3 scripts/ci_gradle.py --workdir agent-android -- :agent:assembleDebug :bigtree:assembleDebug
+          apk() { cp "$1/build/outputs/apk/debug/$(basename "$1")-debug.apk" "out/$2.apk"; }
+          apk arms/base/agent-android/agent agent
+          apk arms/base/agent-android/fixture fixture
+          apk agent-android/agent agentm
+          apk agent-android/bigtree bigtree
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          files = sorted(p for p in pathlib.Path('out').iterdir())
+          build = {'base_commit': os.environ['BASE_SHA'], 'measure_commit': os.environ['GITHUB_SHA'],
+                   'sha256': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}
+          pathlib.Path('out/build.json').write_text(json.dumps(build, indent=1) + '\n')
+          PY
+          cat out/build.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: measure-build
+          path: out/
+          if-no-files-found: error
+
+  measure:
+    name: ${{ matrix.suite }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [logs, install, install-load, snapshot-grid, snapshot-scroll, screenshot, startup]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: 'platform-tools emulator build-tools;35.0.0 system-images;android-35;default;x86_64'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: measure-build
+          path: out
+      - run: chmod +x out/ashnazg-*
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Measure
+        env:
+          SOURCE_ROOT: ${{ github.workspace }}
+          APK_DIR: ${{ github.workspace }}/out
+          OUT_DIR: ${{ github.workspace }}/results
+        run: python3 measure/run.py "${{ matrix.suite }}"
+      - name: Summarize
+        if: always()
+        run: cat results/*.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: samples-${{ matrix.suite }}
+          path: results/
+          if-no-files-found: warn
