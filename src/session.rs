@@ -2087,14 +2087,14 @@ fn read_bundle_identity_marker(path: &Path) -> Result<BundleIdentity> {
 /// and change time. Every write, rename or permission change gives the file a
 /// new change time, which programs cannot choose.
 #[derive(Eq, PartialEq)]
-struct RecordStamp([i64; 6]);
+struct RecordStamp([u64; 6]);
 
 impl RecordStamp {
     fn parse(text: &str) -> Option<Self> {
         let mut parts = text.split('.');
         let mut values = [0; 6];
         for value in &mut values {
-            *value = i64::from_str_radix(parts.next()?, 16).ok()?;
+            *value = u64::from_str_radix(parts.next()?, 16).ok()?;
         }
         parts.next().is_none().then_some(Self(values))
     }
@@ -2114,12 +2114,12 @@ impl std::fmt::Display for RecordStamp {
 impl RecordStamp {
     fn new(file: &CleanupIdentity) -> Self {
         Self([
-            file.ino as i64,
-            file.size as i64,
-            file.mtime.0,
-            file.mtime.1,
-            file.ctime.0,
-            file.ctime.1,
+            file.ino,
+            file.size,
+            file.mtime.0 as u64,
+            file.mtime.1 as u64,
+            file.ctime.0 as u64,
+            file.ctime.1 as u64,
         ])
     }
 
@@ -3044,7 +3044,9 @@ mod tests {
     impl Fixture {
         /// Many released sessions, old enough to be indexed.
         fn new() -> Self {
-            let home = tempfile::tempdir().unwrap();
+            // The temporary directory is behind a symlink on macOS.
+            let parent = fs::canonicalize(std::env::temp_dir()).unwrap();
+            let home = tempfile::tempdir_in(parent).unwrap();
             fs::create_dir(home.path().join("worktree")).unwrap();
             fs::set_permissions(
                 home.path().join("worktree"),
@@ -3057,10 +3059,24 @@ mod tests {
                 authority,
                 released: Vec::new(),
             };
-            for index in 0..RELEASED {
-                let lease = fixture.acquire(&format!("old-{index}")).unwrap();
-                fixture.release(&lease.fence);
-                fixture.released.push(lease.fence.session_id);
+            let lease = fixture.acquire("old-0").unwrap();
+            fixture.release(&lease.fence);
+            let first = lease.fence.session_id;
+            let record = fs::read_to_string(fixture.record(&first)).unwrap();
+            fixture.released.push(first.clone());
+            // Copies avoid thousands of disk syncs.
+            for index in 1..RELEASED {
+                let session_id = random_hex(SESSION_ID_BYTES).unwrap();
+                let path = fixture.record(&session_id);
+                create_private_dir(path.parent().unwrap()).unwrap();
+                let copy = record
+                    .replace(&first, &session_id)
+                    .replace("\"old-0\"", &format!("\"old-{index}\""));
+                create_private(&path)
+                    .unwrap()
+                    .write_all(copy.as_bytes())
+                    .unwrap();
+                fixture.released.push(session_id);
             }
             std::thread::sleep(Duration::from_millis(3100));
             fixture
@@ -3189,11 +3205,29 @@ mod tests {
     }
 
     #[test]
+    fn record_stamps_survive_the_index_format() {
+        for ino in [1, u64::MAX] {
+            let before_1970 = -1_i64 as u64;
+            let stamp = RecordStamp([ino, 700, before_1970, 0, 1_798_202_072, 999_999_999]);
+            assert!(RecordStamp::parse(&stamp.to_string()) == Some(stamp));
+        }
+        for text in [
+            "",
+            "1.2.3.4.5",
+            "1.2.3.4.5.6.7",
+            "1.2.3.4.5.",
+            "1.2.3.4.5.g",
+        ] {
+            assert!(RecordStamp::parse(text).is_none(), "{text}");
+        }
+    }
+
+    #[test]
     fn a_record_that_just_changed_is_not_indexed() {
         let fixture = Fixture::new();
         for session_id in &fixture.released {
             let bytes = fs::read(fixture.record(session_id)).unwrap();
-            atomic_private_write(&fixture.record(session_id), &bytes).unwrap();
+            fs::write(fixture.record(session_id), &bytes).unwrap();
         }
         assert_eq!(fixture.scan().unwrap().1, RELEASED);
         assert!(!fixture.index().exists());
