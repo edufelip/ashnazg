@@ -109,6 +109,16 @@ contain only the SHA-256 digest of the private proof. Records are written
 through a temporary 0600 file, fsync, rename, and directory fsync under the
 cross-process registry lock.
 
+Released sessions stay on disk until you remove them. So that they do not slow
+down every start, endpoint publication and recovery, the state root also holds
+a private `released.index`. It lists released records with the inode, size and
+timestamps of each lease.json. A start, publication or recovery still checks
+the type, owner and permissions of every session directory, but does not read a
+record again while its file is exactly as listed. Any write to the record, also
+by an older Ashnazg version or by hand, makes it read again. The index is only
+a cache: a missing, damaged or untrusted one is ignored and rebuilt, and you can
+delete it at any time. `session list` and `session status` do not use it.
+
 ## Isolation and delayed work
 
 The authority creates one additional private `app/` directory for staged
