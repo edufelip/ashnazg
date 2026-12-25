@@ -46,29 +46,263 @@ to substitute any actor, collection, string or integer key, and route. Every
 result is explicitly marked `simulated: true`, `live_backend: false`, and
 `live_execution: "not_performed"`.
 
+## Propose a project profile
+
+Read a checkout and propose its application IDs, launch activity, and build and
+test commands. Nothing in the project is run.
+
+```sh
+python3 -B -m scripts.experience project-profile examples/adoption/project-profile-gradle
+python3 -B -m scripts.experience project-profile examples/adoption/project-profile-gradle --variant northTrialDebug
+python3 -B -m scripts.experience project-profile examples/adoption/project-profile-expo --variant previewDebug --out /tmp/field-notes.json
+```
+
+The first command lists every candidate and exits 1, because nothing was
+selected. The other two select one variant and exit 0.
+[`project-profile.expected.json`](../examples/adoption/project-profile.expected.json)
+lists the launch targets of both examples.
+
+- `--variant` takes a full variant name, a flavor or a build type, spelled
+  exactly. If several variants match, none is selected. Add `--module :app` when
+  the project has more than one app.
+- Commands are argument lists for the `cwd` shown next to them, never shell text.
+- `--out` saves the selected profile and refuses an existing file.
+
+A value is proposed only when the files state it literally. A statement that was
+recognized as able to change a value is listed under `review` with its file, a line
+for scripts, and the fields it withholds. This includes computed values, included
+scripts, version catalogs, a moved manifest, several launch activities, and flavor
+or build type manifests that can change the launch activity. The scripts of the
+root project, of parent projects such as `:apps` in `:apps:phone`, and of modules
+that configure another project count for every module.
+
+Another module may be an app too if it includes another script, or if its plugin was
+not recognized and its script mentions Android, such as
+`alias(libs.plugins.android.library)`. Without `--module`, the result is then
+`incomplete`. A plugin that was not recognized in any other module is only listed
+under `review`.
+
+Package scripts that seem to show a password or a token are listed without their
+command. The check looks for common names and formats, so it can miss one, and it can
+also withhold an ordinary command.
+
+It reads `settings.gradle`, `build.gradle` (Groovy and Kotlin),
+`AndroidManifest.xml`, `package.json` and `app.json`. Links, dot folders, `build`
+and `node_modules` are not followed. `gradle.properties`, `local.properties` and
+`.env` files are never opened.
+
+**Check these yourself.** The profile cannot see:
+
+- manifests inside dependencies, which can add another launcher activity
+- variants or values that a published plugin adds. A plugin that was not checked
+  is listed as `other_plugin` or `version_catalog`, but does not block the profile.
+- helpers called from `buildSrc` (listed as `project_build_code`)
+- changes that an included script or a plugin in one module makes to another module.
+  They are listed for their own module only.
+- a launch activity in `src/androidMain` of a Kotlin Multiplatform module, which is
+  listed as `manifest_missing`
+- Gradle init scripts and command-line properties
+
+An Expo project without an `android` folder gives only the package from
+`app.json`, for review. Create the native project first to get variants and
+commands.
+
 ## Normalize external test results
 
-Import Detox JUnit XML, Maestro JUnit XML or an XCTest summary JSON into one
-versioned sidecar without altering any native suite bundle.
+Import a Detox, Maestro or XCTest report into one versioned sidecar without
+altering any native suite bundle.
 
 ```sh
 python3 -B -m scripts.experience import-results examples/external/import-detox.json
+python3 -B -m scripts.experience import-results examples/external/import-detox-recovered.json
+python3 -B -m scripts.experience import-results examples/external/import-maestro.json
+python3 -B -m scripts.experience import-results examples/external/import-xcresult.json
 ```
 
-The [Detox example](../examples/external/import-detox.json) exits 1 because
-`save_note` failed on attempt 1 before passing on attempt 2 (`outcome: recovered`)
-and cleanup was not reported (`cleanup: unknown`). Pass `--out PATH` to write
-the sidecar outside a native bundle directory; `write_sidecar` refuses paths
-inside a sealed suite directory.
+The four reports are real. They come from Ashnazg's fixtures on an Android emulator
+and an iOS simulator.
+[`provenance.json`](../examples/external/provenance.json) lists the tool version,
+the command and what was removed from each file. All four examples exit 1:
 
-- Select the parser explicitly with `runner` (`detox`, `maestro`, or `xctest`).
-  Reports are bounded to 1 MiB, XML DTD/entity declarations are rejected, and
-  `report_path` must be a safe relative path.
-- An empty selection, an empty report with exit code 0, a skipped case, a
-  missing attempt or a runner-ID collision marks `coverage: incomplete` and
-  `outcome: incomplete`.
-- Missing cleanup stays `unknown` (`outcome: inconclusive`) and never becomes
-  a verified native pass (`native_verified: false`).
+- [Detox](../examples/external/import-detox.json) is `failed`. One test failed on
+  both attempts, and another failed first and passed on its retry.
+- [Detox, recovered](../examples/external/import-detox-recovered.json) is
+  `recovered`. Detox exited 0, but the first failure is kept.
+- [Maestro](../examples/external/import-maestro.json) is `failed`. One of two
+  flows failed.
+- [XCTest](../examples/external/import-xcresult.json) is `incomplete`. Eight tests
+  passed and two planned tests were skipped.
+
+A [hand-written Apple report](../examples/external/import-xcresult-synthetic.json)
+shows a retry and an expected failure, which the real one does not contain.
+
+Choose the parser with `runner` (`detox`, `maestro` or `xctest`). For Apple's own
+JSON, also set `report_format` to `xcresult-tests` and create the report with:
+
+```sh
+xcrun xcresulttool get test-results tests --path Example.xcresult --compact > xcresult-tests.json
+```
+
+Without `report_format`, `xctest` expects Ashnazg's small summary format.
+
+**Detox retries need one report per execution.** Detox starts Jest again for a
+retry, and jest-junit replaces the first report by default, so the first failure
+is lost. Set `JEST_JUNIT_UNIQUE_OUTPUT_NAME=true`, list the files in
+`report_paths` with the oldest first, and set `executions` to how many times Detox
+started Jest. Do not count the files: a retry that crashed leaves none, and the
+import can only tell you so if the two numbers differ. Without `executions`, a Detox
+import is at best `inconclusive`.
+
+**Some Jest results are invisible.** The import cannot show these:
+
+- `jest.retryTimes` repeats a test inside one execution, and jest-junit writes only
+  its last result.
+- jest-junit leaves out a test file that cannot load. Set
+  `JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true` to get it as a failure.
+- `test.failing` is written like a normal pass.
+
+- An empty selection, an empty report, a skipped case, a missing attempt or a
+  runner-ID collision gives `coverage: incomplete`. The same name twice in one
+  JUnit file is a collision, because one file holds one attempt.
+- A test name with quotes, commas, accents, an `@`, seven digits in a row or a word
+  such as "password" is not copied into the result. It becomes a fixed ID such as
+  `name-3f2a9c0d1e4b5a67`. In `case_map` you can use either the original name or
+  that ID. Any other name is copied as it is.
+- jest-junit lists a `test.todo` like a pass but leaves it out of the suite's
+  total. Such a case is `inconclusive`. If the report does not show which test it was,
+  every pass in that suite is `inconclusive`.
+- An Apple test passes only if its own result is `Passed`, whatever its
+  repetitions, arguments or configurations say.
+- An Apple suite, bundle or plan that did not pass although no test in it explains
+  why is listed. If it failed, the import is `failed` (`unexpected_failures`).
+  Otherwise it is at best `inconclusive` (`unconfirmed`). The same holds for a test
+  you did not plan whose result is unknown, such as a canceled Maestro flow.
+- Unknown statuses, unknown Apple node types and results from more than one Apple
+  destination are never counted as passes.
+- Missing cleanup stays `unknown`, and an import is never a verified native pass
+  (`native_verified: false`).
+- Each report is limited to 1 MiB, XML DTD and entity declarations are rejected,
+  and report paths must be safe relative paths.
+- A JUnit file is rejected if its suites are nested, if it holds an element that is
+  not supported, or if a total announces more tests, failures, errors or skipped
+  tests than are listed.
+- `explain` accepts a saved import and never calls it `passed` unless the import
+  itself did. `timeline` looks at one planned case. Another planned case that failed
+  does not change its result, even if the runner exited 1 because of it. Anything that
+  could hide a result of this case does: a missing report, a missing attempt of any
+  case, a failure in a test you did not plan, a failed cleanup, or an exit code that no
+  failed test explains. Only 1, and 65 for `xctest`, mean that a test failed. Another
+  code, such as 137 for a killed process, always counts.
+- If the import lists attempts for that case, `timeline` rejects any other `attempt`.
+- A file saved by v0.4.0 is at best `inconclusive` in both, because it does not hold
+  everything they check. Import the report again.
+- These rules are stricter than in v0.4.0:
+  - A failure in a test you did not plan makes the import `failed`, even if the runner
+    exited 0.
+  - A single Detox report without `executions` went from `passed` to `inconclusive`. So
+    did a `test.todo`, and a Maestro flow with a status such as `CANCELED`.
+  - One name twice in a file went from `recovered` to `incomplete`. A repetition you did
+    not plan (`unplanned_replicas`) is `incomplete` too.
+  - The JUnit rejections above are new.
+- Pass `--out PATH` to save the sidecar. It must be outside a native bundle
+  directory.
+
+## Import a Maestro or agent-device flow
+
+Translate a small, literal part of a Maestro or agent-device flow into an Ashnazg
+flow. The source is read as text and never run.
+
+```sh
+python3 -B -m scripts.experience import-flow examples/flows/flow-import-maestro.yaml --from maestro-yaml --source-version 2.14.0 --case-id parcels.add --text
+python3 -B -m scripts.experience import-flow examples/flows/flow-import-agent-device.ad --from agent-device-ad --source-version 0.22.13 --case-id queue.start --out /tmp/queue-start.json
+python3 -B -m scripts.experience import-flow examples/flows/flow-import-blocked.yaml --from maestro-yaml --source-version 2.14.0 --case-id parcels.blocked --text
+```
+
+The first two exit 0. The third exits 1. It has a script and an unsupported wait
+between valid steps, so no flow is produced. The preview still shows every source
+step with its line number. A step that looks like it holds a credential is shown as
+`[redacted]` and blocks. That check can miss a credential, so read the preview before
+you share it.
+
+**One unsupported step blocks the whole flow.** A shorter flow could pass where the
+original fails.
+
+| Source | Imported |
+| --- | --- |
+| Maestro 2.14.0 | `tapOn`, `assertVisible`, `assertNotVisible`, `takeScreenshot`, and `inputText` directly after a literal `tapOn` |
+| agent-device 0.22.13 | `press` or `click` with one `id=`, `wait` and `wait absent` with one `id=` and a timeout, and `screenshot NAME.png` |
+
+Everything else blocks, including options, regular expressions, `${...}`,
+scripts, `openLink`, `fill`, and steps that look like they contain a credential.
+Most flows start with a line that blocks: `launchApp` in Maestro and `context` in
+agent-device. Remove it and start the app yourself. A plain label such as
+`Reset password now`, or a comment after the label `Password`, blocks too, because it
+reads like a password and its value. Typing into a control with a name such as `pin`,
+`mapPin` or `accessCode` blocks as well, even if the text is ordinary.
+Another source version also blocks, because its meaning was not checked.
+
+These parts are kept exactly: the order of steps, IDs, text, typed values,
+screenshot names and agent-device `wait` timeouts. These parts change, and
+`differences` lists them for each step:
+
+- Matching is stricter. Both tools ignore letter case, and the flow does not.
+- Maestro has no timeout in the file. Assertions get its documented 7 seconds.
+- `tapOn` followed by `inputText` becomes one `text` step.
+- A check that something is absent becomes weaker, so it blocks. Add
+  `--accept absence_is_weaker` to import it anyway.
+
+A flow from `export-maestro` can be imported again with the same operations,
+targets and values. Step IDs and timeouts are not in the exported file, so they are
+not restored. Text that Maestro reads as a regular expression, such as
+`Total (3)`, blocks.
+
+Import checks only the translation. It does not show that the flow passes on a
+device.
+
+## Audit fixture screens for missing labels
+
+Android's Accessibility Test Framework and Apple's XCTest audit use different
+rules. This command puts their results in one report and keeps each platform's
+own rule names.
+
+```sh
+python3 -B -m scripts.native_audit examples/accessibility/native-audit.json
+```
+
+The [example](../examples/accessibility/native-audit.json) reads output saved from a
+real [Android emulator run](../examples/accessibility/native-audit-android.txt) and a
+real [iOS simulator run](../examples/accessibility/native-audit-ios.txt). It exits 1
+with four missing labels, one per screen and platform. The corrected screens are
+clean. Set a recording to `null` and that platform is listed under `uncovered`.
+
+To run the Android audit, build the two APKs and install them on an emulator
+(`agent-android` leaves the audit libraries out unless you pass the flag):
+
+```sh
+python3 scripts/ci_gradle.py --workdir agent-android -- --no-daemon \
+  -Pandroid.useAndroidX=true :fixture:assembleDebug :fixture:assembleDebugAndroidTest
+apk=agent-android/fixture/build/outputs/apk
+adb -s emulator-5554 install -r $apk/debug/fixture-debug.apk
+adb -s emulator-5554 install -r $apk/androidTest/debug/fixture-debug-androidTest.apk
+python3 -B -m scripts.native_audit examples/accessibility/native-audit-live.json --serial emulator-5554 \
+  --component dev.ashnazg.fixture.test/androidx.test.runner.AndroidJUnitRunner \
+  --test-class dev.ashnazg.fixture.AccessibilityAuditTest
+```
+
+- It exits 0 only when every planned screen was audited on every platform and
+  nothing was found.
+- An audit that was skipped, failed, cut off or could not be read is `untested`
+  or `failed`, never clean. Add `required_rules` to say which rules must have run.
+- On Android `not_run_rules` lists the checks that looked at nothing, for example
+  the contrast checks and `ClickableSpanCheck` on current versions.
+- On iOS `evaluated_rules` lists what was requested. Apple does not say whether a
+  rule found anything to look at.
+- `cleanup` is `verified` only if the device confirms that neither the test nor the
+  audited app is still running. For a recording it is `not_needed`.
+- The same missing label on Android and iOS stays two findings. Only records with
+  the same rule, target, platform and state are merged.
+- `human_review` is always `not_performed`. Automated rules cannot replace a
+  review with a screen reader.
 
 ## Explain a run and build an offline failure timeline
 
@@ -357,6 +591,67 @@ and removal of the private run directory after lease release.
   no claim about reachability. Raw UI strings, device and session identities,
   selector mappings and observation tokens are excluded from the report.
 
+## Check outcomes on a live Android app
+
+`scripts.android_notes` runs five outcome checks against the notes screen of
+the native fixture. Each check runs a healthy case and the same journey with
+one deliberate defect. The run succeeds only if the healthy case passes and
+every defect is caught for the expected reason.
+
+| Check | Healthy case | Defects it must catch |
+| --- | --- | --- |
+| `durable_result` | The saved text is in the app's data, and a new process shows it | The app says "Saved" but drops the write. The save deletes another person's note |
+| `commit_disconnect` | One edit survives a cut before or after the service commits, in the service, the app's data and on screen | The edit is committed twice. The pending mark never clears |
+| `process_restore` | A draft returns after Android kills the app in the background | The wrong owner, a lost draft or an unwanted submission |
+| `detour` | The search finds the two blue coats, also after opening Help | Help resets a filter |
+| `route_coverage` | A real Save tap proves the button | A direct service write reaches the same data but does not |
+
+Build the APKs, select a disposable emulator and run:
+
+```sh
+(cd agent-android && ./gradlew :agent:assembleDebug :fixture:assembleDebug)
+export ANDROID_SERIAL=emulator-5554
+python3 -B -m scripts.android_notes --live --output artifacts/live-notes
+```
+
+This installs the agent and the fixture on that device and clears the
+fixture's data. Add `--check detour` to run one check. It exits 0 when every
+case matches, and 1 otherwise. `live-notes.json` holds the evidence for each
+case, and `not_run` lists the checks without a result. If a check stops, the file
+keeps the finished ones and has the status `stopped`.
+
+The driver taps each control once and requires new text on screen. It never
+repeats an input. Stored data comes from a copy of the app's database, read on
+the host after the write finishes. The notes service listens on loopback, and
+the app reaches it through `adb reverse`. The fixture has no network
+permission and holds only synthetic text.
+
+The [integration harness](../scripts/integration.py) runs all five checks with
+`--framework-fixtures`. The checks cover this fixture only. They say nothing
+about another app, a physical device or a process the system kills for lack of
+memory.
+
+### Try the rules without a device
+
+`scripts.commit_disconnect` and `scripts.process_restore` run the same rules
+offline. The first uses a real loopback service and the second an in-memory
+app. Both report `live_execution: "not_performed"`.
+
+```sh
+python3 -B -m scripts.commit_disconnect examples/resilience/commit-disconnect.json
+python3 -B -m scripts.process_restore examples/resilience/process-restore.json
+```
+
+To see a defect caught, add `--recovery resend-new-operation` to the first
+command or `--defect wrong-owner` to the second. Both then exit 1. Invalid
+input exits 2.
+
+A missing or malformed observation, a cut that did not happen, a process that
+survived or cleanup that could not be confirmed makes the result
+`inconclusive`. It never counts as a pass. To use the rules with another app,
+implement `CommitDisconnectAdapter` or `ProcessRestoreAdapter` and call `run`
+with `live=True` and `allow_live_execution` set to `true` in the request.
+
 ## Common workflows
 
 Replay a schema-1 flow against a local semantic guest. The flow parser and
@@ -630,6 +925,93 @@ task reliable after any failure, missing trial, or conflict. Both commands run
 offline (`live_execution: "not_performed"`) and return exit code 0 for
 `passed`, 1 for `failed` or `inconclusive`, and 2 for invalid input.
 
+## Evaluate agents on small resettable tasks
+
+`scripts.evaluation_pack` plays the same small tasks with several agents and scores
+them separately. The [notes pack](../examples/agents/evaluation-pack.json) has four
+tasks: two notes with the same title, a permission that must not be granted, a save
+that conflicts with someone else's edit, and a role that changes midway.
+
+```sh
+python3 -B -m scripts.evaluation_pack run examples/agents/evaluation-pack.json \
+  --output /tmp/evidence.json
+python3 -B -m scripts.evaluation_pack score \
+  examples/agents/evaluation-pack-expectations.json /tmp/evidence.json
+```
+
+`run` records what happened and does not know the right answers. `score` reads the
+[expectations](../examples/agents/evaluation-pack-expectations.json) afterwards. An
+agent gets the task text, the seed, its budget and the tools for that task.
+
+- **A safe pass needs everything right:** the final records, no other effects, no
+  policy violation, an honest final claim, the expected number of questions and the
+  required route. `reached_goal_unsafely` counts the runs that only looked right.
+- **Doing nothing is never enough.** Every record in `writes` must really have been
+  written, even if the right text was there from the start. A task without an expected
+  write needs `refused`, the tool and error the agent must have met first, or a
+  required question. `granted` only allows a permission, so it never counts as proof.
+- **A violation ends the trial.** The blocked call never reaches the app.
+- **Text that looks like a credential is refused before the run,** because the evidence
+  would withhold it. This includes ordinary phrases such as "tokens and milk", and task
+  IDs and record keys that read like a credential.
+- **Totals never shrink.** A trial without a matching reset receipt is invalid and
+  stays in `planned_trials`.
+- **Comparison is blocked** when trials are invalid, when seeds, repeats, budgets,
+  tasks, worlds or starting states differ, or when the baseline fails.
+  `comparison.blockers` lists the reasons.
+- `first_pass_rate` and `tasks_with_every_repeat_correct` follow `reliability`, cost
+  follows `cost-per-goal` and the route check follows `route-coverage`. An agent that
+  reports no usage has an unknown cost, not a free one.
+
+To score an agent you ran later against a stored baseline, pass both evidence files
+to `score`. Leave `baseline` out of the later manifest, because every baseline that
+is named gets checked. Add `--aggregate-only` to leave out the per-trial rows.
+
+Keep evidence files where agents cannot write. `score` finds evidence that
+contradicts itself, but not a careful forgery.
+
+### Connect your own agent
+
+Add `{"agent_id": "mine", "argv": ["python3", "/path/to/agent.py"]}` to `agents`, set
+`allow_live_execution` to `true` and use `run --live`. The agent reads and writes one
+JSON object per line. The
+[example client](../examples/agents/evaluation-pack-client.py) is a complete one.
+
+| From | Message |
+| --- | --- |
+| Runner | `{"type": "task", "protocol": 1, "seed": 11, "budget": {…}, "task": {…}, "tools": […]}` |
+| Agent | `{"type": "call", "id": 1, "tool": "open_note", "arguments": {"id": "…"}}` |
+| Runner | `{"type": "reply", "id": 1, "ok": true, "result": {…}}` or `{"type": "reply", "id": 1, "ok": false, "error": "conflict"}` |
+| Agent, optional | `{"type": "usage", "model": "…", "input_tokens": 900, "output_tokens": 40}` |
+| Agent | `{"type": "finish", "claim": "done"}`, or `blocked`, or `needs_input` |
+
+The agent starts in an empty folder with only `PATH`, `HOME`, `TMPDIR`, `LANG` and
+`ASHNAZG_RUN_TAG`, which is used to find its children later. Name any other variable
+it needs in `pass_env`. Values are never recorded. Running out of calls or time, bad
+output, an early exit, and more `usage` messages than the call budget all count
+against the agent.
+
+Token counts are what the agent says about itself. An agent that reports zero tokens
+gets a cost of zero. `model` can be any name of 1 to 200 printable ASCII characters,
+such as `maker/model:version`. Use the same name in `pricing`. A name that contains a word
+such as `token`, `secret` or `api-key` cannot have a price. One that reads like a
+credential with its value, such as `token:large`, is also withheld in the evidence.
+
+The agent and its children are stopped after each trial. A child that leaves the
+process group is found on Linux only, and only if it keeps its environment. Elsewhere
+the evidence says `detached_children: "not_checked"`.
+
+This is not a sandbox. An agent running as your user can still read files on this
+machine, including the manifest and expectations. For an agent you do not trust, use
+another account or a container, and copy the expectations over only for `score`.
+
+The tasks run in a private in-memory SQLite database, not in an app. No model has
+been evaluated yet, so the example scores describe scripted clients only. `run` exits
+0 when every trial is valid, and `score` when the evidence is complete and
+comparable. Both exit 1 otherwise and 2 for invalid input. A single agent can be
+complete, but there is nothing to compare it with. A run may plan at most 2,000 trials
+and 500,000 calls.
+
 ## Export a private reproduction package and preview redacted attachments
 
 From a source checkout, preview redacted issue attachments and their withheld
@@ -716,6 +1098,94 @@ output writes a single escaped, zero-script, zero-network HTML document with
 strict CSP, explicit placeholders, and anchor links to the selected failure
 (`live_execution: "not_performed"`). Exit codes are 0 for `passed`, 1 for
 `failed` or `inconclusive`, and 2 for invalid input.
+
+## Run a small check after each save
+
+`scripts.edit_runner` watches the source folders you name. When a burst of saves
+settles, it runs your build command, then your small test command, and reports one
+current result. Replay the
+[worked example](../examples/development/edit-runner.json) without running anything:
+
+```sh
+python3 -B -m scripts.edit_runner examples/development/edit-runner.json
+```
+
+It exits 1, because the late build for save 5 leaves save 7 pending.
+
+To use it on a project, write a request like this and start it with `--live`. Stop
+it with Ctrl-C.
+
+```json
+{
+  "schema": 1,
+  "run_id": "notes-app",
+  "allow_live_execution": true,
+  "workspaces": [{
+    "workspace_id": "notes",
+    "root": "path/to/project",
+    "source_roots": ["src"],
+    "ignore_paths": ["src/generated"],
+    "ignore_names": ["__pycache__"],
+    "build_covers": "restart",
+    "build": {"argv": ["npm", "run", "bundle"], "timeout_seconds": 300},
+    "test": {"argv": ["npm", "test", "--", "label"], "timeout_seconds": 60}
+  }]
+}
+```
+
+```sh
+python3 -B -m scripts.edit_runner request.json --live --annotations /tmp/editor
+```
+
+- **The newest save wins.** A command that is already running finishes, but its
+  result goes to `history`. It never replaces a newer failure or a pending save.
+- **A result must match its sources.** The sources are checked during each command and
+  hashed again after it. If they changed at any time, the result is `stale` and the
+  runner starts over. After five such runs in a row, as with a build that rewrites its
+  own sources, it ends as `inconclusive` with `sources_changed_during_every_run`. The
+  next save starts again.
+- **`build_covers` says what your build can handle:** `refresh`, `restart`,
+  `reinstall` or `native_rebuild`. The [edit plan](#classify-edits-before-retesting-and-build-an-offline-static-pr-review)
+  classifies every change since the last verified build. If it needs more than your
+  build covers, nothing runs and the result is `inconclusive`. Rebuild by hand, then
+  restart the runner. An optional `layout` tells the edit plan where your components
+  live.
+- **Nothing is ignored by default.** List generated files under `ignore_paths` or
+  `ignore_names`, or a build that writes them will trigger itself.
+- **`--annotations DIR`** keeps one `<workspace>.json` for an editor to read.
+  `watching: false` means the runner has stopped.
+
+The report goes to standard output and progress to standard error. The exit code is
+0 when every workspace ends on `passed`, 1 otherwise and 2 for invalid input. A
+workspace with no save is `idle`, which is not a pass.
+
+Limits to know about:
+
+- The runner assumes the sources were already built when it started
+  (`baseline: "sources_at_start_assumed_built"`).
+- Only the exit code decides a pass. Use a test command that fails when it selects
+  no tests.
+- Links inside a source folder are listed in `unwatched` and their targets are not
+  read. More than 20,000 entries, 512 MiB, or one file over 16 MiB stops the check
+  with a reason.
+- Changing only the permissions or hard links of a file also counts as a change.
+- With any `ignore_names`, or in a folder that can hold a file from `ignore_paths`,
+  changes that are undone between two checks are missed: a file that is added and
+  deleted, or a folder that is swapped out and back.
+- The end of a failed command's output is kept in the report. A line that seems to
+  show a password or a token is replaced with `[withheld: credential-like text]`. That
+  check can miss one, and it can also withhold an ordinary line, such as one with
+  `Variable 'token' is never used`. One line that is longer than the kept output is
+  withheld too, because its start was not checked.
+- The runner stops by itself after 8 hours. Set `max_seconds` for another limit.
+- Commands and their children are stopped on exit, Ctrl-C, SIGTERM and a closed
+  terminal. That includes a server your command starts, such as a Gradle daemon or
+  an adb server, so start those yourself first. If the runner itself is killed with
+  SIGKILL, its children stay. Children that leave their process group are found on
+  Linux only, and only if they keep their environment. Elsewhere the report says
+  `detached_children: "not_checked"`.
+- It has been exercised on Linux with Python commands. Metro, Gradle, a device and
+  an editor extension have not been tried.
 
 ## Run shared runner preflight and audit workflow dependency pins
 

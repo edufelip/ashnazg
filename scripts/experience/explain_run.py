@@ -14,6 +14,7 @@ from .discrepancy import (
     sanitize_terminal_text,
     select_first_discrepancy,
 )
+from .external_results import _FAILED, PARSER_VERSION
 from .flight_recorder import redact
 from .replay import contains_credential_literal
 
@@ -37,6 +38,7 @@ _REQUEST_KEYS = {
     "label",
 }
 _PROVENANCES = {"native_verified", "imported", "fixture_evidence"}
+_TESTS_FAILED = {"detox": {1}, "maestro": {1}, "xctest": {1, 65}}  # Exit codes that only say that a test failed.
 _REQUIREMENT_STATUSES = {"passed", "failed", "inconclusive"}
 _EVENT_KINDS = {"action", "frame", "assertion", "outcome", "network", "cleanup", "imported"}
 _EVENT_STATUSES = {
@@ -291,7 +293,7 @@ def _extract_imported_candidates(
                 )
             )
             seq += 1
-        elif row_outcome == "inconclusive":
+        elif row_outcome != "passed":  # Also an expected failure, and any result a later version may add.
             candidates.append(
                 build_candidate(
                     case_name,
@@ -299,7 +301,8 @@ def _extract_imported_candidates(
                     "imported",
                     "inconclusive",
                     sequence=seq,
-                    reason_code="imported_case_inconclusive",
+                    reason_code="imported_case_expected_failure" if row_outcome == "expected_failure"
+                    else "imported_case_inconclusive",
                 )
             )
             seq += 1
@@ -340,7 +343,8 @@ def _extract_imported_candidates(
         seq += 1
 
     for omission in imported.get("omissions", []):
-        if omission in {"empty_selection", "empty_report", "missing_attempts"}:
+        # These three name their cases above. Any other gap can hide a result of every case.
+        if omission not in {"missing_cases", "skipped_cases", "collisions"}:
             candidates.append(
                 build_candidate(
                     f"imported.{omission}",
@@ -353,6 +357,52 @@ def _extract_imported_candidates(
             )
             seq += 1
 
+    # Neither list says which planned case it concerns, so one case alone is not failed by it.
+    unplanned = imported.get("unexpected_failures", [])
+    if unplanned:
+        candidates.append(
+            build_candidate(
+                "imported.unexpected_failures",
+                "assertion_failed" if only_case is None else "missing_proof",
+                "imported",
+                "failed" if only_case is None else "inconclusive",
+                sequence=seq,
+                expected=0,
+                actual=len(unplanned),
+                reason_code="unexpected_failures",
+            )
+        )
+        seq += 1
+    rows = [row for row in imported.get("cases", []) if isinstance(row, dict)]
+    elsewhere = any(row.get("outcome") != "passed" for row in rows if not _matches_scope(row.get("case"), row.get("replica", 0)))
+    for name, unclear in (
+            ("unconfirmed", bool(imported.get("unconfirmed"))),
+            ("retry_history", imported.get("retry_history") == "unknown"),
+            # An older version did not record everything that is checked here.
+            ("parser_version", origin.get("parser_version") != PARSER_VERSION),
+            ("outcome", imported.get("outcome") != "passed" and cleanup == "verified" and exit_code == 0
+             and seq == seq_start and not elsewhere)):
+        if unclear:
+            candidates.append(
+                build_candidate(f"imported.{name}", "missing_proof", "imported", "inconclusive", sequence=seq, reason_code=name)
+            )
+            seq += 1
+
+    # A runner has one exit code for all tests. Another test that failed explains it, and says nothing about this case.
+    # Any other code, such as 137 for a killed process, can hide a result of every case.
+    failures = [row for row in rows if row.get("outcome") == "failed"]
+    # A case that two tests share has no result of its own. Only a failure that no later attempt repaired counts for it.
+    collided = {(col.get("case"), col.get("replica", 0)) for col in imported.get("collisions", []) if isinstance(col, dict)}
+    shared: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
+    for row in imported.get("attempts", []):
+        if isinstance(row, dict) and type(row.get("attempt")) is int and (row.get("case"), row.get("replica", 0)) in collided:
+            shared.setdefault((row.get("case"), row.get("replica", 0), row.get("runner_case_id")), []).append(row)
+    for tries in shared.values():
+        last = max(row["attempt"] for row in tries)
+        failures += [row for row in tries if row["attempt"] == last and row.get("status") in _FAILED]
+    if only_case is not None and exit_code in _TESTS_FAILED.get(origin.get("runner"), ()) and (
+            unplanned or any(not _matches_scope(row.get("case"), row.get("replica", 0)) for row in failures)):
+        exit_code, runner_status = 0, "passed"
     if exit_code != 0 and not any(c["category"] == "assertion_failed" for c in candidates):
         candidates.append(
             build_candidate(
@@ -525,13 +575,17 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("explain request requires a case_id or evidence identity")
     provenance = provenance or "fixture_evidence"
 
-    if "cleanup" in request:
+    if "cleanup" in request and imported_cleanup != "failed":  # Nothing in the request can undo a failed cleanup.
         cleanup = _normalize_cleanup(request["cleanup"])
     elif imported_cleanup is not None:
         cleanup = imported_cleanup
     else:
         cleanup = "unknown"
 
+    if imported_cleanup == "unknown" and cleanup == "verified":  # The import itself still did not pass.
+        candidates.append(
+            build_candidate("imported.cleanup", "missing_proof", "imported", "inconclusive", sequence=seq, reason_code="cleanup"))
+        seq += 1
     if cleanup == "failed":
         candidates.append(
             build_candidate(
@@ -640,7 +694,8 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
         or any(c["category"] == "missing_proof" for c in ranked)
     ):
         outcome = "inconclusive"
-    elif runner == "passed" and cleanup == "verified":
+    elif runner == "passed" and cleanup == "verified" and (
+            imported_results is None or imported_results.get("outcome") == "passed"):
         outcome = "passed"
     else:
         outcome = "inconclusive"

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Placeholder for the Gradle wrapper. The profile only checks that this file exists.
+echo "This example has no Gradle wrapper." >&2
+exit 1

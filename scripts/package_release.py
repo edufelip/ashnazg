@@ -22,6 +22,7 @@ ARCHIVE_FILES = {
 IOS_FIXTURE_FILES = (
     "project.yml",
     "Fixture/ProbeApp.swift",
+    "UITests/AccessibilityAuditTests.swift",
     "UITests/McpBridgeTests.swift",
     "UITests/MeerJourneyBenchmarkTests.swift",
     "UITests/SimulatorProbeTests.swift",

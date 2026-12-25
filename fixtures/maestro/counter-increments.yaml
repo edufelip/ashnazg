@@ -1,0 +1,13 @@
+# Passes against the Ashnazg Android fixture: one tap moves the counter from 0 to 1.
+appId: dev.ashnazg.fixture
+name: counter-increments
+---
+- launchApp
+- assertVisible:
+    id: "dev.ashnazg.fixture:id/increment"
+    text: "Count: 0"
+- tapOn:
+    id: "dev.ashnazg.fixture:id/increment"
+- assertVisible:
+    id: "dev.ashnazg.fixture:id/increment"
+    text: "Count: 1"

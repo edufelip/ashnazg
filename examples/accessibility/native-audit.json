@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "run_id": "native-audit-recorded",
+  "platforms": [
+    "android",
+    "ios"
+  ],
+  "audits": [
+    {
+      "screen": "notes",
+      "state": "missing_label"
+    },
+    {
+      "screen": "notes",
+      "state": "corrected"
+    },
+    {
+      "screen": "queue",
+      "state": "missing_label"
+    },
+    {
+      "screen": "queue",
+      "state": "corrected"
+    }
+  ],
+  "required_rules": {
+    "android": [
+      "SpeakableTextPresentCheck"
+    ],
+    "ios": [
+      "sufficientElementDescription"
+    ]
+  },
+  "aliases": {
+    "android": {
+      "audit_notes_save": "notes.save",
+      "audit_queue_retry": "queue.retry"
+    },
+    "ios": {
+      "audit-notes-save": "notes.save",
+      "audit-queue-retry": "queue.retry"
+    }
+  },
+  "recordings": {
+    "android": "native-audit-android.txt",
+    "ios": "native-audit-ios.txt"
+  }
+}
