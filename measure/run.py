@@ -15,7 +15,7 @@ from scripts.ci_emulator import EmulatorSupervisor, sdk_root
 SUITE = sys.argv[1]
 BUDGET = float(os.environ.get("BUDGET_SECONDS", "1620"))
 STARTED = time.monotonic()
-MEASURE, SHIPPED, TREE = "dev.ashnazg.agentm", "dev.ashnazg.agent", "dev.ashnazg.bigtree"
+MEASURE, PLAIN, SHIPPED, TREE = "dev.ashnazg.agentm", "dev.ashnazg.agentr", "dev.ashnazg.agent", "dev.ashnazg.bigtree"
 SERIAL = "emulator-5554"
 ADB = str(sdk_root() / "platform-tools" / "adb")
 rows, problems, facts = [], [], {}
@@ -119,7 +119,7 @@ class Agent:
     def __init__(self, package, poll=0.05):
         self.package, self.token, self.marks = package, secrets.token_urlsafe(24), {}
         for _ in range(100):
-            if not shell("pidof dev.ashnazg.agentm dev.ashnazg.agent; true").strip():
+            if not shell("pidof dev.ashnazg.agentm dev.ashnazg.agentr dev.ashnazg.agent; true").strip():
                 break
             time.sleep(0.1)
         t = time.perf_counter()
@@ -439,6 +439,55 @@ def screenshot_suite():
         host.close(); agent.close(); shell(f"am force-stop {TREE}")
 
 
+# ---------------------------------------------------------------- debuggable build or not
+
+def debuggable_suite():
+    """The same timed agent source, built debuggable (as shipped) and not debuggable. Blocks alternate."""
+    plain = {"enc": "base", "splice": False, "cropFirst": False, "flags": 0}
+    shots = {"screenshot webp": ("webp", {}), "screenshot png": ("png", {}), "screenshot png, fast 1 thread + spliced JSON": ("png", {"enc": "pngfast:1:2:1", "splice": True}),
+             "screenshot webp, spliced JSON": ("webp", {"splice": True})}
+    tree = None
+    try:
+        for block in range(8):
+            if left() < 150: problems.append(f"time budget: stopped at block {block}"); break
+            for package in ((MEASURE, PLAIN) if block % 2 == 0 else (PLAIN, MEASURE)):
+                arm = "debuggable" if package == MEASURE else "not debuggable"
+                agent = Agent(package, poll=0.02)
+                host = Mcp("ashnazg-base", agent.port, agent.token)
+                def sample(case, name, arguments, settings=None, keep=True):
+                    agent.bench(**{**plain, **(settings or {})})
+                    took, reply, size = host.tool(name, arguments)
+                    if keep: rows.append({"case": case, "arm": arm, "via": "mcp", "block": block, "ms": took, "bytes": size, "phases": agent.bench()})
+                    return reply
+                try:
+                    rows.append({"case": "agent start: instrument to first ping", "arm": arm, "via": "adb", "ms": agent.marks["instrument to ping"]})
+                    if tree: tree.sock.close()
+                    tree = Tree()
+                    for nodes in (50, 500):
+                        tree.send(f"build grid {nodes * 61 // 250}"); time.sleep(1); tree.send("tick 0")
+                        sample(f"first snapshots of a session, {nodes} nodes", "ui_snapshot", {})
+                        for i in range(9):
+                            sample(f"{nodes} nodes: nothing changed", "ui_snapshot", {}, keep=i >= 3)
+                            agent.rpc.call("bench_clear")
+                            sample(f"{nodes} nodes: new screen (cache empty)", "ui_snapshot", {}, keep=i >= 3)
+                    fill(2100, 90)
+                    for i in range(8):
+                        for case, filters in (("logs, no filter", {}), ("logs, filter matches 20 lines", {"tagFilter": "Rare"})):
+                            sample(case, "app_logs", filters, keep=i >= 2)
+                            sample(case + ", new tag parser", "app_logs", filters, {"flags": 8}, keep=i >= 2 and bool(filters))
+                    for screen in ("text", "feed"):
+                        shell(f"am start -W -n {TREE}/.FeedActivity --es mode {screen}"); time.sleep(3)
+                        for i in range(5):
+                            for case, (kind, settings) in shots.items():
+                                sample(f"{screen}: {case}", "ui_screenshot", {"format": kind}, settings, keep=i >= 1)
+                        for i in range(3):
+                            sample(f"{screen}: tap", "ui_act", {"action": "tap", "target": {"text": "Checkout"}}, keep=i >= 1)
+                finally:
+                    host.close(); agent.close()
+    finally:
+        shell(f"am force-stop {TREE}")
+
+
 # ---------------------------------------------------------------- startup
 
 def device_points(log_text, package):
@@ -522,7 +571,7 @@ class Supervisor(EmulatorSupervisor):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
         OUT.mkdir(parents=True, exist_ok=True)
-        for name in ("agentm", "agent", "bigtree", "fixture"):
+        for name in ("agentm", "agentr", "agent", "bigtree", "fixture"):
             adb("install", "-r", str(BUILT / f"{name}.apk"))
         time.sleep(20)  # late boot work
         workers = []
@@ -531,7 +580,7 @@ class Supervisor(EmulatorSupervisor):
             for worker in workers: worker.start()
         load = os.getloadavg()
         try:
-            {"logs": logs_suite, "install": install_suite, "install-load": install_suite, "screenshot": screenshot_suite, "startup": startup_suite, "snapshot-scale": scale_suite,
+            {"logs": logs_suite, "install": install_suite, "install-load": install_suite, "screenshot": screenshot_suite, "startup": startup_suite, "snapshot-scale": scale_suite, "debuggable": debuggable_suite, "debuggable-load": debuggable_suite,
              "snapshot-grid": lambda: snapshot_suite("grid"), "snapshot-scroll": lambda: snapshot_suite("scroll")}[SUITE]()
         except Exception:
             problems.append(traceback.format_exc()[-3000:]); traceback.print_exc()
