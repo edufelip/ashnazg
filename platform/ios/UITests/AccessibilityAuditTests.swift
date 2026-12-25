@@ -7,6 +7,10 @@ import XCTest
 final class AccessibilityAuditTests: XCTestCase {
     private static let labelRule = "sufficientElementDescription"
     private static let maxFindings = 100
+    /// Apple stops an audit after about 15 seconds and throws this error without a
+    /// result. A busy Mac can need longer, so only this error is worth another try.
+    private static let unfinished = (domain: "com.apple.xcode.xctest.accessibilityAudit", code: -56)
+    private static let maxAttempts = 3
     /// Named one by one, not `.all`: a type added by a later Xcode must not be
     /// covered silently, and the report has to say which rules were requested.
     private static let rules: [(name: String, type: XCUIAccessibilityAuditType)] = [
@@ -81,13 +85,27 @@ final class AccessibilityAuditTests: XCTestCase {
 
         var findings: [Finding] = []
         let requested = Self.rules.reduce(into: XCUIAccessibilityAuditType()) { $0.formUnion($1.type) }
-        try app.performAccessibilityAudit(for: requested) { issue in
-            guard let rule = Self.rules.first(where: { $0.type == issue.auditType }) else {
-                throw UnknownAuditType(rawValue: UInt64(issue.auditType.rawValue))
+        for attempt in 1...Self.maxAttempts {
+            // An audit that did not finish may already have reported some issues.
+            findings = []
+            do {
+                try app.performAccessibilityAudit(for: requested) { issue in
+                    guard let rule = Self.rules.first(where: { $0.type == issue.auditType }) else {
+                        throw UnknownAuditType(rawValue: UInt64(issue.auditType.rawValue))
+                    }
+                    findings.append(Finding(rule: rule.name, target: Self.alias(issue.element)))
+                    // True tells XCTest the issue is handled, so it does not fail the test here.
+                    return true
+                }
+                break
+            } catch let error as NSError
+                where error.domain == Self.unfinished.domain && error.code == Self.unfinished.code
+                && attempt < Self.maxAttempts
+            {
+                XCTContext.runActivity(
+                    named: "Audit attempt \(attempt) of \(Self.maxAttempts) did not finish"
+                ) { _ in }
             }
-            findings.append(Finding(rule: rule.name, target: Self.alias(issue.element)))
-            // True tells XCTest the issue is handled, so it does not fail the test here.
-            return true
         }
         // Reached only if the audit finished: a thrown error leaves no report at all.
         try attach(findings, screen: screen, variant: variant)
