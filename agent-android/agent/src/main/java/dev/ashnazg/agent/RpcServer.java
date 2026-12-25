@@ -78,16 +78,36 @@ final class RpcServer implements Closeable {
                     if (deadline != null) deadline.cancel(false);
                 }
                 if (line == null) break;
+                long b0 = Bench.now();
                 JSONObject response = dispatch(line);
+                boolean timed = !line.contains("\"bench");
+                if (timed) Bench.add("dispatch", b0);
                 if (response != null) {
-                    byte[] bytes = (response.toString() + "\n").getBytes(StandardCharsets.UTF_8);
+                    b0 = Bench.now();
+                    String spliced = Bench.splice ? splice(response) : null;
+                    byte[] bytes = spliced != null ? spliced.getBytes(StandardCharsets.ISO_8859_1) : (response.toString() + "\n").getBytes(StandardCharsets.UTF_8);
                     if (bytes.length > MAX_MESSAGE) bytes = (error(response.opt("id"), -32000, "response exceeds 8 MiB").toString() + "\n").getBytes(StandardCharsets.UTF_8);
+                    if (timed) Bench.add("json", b0); b0 = Bench.now();
                     connection.getOutputStream().write(bytes);
                     connection.getOutputStream().flush();
+                    if (timed) Bench.add("write", b0);
                 }
             }
         } catch (IOException e) { if (!closed.get()) Log.w(TAG, "RPC connection ended: " + e.getMessage()); }
         finally { activeSockets.remove(socket); }
+    }
+
+    /** Prototype: base64 needs no JSON escaping, so splice it into the serialized rest. */
+    private static String splice(JSONObject response) {
+        JSONObject result = response.optJSONObject("result");
+        String data = result == null ? null : result.optString("data", null);
+        if (data == null) return null;
+        try {
+            result.put("data", "");
+            String shell = response.toString(), key = "\"data\":\"";
+            int at = shell.indexOf(key) + key.length();
+            return new StringBuilder(shell.length() + data.length() + 1).append(shell, 0, at).append(data).append(shell, at, shell.length()).append('\n').toString();
+        } catch (JSONException e) { return null; }
     }
 
     JSONObject dispatch(String raw) {
@@ -138,6 +158,20 @@ final class RpcServer implements Closeable {
     private JSONObject invoke(String method, JSONObject params, DispatchProgress progress) throws Exception {
         switch (method) {
             case "ping": return new JSONObject().put("version", "0.1.0").put("apiLevel", Build.VERSION.SDK_INT);
+            case "bench": {
+                JSONObject d = Bench.drain(); Bench.flags = params.optInt("flags", Bench.flags);
+                Bench.enc = params.optString("enc", Bench.enc); Bench.cropFirst = params.optBoolean("cropFirst", Bench.cropFirst);
+                Bench.splice = params.optBoolean("splice", Bench.splice); return d;
+            }
+            case "bench_tags": {
+                org.json.JSONArray lines = params.getJSONArray("lines"), different = new org.json.JSONArray();
+                for (int i = 0; i < lines.length(); i++) {
+                    String text = lines.getString(i), a = LogLine.tag(text), b = FastLogLine.tag(text);
+                    if (!java.util.Objects.equals(a, b)) different.put(new JSONObject().put("line", text).put("base", a == null ? JSONObject.NULL : a).put("fix", b == null ? JSONObject.NULL : b));
+                }
+                return new JSONObject().put("checked", lines.length()).put("different", different);
+            }
+            case "bench_clear": ui.benchClear(); return new JSONObject();
             case "scope_foreground": return ui.scopeForeground(params);
             case "scoped_ui_snapshot": return ui.scopedSnapshot(params);
             case "scoped_ui_act": return ui.scopedAct(params, progress);

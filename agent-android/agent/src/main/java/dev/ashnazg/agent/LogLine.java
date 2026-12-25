@@ -16,7 +16,7 @@ final class LogLine {
         } catch (RuntimeException e) { return 0; }
     }
 
-    private static String tag(String line) {
+    static String tag(String line) {
         String[] fields = line.trim().split("\\s+", 6);
         if (fields.length < 5) return null;
         String priority = fields[3];

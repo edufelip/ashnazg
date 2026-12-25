@@ -110,14 +110,18 @@ final class UiController {
         finally { phase.close(); }
         JSONObject result = snap.json;
         JSONArray fullNodes = result.getJSONArray("nodes");
+        long b0 = Bench.now();
         if (since != null) result = withDiff(result, snap, since, includeInvisible);
         if (trace != null) result.put("trace", trace.toJson());
+        Bench.add("diff", b0); b0 = Bench.now();
+        try {
         if (maxBytes != null && (since != null || trace != null)
                 && SnapshotBudget.fitResponse(result, fullNodes, maxBytes)) {
             snap.truncated = true;
             snap.budgetLimited = true;
             remember(snap, includeInvisible);
         }
+        } finally { Bench.add("fit", b0); }
         return result;
     }
 
@@ -379,7 +383,9 @@ final class UiController {
         String format = stringParam(params, "format", "webp").toLowerCase(Locale.ROOT);
         if (!format.equals("webp") && !format.equals("png")) throw new IllegalArgumentException("format must be webp or png");
         boolean overlay = booleanParam(params, "somOverlay", false);
+        long t0 = Bench.now();
         Snapshot snap = capture(false);
+        t0 = lap("shot.snapshot", t0);
         JSONObject cropJson = params.optJSONObject("crop");
         SelectorResolver.Target cropTarget = null;
         Rect observedBounds = null;
@@ -392,43 +398,68 @@ final class UiController {
             observedBounds = stabilizeBounds(record, SystemClock.elapsedRealtime() + 2000);
             if (observedBounds.isEmpty()) throw new IllegalStateException("target has no actionable bounds");
         }
+        t0 = lap("shot.stabilize", t0);
         boolean traceRequested = booleanParam(params, "trace", false);
         PhaseTrace trace = traceRequested ? new PhaseTrace(SystemClock::elapsedRealtimeNanos) : null;
         PhaseTrace.Scope capturePhase = beginPhase(trace, "screenshot.capture");
         Bitmap bitmap = automation.takeScreenshot();
         capturePhase.close();
+        t0 = lap("shot.takeScreenshot", t0);
         if (bitmap == null) throw new IllegalStateException("UiAutomation.takeScreenshot returned no image");
         int width = bitmap.getWidth(), height = bitmap.getHeight();
-        if (overlay) {
+        if (overlay && !(Bench.cropFirst && observedBounds != null)) {
             Bitmap mutable = bitmap.copy(Bitmap.Config.ARGB_8888, true);
             bitmap.recycle();
             if (mutable == null) throw new IllegalStateException("could not create mutable screenshot for overlay");
             bitmap = mutable;
         }
+        t0 = lap("shot.overlayCopy", t0);
         JSONArray marks = new JSONArray();
-        if (overlay) drawOverlay(bitmap, snap, marks);
+        if (overlay && !(Bench.cropFirst && observedBounds != null)) drawOverlay(bitmap, snap, marks);
+        t0 = lap("shot.overlayDraw", t0);
         Rect cropRect = null;
         if (observedBounds != null) {
             cropRect = FrameCrop.around(observedBounds, paddingPx, width, height);
             Bitmap cropped = Bitmap.createBitmap(bitmap, cropRect.left, cropRect.top, cropRect.width(), cropRect.height());
             bitmap.recycle();
             bitmap = cropped;
+            if (overlay && Bench.cropFirst) {
+                Bitmap mutable = cropped.copy(Bitmap.Config.ARGB_8888, true);
+                cropped.recycle();
+                bitmap = mutable;
+                drawOverlay(bitmap, snap, marks, cropRect.left, cropRect.top);
+            }
             width = cropRect.width();
             height = cropRect.height();
         }
+        t0 = lap("shot.crop", t0);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Bitmap.CompressFormat compression = format.equals("png") ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.WEBP_LOSSY;
         PhaseTrace.Scope encodePhase = beginPhase(trace, "screenshot.encode");
-        if (!bitmap.compress(compression, format.equals("png") ? 100 : 82, out)) throw new IllegalStateException("screenshot encoding failed");
+        byte[] image = benchEncode(bitmap, compression, format, out);
         encodePhase.close();
         bitmap.recycle();
+        t0 = lap("shot.encode", t0);
         String mime = format.equals("png") ? "image/png" : "image/webp";
-        JSONObject response = new JSONObject().put("mimeType", mime).put("data", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+        String base64 = Base64.encodeToString(image, Base64.NO_WRAP);
+        lap("shot.base64", t0);
+        JSONObject response = new JSONObject().put("mimeType", mime).put("data", base64)
                 .put("snapshotId", snap.id).put("marks", marks).put("width", width).put("height", height);
         if (cropRect != null) response.put("frameId", nextFrameId.incrementAndGet())
                 .put("cropRect", new JSONArray().put(cropRect.left).put(cropRect.top).put(cropRect.right).put(cropRect.bottom));
         if (trace != null) response.put("trace", trace.toJson());
         return response;
+    }
+
+    private static long lap(String name, long since) { Bench.add(name, since); return Bench.now(); }
+
+    private static byte[] benchEncode(Bitmap b, Bitmap.CompressFormat shipped, String format, ByteArrayOutputStream out) throws Exception {
+        String[] a = Bench.enc.split(":");
+        if (a[0].equals("pngfast")) return FastPng.encode(b, Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]));
+        boolean jpeg = a[0].equals("jpeg");
+        if (!b.compress(jpeg ? Bitmap.CompressFormat.JPEG : shipped, jpeg ? Integer.parseInt(a[1]) : format.equals("png") ? 100 : 82, out))
+            throw new IllegalStateException("screenshot encoding failed");
+        return out.toByteArray();
     }
 
     JSONObject logs(JSONObject params) throws JSONException {
@@ -438,14 +469,19 @@ final class UiController {
         long since = longParam(params, "sinceMs", 0);
         if (since < 0) throw new IllegalArgumentException("sinceMs must be nonnegative");
         JSONArray lines = new JSONArray();
-        synchronized (logLock) {
-            for (String line : logRing) {
+        long logsBegan = Bench.now();
+        try { synchronized (logLock) {
+            if (Bench.on(8)) for (String line : logRing) {
+                if (since > 0 && LogLine.timestampMs(line) < since) continue;
+                if (tagFilter != null && !FastLogLine.matchesTag(line, tagFilter)) continue;
+                lines.put(line);
+            } else for (String line : logRing) {
                 if (tagFilter != null && !LogLine.matchesTag(line, tagFilter)) continue;
                 if (since > 0 && LogLine.timestampMs(line) < since) continue;
                 lines.put(line);
             }
             return new JSONObject().put("lines", lines).put("truncated", logTruncated);
-        }
+        } } finally { Bench.add("filter", logsBegan); }
     }
 
     private Snapshot capture(boolean includeInvisible) throws JSONException {
@@ -478,17 +514,25 @@ final class UiController {
         }
     }
 
+    synchronized void benchClear() { automation.clearCache(); }
+
     private Snapshot capture(boolean includeInvisible, Long maxBytes, boolean keyed) throws JSONException {
         invalidateExploration();
+        long b0 = Bench.now();
         releaseCurrent();
+        Bench.add("release", b0); b0 = Bench.now();
         int id = nextSnapshotId++;
         Snapshot snap = new Snapshot(id);
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) throw new NoActiveWindowException();
+        Bench.add("root", b0); b0 = Bench.now();
         walk(root, 0, snap, includeInvisible, 0, "0", null, -1);
         root.recycle();
+        Bench.add("walk", b0); Bench.addNanos("walk.getChild", snap.childNanos); Bench.addNanos("visited", snap.visited * 1000000L); b0 = Bench.now();
         snap.json = toJson(snap, maxBytes, keyed);
+        Bench.add("toJson", b0); b0 = Bench.now();
         remember(snap, includeInvisible);
+        Bench.add("remember", b0);
         current = snap;
         return snap;
     }
@@ -524,7 +568,7 @@ final class UiController {
             if (scopedPackage != null
                     && (!scopedPackage.equals(packageName) || node.getWindowId() != scopedWindowId))
                 throw new IllegalStateException("foreground scope changed");
-            AccessibilityNodeInfo retained = AccessibilityNodeInfo.obtain(node);
+            AccessibilityNodeInfo retained = Bench.on(2) ? node : AccessibilityNodeInfo.obtain(node);
             Record record = new Record(nodeId, viewId, composeTestTag, text, role(node, editable), packageName, rect, enabled, node.isFocused(), clickable,
                     editable, password, node.isCheckable(), node.isChecked(), node.isSelected(), node.isScrollable(), node.isLongClickable(),
                     hint, contentDescription, retained, parentId, node.getWindowId(), path);
@@ -532,7 +576,9 @@ final class UiController {
             semanticParent = nodeId;
         }
         for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
+            long childBegan = Bench.now();
+            AccessibilityNodeInfo child = Bench.on(1) ? node.getChild(i, AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_DEPTH_FIRST) : node.getChild(i);
+            snap.childNanos += Bench.now() - childBegan;
             if (child != null) {
                 try {
                     walk(child, depth + 1, snap, includeInvisible, semanticParent, path + "/" + i,
@@ -602,9 +648,36 @@ final class UiController {
             nodes.put(item);
         }
         JSONObject result = snapshotJson(snap, nodes, budget);
-        if (budget != null) {
+        if (budget != null && Bench.on(4)) {
+            // Node bytes are already known. Only the envelope changes between passes.
+            int nodeBytes = budget.usedBytes();
+            JSONArray none = new JSONArray();
             while (true) {
+                long bs = Bench.now();
+                int encodedBytes = snapshotJson(snap, none, budget).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+                        + nodeBytes + Math.max(0, nodes.length() - 1);
+                Bench.add("trimPass", bs);
+                if (budget.responseFits(encodedBytes)) {
+                    int finalBytes = snapshotJson(snap, none, budget).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+                            + nodeBytes + Math.max(0, nodes.length() - 1);
+                    if (budget.responseFits(finalBytes) && finalBytes == encodedBytes) {
+                        result = snapshotJson(snap, nodes, budget);
+                        break;
+                    }
+                    continue;
+                }
+                if (!budget.removeLastNode())
+                    throw new IllegalStateException("snapshot response envelope exceeds maxBytes");
+                nodeBytes = budget.usedBytes();
+                nodes.remove(nodes.length() - 1);
+                snap.truncated = true;
+            }
+            snap.budgetLimited = budget.truncated();
+        } else if (budget != null) {
+            while (true) {
+                long bs = Bench.now();
                 int encodedBytes = result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                Bench.add("trimPass", bs);
                 if (budget.responseFits(encodedBytes)) {
                     JSONObject finalResult = snapshotJson(snap, nodes, budget);
                     int finalBytes = finalResult.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
@@ -1298,8 +1371,11 @@ final class UiController {
         return full;
     }
 
-    private void drawOverlay(Bitmap bitmap, Snapshot snap, JSONArray marks) throws JSONException {
+    private void drawOverlay(Bitmap bitmap, Snapshot snap, JSONArray marks) throws JSONException { drawOverlay(bitmap, snap, marks, 0, 0); }
+
+    private void drawOverlay(Bitmap bitmap, Snapshot snap, JSONArray marks, int left, int top) throws JSONException {
         Canvas canvas = new Canvas(bitmap);
+        canvas.translate(-left, -top);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG); paint.setColor(Color.MAGENTA); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(3);
         Paint label = new Paint(Paint.ANTI_ALIAS_FLAG); label.setColor(Color.WHITE); label.setTextSize(24); label.setTypeface(Typeface.DEFAULT_BOLD);
         Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG); fill.setColor(0xCCAA00AA); fill.setStyle(Paint.Style.FILL);
@@ -1383,7 +1459,7 @@ final class UiController {
 
     private void releaseCurrent() { if (current != null) { for (Record record : current.records) record.node.recycle(); current = null; } }
     private static final class Snapshot {
-        final int id; final List<Record> records = new ArrayList<>(); int visited; int windowId = -1; boolean truncated; boolean budgetLimited; JSONObject json;
+        final int id; final List<Record> records = new ArrayList<>(); int visited; int windowId = -1; boolean truncated; boolean budgetLimited; JSONObject json; long childNanos;
         Snapshot(int id) { this.id = id; }
     }
     private static final class ExploreObservation {
