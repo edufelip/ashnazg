@@ -589,21 +589,43 @@ class ReviewTests(unittest.TestCase):
                      'apply { if (ci) plugin("team.dev") }', 'apply { plugin("a.b"); if (ci) { plugin("team.dev") } }',
                      'project.apply { listOf("team.dev").forEach { plugin(it) } }', "(project).apply(common)", "(this as Project).apply(common)",
                      'findProject(":mobile")?.apply(common)', "requireNotNull(project).apply(common)",
-                     "sub.apply(common)", "project!!.apply(common)", 'requireNotNull(project) { "msg" }.apply(common)'):
+                     "sub.apply(common)", "project!!.apply(common)", 'requireNotNull(project) { "msg" }.apply(common)',
+                     "(project!!).apply(common)", "(project as Project?)?.apply(common)", 'requireNotNull(project, { "msg" }).apply(common)',
+                     "project.also { println(it) }.apply(common)", "apply { type(DevPlugin::class.java) }", "apply { if (ci) type(DevPlugin::class.java) }",
+                     "(project.plugins).apply(common)", "project.getPlugins().apply(DevPlugin::class.java)", "DevPlugin().apply(project)",
+                     "if (ci) DevPlugin().apply(this)", 'listOf("team.dev").forEach(pluginManager::apply)', "val add = project.pluginManager::apply"):
             with self.subTest(tail=tail):
                 self.assertWithheld(outcome(tail), "computed_value", ("variants",))
         for tail in ("if (ci) apply common", "if (ci) apply(common)", "def p = apply(common)", "apply { if (ci) plugin 'team.dev' }",
-                     "apply { ['team.dev'].each { plugin it } }"):
+                     "apply { ['team.dev'].each { plugin it } }", "apply { type DevPlugin }", "apply { it.type DevPlugin }",
+                     "project.getPlugins().apply(DevPlugin)", "new DevPlugin().apply(project)", "new DevPlugin().apply project",
+                     "['team.dev'].each(pluginManager.&apply)"):
             with self.subTest(tail=tail):
                 self.assertWithheld(outcome(tail, kotlin=False), "computed_value", ("variants",))
+        for tail in ("project.getPluginManager().apply('team.dev')", "getPluginManager().apply('team.dev')", "(project.pluginManager).apply('team.dev')"):
+            with self.subTest(tail=tail):
+                self.assertWithheld(outcome(tail, kotlin=False), "project_plugin", ("variants",))
         # A variable or a method with this name applies nothing.
         for tail in ("val apply = true", "println(apply)", "class DevPlugin : Plugin<Project> { override fun apply(target: Project) { } }",
                      "tasks.jar.apply(common)", "(tasks.jar).apply(common)", 'tasks.named("jar").apply(common)',
-                     'tasks.jar.apply { if (ci) plugin("team.dev") }'):
+                     'tasks.jar.apply { if (ci) plugin("team.dev") }', 'kapt.apply { arguments { arg("plugin", "x") } }',
+                     'extra.apply { type = "x" }', 'extra.apply { println(type) }', "tasks.jar.also { println(it) }.apply(common)"):
             with self.subTest(tail=tail):
                 self.assertNotIn("computed_value", reasons(outcome(tail)))
-        # A script with many brackets is read to the end too.
-        self.assertIn("included_script", reasons(outcome("(" * 3_000 + "project" + ")" * 3_000 + ".apply { from(shared) }")))
+
+    def test_a_script_that_is_made_to_be_slow_is_refused_soon(self):
+        def outcome(tail):
+            return android(BASE, tail=tail, variant="debug", present=("gradlew", "buildSrc"))
+
+        self.assertIn("included_script", reasons(outcome("(" * 60 + "project" + ")" * 60 + ".apply { from(shared) }")))
+        started = time.monotonic()
+        for tail in ("(" * 60_000 + "project" + ")" * 60_000 + ".apply(common)", "[" * 60_000 + "]" * 60_000):
+            self.assertWithheld(outcome(tail), "build_script_syntax", ("variants",))
+        many = reasons(outcome("sub" + ".apply(x)" * 25_000))
+        self.assertLessEqual({"computed_value", "included_script"}, many)
+        for tail in ("project" + "!" * 200_000 + ".apply(common)", "(project)" * 25_000 + ".apply(common)"):
+            self.assertIn("computed_value", reasons(outcome(tail)))
+        self.assertLess(time.monotonic() - started, 30)
 
     def test_plugins_applied_through_the_project(self):
         for tail in ("project.apply { plugin 'team.flavors' }", "project.apply plugin: 'team.flavors'"):
