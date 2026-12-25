@@ -62,10 +62,7 @@ jobs:
         with:
           shared-key: host-release
       - name: Build host and Android agent/framework fixtures
-        run: |
-          cargo build --release --locked
-          python3 scripts/ci_gradle.py --workdir agent-android -- test lint assembleDebug
-          python3 scripts/ci_gradle.py --workdir fixtures -- :compose:assembleDebug :reactnative:assembleDebug
+        run: scripts/ci_build_all.sh test lint assembleDebug
       - name: Run complete integration and 100-sample benchmark in ReDroid
         uses: ./
         with:

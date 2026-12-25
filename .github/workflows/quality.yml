@@ -118,12 +118,8 @@ jobs:
       - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
         with:
           shared-key: host-release
-      - name: Build host
-        run: cargo build --release --locked
-      - name: Build agent and real Compose/RN fixtures
-        run: |
-          python3 scripts/ci_gradle.py --workdir agent-android -- assembleDebug
-          python3 scripts/ci_gradle.py --workdir fixtures -- :compose:assembleDebug :reactnative:assembleDebug
+      - name: Build host, agent and real Compose/RN fixtures
+        run: scripts/ci_build_all.sh assembleDebug
       - name: Stop build Gradle daemons and record runner headroom
         run: |
           (cd agent-android && ./gradlew --stop)

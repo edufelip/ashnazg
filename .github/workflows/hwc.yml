@@ -59,7 +59,7 @@ jobs:
                   paths = result.stdout.splitlines()
                   exact = {
                       '.github/workflows/hwc.yml', '.github/workflows/quality.yml',
-                      'scripts/build_hwc.sh', 'scripts/build_hwc_image.py',
+                      'scripts/build_hwc.sh', 'scripts/build_hwc_image.py', 'scripts/ci_build_all.sh',
                       'scripts/build_display_probe.sh', 'tests/test_display_probe.py',
                       'scripts/build_android_image.py', 'scripts/redroid_action.sh',
                       'scripts/harness.py', 'scripts/hwc_acceptance.py',
@@ -145,10 +145,7 @@ jobs:
         with:
           shared-key: host-release
       - name: Build host, APKs and framework fixtures
-        run: |
-          cargo build --release --locked
-          python3 scripts/ci_gradle.py --workdir agent-android -- test lint assembleDebug
-          python3 scripts/ci_gradle.py --workdir fixtures -- :compose:assembleDebug :reactnative:assembleDebug
+        run: scripts/ci_build_all.sh test lint assembleDebug
       - name: Build the experimental framework display-policy probe
         run: scripts/build_display_probe.sh --output artifacts/hwc/display-probe.jar
       - name: Build local experimental HWC image
