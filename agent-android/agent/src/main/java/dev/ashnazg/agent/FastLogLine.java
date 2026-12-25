@@ -1,6 +1,6 @@
 package dev.ashnazg.agent;
 
-/** Prototype tag parser, copied unchanged from the patch under test. */
+/** Prototype tag parser. isSpace covers the Unicode White_Space set, which is what \\s matches on Android. */
 final class FastLogLine {
     private FastLogLine() {}
 
@@ -25,7 +25,10 @@ final class FastLogLine {
         return null;
     }
 
-    private static boolean isSpace(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
+    private static boolean isSpace(char c) {
+        return c == ' ' || (c >= '\t' && c <= '\r') || (c >= 0x85 && (c == 0x85 || c == 0xA0 || c == 0x1680
+                || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000));
+    }
 
     private static String tag(String priority, String rawTag) {
         if (priority.length() != 1 || !"VDIWEF".contains(priority)) {

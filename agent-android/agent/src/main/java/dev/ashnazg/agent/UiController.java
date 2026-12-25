@@ -528,7 +528,7 @@ final class UiController {
         Bench.add("root", b0); b0 = Bench.now();
         walk(root, 0, snap, includeInvisible, 0, "0", null, -1);
         root.recycle();
-        Bench.add("walk", b0); Bench.addNanos("walk.getChild", snap.childNanos); Bench.addNanos("visited", snap.visited * 1000000L); b0 = Bench.now();
+        Bench.add("walk", b0); Bench.addNanos("walk.getChild", snap.childNanos); Bench.addNanos("walk.getChild over 0.2 ms", snap.slowNanos); Bench.addNanos("count over 0.2 ms", snap.slowCount * 1000000L); Bench.addNanos("visited", snap.visited * 1000000L); b0 = Bench.now();
         snap.json = toJson(snap, maxBytes, keyed);
         Bench.add("toJson", b0); b0 = Bench.now();
         remember(snap, includeInvisible);
@@ -578,7 +578,9 @@ final class UiController {
         for (int i = 0; i < node.getChildCount(); i++) {
             long childBegan = Bench.now();
             AccessibilityNodeInfo child = Bench.on(1) ? node.getChild(i, AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_DEPTH_FIRST) : node.getChild(i);
-            snap.childNanos += Bench.now() - childBegan;
+            childBegan = Bench.now() - childBegan;
+            snap.childNanos += childBegan;
+            if (childBegan > 200000) { snap.slowNanos += childBegan; snap.slowCount++; }
             if (child != null) {
                 try {
                     walk(child, depth + 1, snap, includeInvisible, semanticParent, path + "/" + i,
@@ -1459,7 +1461,7 @@ final class UiController {
 
     private void releaseCurrent() { if (current != null) { for (Record record : current.records) record.node.recycle(); current = null; } }
     private static final class Snapshot {
-        final int id; final List<Record> records = new ArrayList<>(); int visited; int windowId = -1; boolean truncated; boolean budgetLimited; JSONObject json; long childNanos;
+        final int id; final List<Record> records = new ArrayList<>(); int visited; int windowId = -1; boolean truncated; boolean budgetLimited; JSONObject json; long childNanos, slowNanos, slowCount;
         Snapshot(int id) { this.id = id; }
     }
     private static final class ExploreObservation {
