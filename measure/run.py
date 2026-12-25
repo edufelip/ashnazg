@@ -52,7 +52,7 @@ class Harness(DeviceHarness):
             except Exception as exc:
                 error = exc
                 time.sleep(0.2)
-        raise RuntimeError(f"agent not ready: {error}")
+        raise RuntimeError(f"agent not ready: {error}; {self.instrumentation_output()[-200:]}")
 
     def stop(self):
         self.adb_cmd("shell", "am", "force-stop", self.package, check=False)
@@ -298,6 +298,8 @@ class Supervisor(EmulatorSupervisor):
                     break
                 for arm in (ARMS if index % 2 == 0 else ARMS[::-1]):
                     one_block(self.serial, arm, index)
+                if not rows:
+                    break  # neither arm produced a sample, so more pairs would not either
                 longest = max(longest, time.monotonic() - pair_began)
         finally:
             for worker in workers:

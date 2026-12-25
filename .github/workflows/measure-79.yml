@@ -48,11 +48,18 @@ jobs:
           for arm in base fix; do
             sed -i "s/applicationId 'dev.ashnazg.agent'/applicationId 'dev.ashnazg.swt${arm:0:1}'/" arms/$arm/agent-android/agent/build.gradle
             grep -q "dev.ashnazg.swt${arm:0:1}" arms/$arm/agent-android/agent/build.gradle
+            # The manifest names the target package and a class relative to the application ID; point both at this copy.
+            sed -i "s/android:targetPackage=\"dev.ashnazg.agent\"/android:targetPackage=\"dev.ashnazg.swt${arm:0:1}\"/; s/android:name=\"\.AgentInstrumentation\"/android:name=\"dev.ashnazg.agent.AgentInstrumentation\"/" arms/$arm/agent-android/agent/src/main/AndroidManifest.xml
           done
           echo "include ':probe'; project(':probe').projectDir = new File('$GITHUB_WORKSPACE/measure/probe')" >> arms/fix/agent-android/settings.gradle
           python3 scripts/ci_gradle.py --workdir arms/base/agent-android -- :agent:assembleDebug
           python3 scripts/ci_gradle.py --workdir arms/fix/agent-android -- :agent:assembleDebug :probe:assembleDebug
           for arm in base fix; do cp arms/$arm/agent-android/agent/build/outputs/apk/debug/agent-debug.apk out/$arm.apk; done
+          for arm in base fix; do
+            "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump xmltree --file AndroidManifest.xml out/$arm.apk > manifest.txt
+            grep -q "targetPackage.*\"dev.ashnazg.swt${arm:0:1}\"" manifest.txt
+            grep -q "\"dev.ashnazg.agent.AgentInstrumentation\"" manifest.txt
+          done
           cp measure/probe/build/outputs/apk/debug/probe-debug.apk out/probe.apk
           cp arms/fix/target/release/ashnazg out/ashnazg
           python3 - <<'PY'
