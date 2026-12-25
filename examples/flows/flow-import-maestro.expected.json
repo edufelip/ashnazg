@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "case_id": "parcels.add",
+  "requires": ["ui.tree", "ui.tap", "ui.text", "ui.screenshot"],
+  "steps": [
+    {"id": "step-001", "op": "assert_visible", "target": {"testId": "parcel_list"}, "timeout_ms": 7000},
+    {"id": "step-002", "op": "tap", "target": {"testId": "parcel_add"}, "timeout_ms": 17000},
+    {"id": "step-003", "op": "text", "target": {"testId": "parcel_label"}, "value": "Blue box", "timeout_ms": 17000},
+    {"id": "step-005", "op": "tap", "target": {"text": "Save parcel"}, "timeout_ms": 17000},
+    {"id": "step-006", "op": "assert_text", "target": {"testId": "parcel_status"}, "equals": "Saved", "timeout_ms": 7000},
+    {"id": "step-007", "op": "screenshot", "name": "parcel-saved"}
+  ]
+}

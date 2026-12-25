@@ -1,0 +1,26 @@
+{
+  "project-profile-expo": {
+    "module": ":app",
+    "cwd": "android",
+    "targets": {
+      "previewDebug": ["com.example.fieldnotes.preview", "com.example.fieldnotes.MainActivity"],
+      "previewRelease": ["com.example.fieldnotes.preview", "com.example.fieldnotes.MainActivity"],
+      "shopDebug": ["com.example.fieldnotes", "com.example.fieldnotes.MainActivity"],
+      "shopRelease": ["com.example.fieldnotes", "com.example.fieldnotes.MainActivity"]
+    }
+  },
+  "project-profile-gradle": {
+    "module": ":mobile",
+    "cwd": ".",
+    "targets": {
+      "northLiveDebug": ["com.example.parcels.debug", "com.example.parcels.ui.Rounds"],
+      "northLiveRelease": ["com.example.parcels", "com.example.parcels.ui.Rounds"],
+      "northTrialDebug": ["com.example.parcels.trial.debug", "com.example.parcels.ui.Rounds"],
+      "northTrialRelease": ["com.example.parcels.trial", "com.example.parcels.ui.Rounds"],
+      "southLiveDebug": ["org.example.southparcels.debug", "com.example.parcels.ui.Rounds"],
+      "southLiveRelease": ["org.example.southparcels", "com.example.parcels.ui.Rounds"],
+      "southTrialDebug": ["org.example.southparcels.trial.debug", "com.example.parcels.ui.Rounds"],
+      "southTrialRelease": ["org.example.southparcels.trial", "com.example.parcels.ui.Rounds"]
+    }
+  }
+}

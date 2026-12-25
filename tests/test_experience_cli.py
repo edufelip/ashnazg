@@ -99,6 +99,28 @@ class ExperienceCliTests(unittest.TestCase):
                     self.assertEqual(json.loads(errors.getvalue())["error"],
                                      f"invalid {command} request")
 
+    def test_adoption_commands_map_outcomes_to_exit_codes_and_save_only_complete_results(self):
+        maestro = ["--from", "maestro-yaml", "--source-version", "2.14.0", "--case-id", "parcels.add"]
+        cases = [
+            (["project-profile", "examples/adoption/project-profile-gradle", "--variant", "northTrialDebug"], 0, "inputs"),
+            (["project-profile", "examples/adoption/project-profile-expo"], 1, None),
+            (["import-flow", "examples/flows/flow-import-maestro.yaml", *maestro], 0, "steps"),
+            (["import-flow", "examples/flows/flow-import-blocked.yaml", *maestro], 1, None),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            for number, (arguments, code, key) in enumerate(cases):
+                target = Path(directory) / f"{number}.json"
+                with self.subTest(arguments=arguments), contextlib.redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(main([*arguments, "--out", str(target)]), code)
+                    self.assertEqual(json.loads(output.getvalue())["outcome"] == "passed", code == 0)
+                    self.assertEqual(target.exists(), code == 0)
+                if key is not None:
+                    before = target.read_bytes()
+                    self.assertIn(key, json.loads(before))
+                    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                        self.assertEqual(main([*arguments, "--out", str(target)]), 2)
+                    self.assertEqual(target.read_bytes(), before)
+
     def test_ci_planning_commands_reject_a_fifo_without_waiting(self):
         with tempfile.TemporaryDirectory() as directory:
             fifo = Path(directory) / "request.json"
