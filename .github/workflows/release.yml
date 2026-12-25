@@ -176,7 +176,7 @@ jobs:
         with:
           ref: ${{ needs.validate-source.outputs.source_sha }}
       # Pull requests only rehearse packaging. A real candidate always compiles from scratch.
-      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: github.event_name == 'pull_request'
         with:
           shared-key: release-rehearsal
