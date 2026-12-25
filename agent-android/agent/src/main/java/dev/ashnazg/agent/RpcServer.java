@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 final class RpcServer implements Closeable {
     private static final String TAG = "AshnazgAgent";
     private static final int MAX_MESSAGE = 8 * 1024 * 1024;
+    static final String RESPONSE_TOO_LARGE = "response exceeds 8 MiB";
     private static final int IDLE_TIMEOUT_MS = 120000;
     private static final int FRAME_TIMEOUT_SECONDS = 30;
     private static final long SHUTDOWN_TIMEOUT_MS = 2000;
@@ -81,13 +82,25 @@ final class RpcServer implements Closeable {
                 JSONObject response = dispatch(line);
                 if (response != null) {
                     byte[] bytes = (response.toString() + "\n").getBytes(StandardCharsets.UTF_8);
-                    if (bytes.length > MAX_MESSAGE) bytes = (error(response.opt("id"), -32000, "response exceeds 8 MiB").toString() + "\n").getBytes(StandardCharsets.UTF_8);
+                    if (bytes.length > MAX_MESSAGE) bytes = (error(response.opt("id"), -32000, RESPONSE_TOO_LARGE).toString() + "\n").getBytes(StandardCharsets.UTF_8);
                     connection.getOutputStream().write(bytes);
                     connection.getOutputStream().flush();
                 }
             }
         } catch (IOException e) { if (!closed.get()) Log.w(TAG, "RPC connection ended: " + e.getMessage()); }
         finally { activeSockets.remove(socket); }
+    }
+
+    /** No larger image can fit in a response, whatever else the response holds. */
+    static int largestImageBytes() { return MAX_MESSAGE / 4 * 3; }
+
+    /**
+     * An image of this size still fits next to {@code marks} overlay marks. Base64 turns 3 bytes into 4
+     * characters and JSON escapes its slashes, about 1 in 64. A mark takes at most 96 characters; 64 KiB
+     * is kept for the other fields.
+     */
+    static int safeImageBytes(int marks) {
+        return (int) Math.max(0, (MAX_MESSAGE - 64 * 1024 - marks * 96L) * 64 / 65 / 4 * 3);
     }
 
     JSONObject dispatch(String raw) {
