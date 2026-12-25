@@ -629,7 +629,7 @@ class _Child:
         text = self.tail.decode("utf-8", "replace")
         if len(self.tail) >= 4 * MAX_OUTPUT_TAIL:  # The first line may be the end of one that names a password.
             text = text.partition("\n")[2]
-            blank = not re.sub(r"\x1b\[[0-9;]*m", "", text).strip()  # A color reset alone shows nothing.
+            blank = not re.sub(r"\x1b(?:\[[0-9;?]*[A-Za-z]|\([A-Z0-9])", "", text).strip()  # A terminal reset alone shows nothing.
             text = "[withheld: one line that is too long to check]" if blank else text
         return withhold_lines(text)[-MAX_OUTPUT_TAIL:]
 

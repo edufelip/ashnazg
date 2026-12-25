@@ -493,6 +493,8 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
                 for inner in rest[0]:
                     if _is(inner[0], "plugin"):
                         add(inner[0], inner[1:])
+                    elif _mentions(inner, "plugin"):  # apply { if (ci) plugin("x") }
+                        found.append((item, None, False))
             elif rest and not isinstance(rest[0], Block):
                 if _mentions(rest, "from"):  # apply(mapOf("from" to "x.gradle")) or apply to: project, from: 'x.gradle'
                     script.note(item, "included_script", FIELDS)
@@ -514,7 +516,7 @@ def _applies(statement: list, at: int) -> bool:
     """Tell a call such as ``if (x) apply(common)`` from a variable, a method or ``apply false``."""
     rest, before = statement[at + 1:], statement[at - 1]
     if _is(before, ".", "?."):
-        return at > 1 and _is(statement[at - 2], "this", "project", "rootProject")
+        return _on_a_project(statement[:at])
     if _is(before, "def", "fun", "void") or _is(rest[1] if _is(rest[0], "(") and len(rest) > 1 else rest[0], "false"):
         return False
     return rest[0].kind in {"id", "str"} or _is(rest[0], "(", "[")
@@ -525,16 +527,20 @@ _PROJECT_CALLS = {"evaluationDependsOn", "findProject", "getProject", "getRootPr
 
 def _is_a_project(items: list) -> bool:
     """Read an expression in brackets: ``(project)``, ``(this as Project)`` or ``requireNotNull(project)``."""
-    if not items or not _is(items[-1], ")"):
-        return bool(items) and _is(items[-1], "Project", "project", "rootProject", "this")
-    depth, start = 0, len(items)
-    while start and (depth or start == len(items)):
-        start -= 1
-        depth += _is(items[start], ")") - _is(items[start], "(")
-    name = items[start - 1] if start else None
-    if name is None or not isinstance(name, Token) or name.kind != "id" or _is(name, "requireNotNull", "checkNotNull", *_KEYWORDS):
-        return _is_a_project(items[start + 1:-1])
-    return _is(name, *_PROJECT_CALLS)
+    while items:
+        if isinstance(items[-1], Block):  # requireNotNull(project) { "message" }
+            items = items[:-1]
+        if not items or not _is(items[-1], ")"):
+            break
+        depth, start = 0, len(items)
+        while start and (depth or start == len(items)):
+            start -= 1
+            depth += _is(items[start], ")") - _is(items[start], "(")
+        name = items[start - 1] if start else None
+        if isinstance(name, Token) and name.kind == "id" and not _is(name, "requireNotNull", "checkNotNull", *_KEYWORDS):
+            return _is(name, *_PROJECT_CALLS)
+        items = items[start + 1:-1]
+    return bool(items) and _is(items[-1], "Project", "project", "rootProject", "this")
 
 
 def _on_a_project(before: list) -> bool:
@@ -545,9 +551,9 @@ def _on_a_project(before: list) -> bool:
     if not before or not _is(before[-1], ".", "?."):
         return True
     end = len(before) - 2
-    if end >= 0 and _is(before[end], ")"):
+    if end >= 0 and (_is(before[end], ")") or isinstance(before[end], Block)):
         return _is_a_project(before[:end + 1])
-    return end >= 0 and not isinstance(before[end], Block) and not _is(before[end], "distributions", "publishing", "tasks") and (
+    return end >= 0 and not _is(before[end], "distributions", "publishing", "tasks") and (
         end == 0 or not _is(before[end - 1], ".", "?.") or _is(before[end], "project", "rootProject"))
 
 

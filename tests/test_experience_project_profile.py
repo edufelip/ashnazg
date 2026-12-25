@@ -542,7 +542,7 @@ class ReviewTests(unittest.TestCase):
                      'publishing.apply { publications { create<MavenPublication>("x") { from(components["release"]) } } }',
                      'tasks.apply { register<Copy>("raw") { from("raw") } }', 'distributions.apply { main { contents { from("raw") } } }',
                      '(project.tasks.getByName("raw") as Copy).apply { from("raw") }', 'copySpec(project).apply { from("raw") }',
-                     "copySpec(project).apply { from(shared) }"):
+                     "copySpec(project).apply { from(shared) }", 'tasks.register<Copy>("raw") { into("x") }.apply { from("raw") }'):
             with self.subTest(tail=tail):
                 self.assertEqual((kotlin(tail)["outcome"], kotlin(tail)["review"]), ("passed", []))
         for tail in ('apply { from("more.gradle") }', 'project.apply { from("more.gradle") }', 'rootProject.apply { from("more.gradle") }',
@@ -560,7 +560,7 @@ class ReviewTests(unittest.TestCase):
                          "requireNotNull(project)", 'requireNotNull(findProject(":mobile"))', 'evaluationDependsOn(":mobile")', "(rootProject)")),
                      # The name of the script is computed, so only the receiver tells.
                      *(f"{project}.apply {{ from(shared) }}" for project in (
-                         'findProject(":mobile")?', "(project)", "(this as Project)", "requireNotNull(project)", 'evaluationDependsOn(":mobile")')),
+                         'findProject(":mobile")?', "(project)", "(this as Project)", "requireNotNull(project)", 'evaluationDependsOn(":mobile")', 'requireNotNull(project) { "msg" }')),
                      'lookup(":mobile").apply { from("more.gradle") }', 'lookup(":mobile").apply { from("more.gradle.kts") }'):
             with self.subTest(tail=tail):
                 self.assertIn("included_script", reasons(kotlin(tail)))
@@ -585,17 +585,25 @@ class ReviewTests(unittest.TestCase):
 
         for tail in ("apply<DevPlugin>()", "if (ci) apply<DevPlugin>()", "val p = apply<DevPlugin>()", "when { ci -> apply<DevPlugin>() }",
                      "if (ci) this.apply<DevPlugin>()", "this.apply<DevPlugin>()", "if (ci) project.apply<DevPlugin>()", "sub.apply<DevPlugin>()",
-                     "if (ci) { apply<DevPlugin>() }", "if (ci) apply(common)", "this.apply(common)"):
+                     "if (ci) { apply<DevPlugin>() }", "if (ci) apply(common)", "this.apply(common)",
+                     'apply { if (ci) plugin("team.dev") }', 'apply { plugin("a.b"); if (ci) { plugin("team.dev") } }',
+                     'project.apply { listOf("team.dev").forEach { plugin(it) } }', "(project).apply(common)", "(this as Project).apply(common)",
+                     'findProject(":mobile")?.apply(common)', "requireNotNull(project).apply(common)",
+                     "sub.apply(common)", "project!!.apply(common)", 'requireNotNull(project) { "msg" }.apply(common)'):
             with self.subTest(tail=tail):
                 self.assertWithheld(outcome(tail), "computed_value", ("variants",))
-        for tail in ("if (ci) apply common", "if (ci) apply(common)", "def p = apply(common)"):
+        for tail in ("if (ci) apply common", "if (ci) apply(common)", "def p = apply(common)", "apply { if (ci) plugin 'team.dev' }",
+                     "apply { ['team.dev'].each { plugin it } }"):
             with self.subTest(tail=tail):
                 self.assertWithheld(outcome(tail, kotlin=False), "computed_value", ("variants",))
         # A variable or a method with this name applies nothing.
         for tail in ("val apply = true", "println(apply)", "class DevPlugin : Plugin<Project> { override fun apply(target: Project) { } }",
-                     "tasks.jar.apply(common)"):
+                     "tasks.jar.apply(common)", "(tasks.jar).apply(common)", 'tasks.named("jar").apply(common)',
+                     'tasks.jar.apply { if (ci) plugin("team.dev") }'):
             with self.subTest(tail=tail):
                 self.assertNotIn("computed_value", reasons(outcome(tail)))
+        # A script with many brackets is read to the end too.
+        self.assertIn("included_script", reasons(outcome("(" * 3_000 + "project" + ")" * 3_000 + ".apply { from(shared) }")))
 
     def test_plugins_applied_through_the_project(self):
         for tail in ("project.apply { plugin 'team.flavors' }", "project.apply plugin: 'team.flavors'"):
