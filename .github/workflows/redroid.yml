@@ -61,6 +61,7 @@ jobs:
       - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
         with:
           shared-key: host-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build host and Android agent/framework fixtures
         run: scripts/ci_build_all.sh test lint assembleDebug
       - name: Run complete integration and 100-sample benchmark in ReDroid
