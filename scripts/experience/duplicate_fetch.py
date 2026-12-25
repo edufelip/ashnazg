@@ -106,7 +106,8 @@ _SAFE_PAGINATION_TOKEN_KEYS = frozenset(
 _TOKEN_PREFIX_RE = re.compile(
     r"(?<![A-Za-z0-9])(?:ghp_[A-Za-z0-9]{8,}|gho_[A-Za-z0-9]{8,}|ghs_[A-Za-z0-9]{8,}|"
     r"ghu_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|sk-[A-Za-z0-9_-]{12,}|"
-    r"xox[baprs]-[A-Za-z0-9-]{8,}|AIza[0-9A-Za-z_-]{8,}|AKIA[0-9A-Z]{8,})"
+    r"xox[baprs]-[A-Za-z0-9-]{8,}|AIza[0-9A-Za-z_-]{8,}|AKIA[0-9A-Z]{8,}|"
+    r"glpat-[A-Za-z0-9_-]{8,}|npm_[A-Za-z0-9]{20,})"
 )
 
 _UUID_RE = re.compile(

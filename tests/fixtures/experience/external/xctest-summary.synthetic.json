@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "format": "xctest-summary",
-  "target": "AshnazgIosFixtureTests",
+  "target": "ExampleUITests",
   "tests": [
     {
-      "identifier": "AshnazgIosFixtureTests/CounterTests/testIncrement",
+      "identifier": "ExampleUITests/CounterTests/testIncrement",
       "status": "passed",
       "duration_ms": 420
     },
     {
-      "identifier": "AshnazgIosFixtureTests/CounterTests/testPersistAfterReopen",
+      "identifier": "ExampleUITests/CounterTests/testPersistAfterReopen",
       "status": "failed",
       "failure_type": "XCTAssertEqualFailure",
       "duration_ms": 510

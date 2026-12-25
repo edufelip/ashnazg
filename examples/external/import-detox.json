@@ -1,12 +1,22 @@
 {
   "schema": 1,
   "runner": "detox",
-  "run_id": "fixture-detox-01",
+  "run_id": "detox-counter-01",
   "expected_cases": [
-    "login",
-    "save_note"
+    "counter.increments",
+    "counter.wrong-total",
+    "recovery.retry"
   ],
-  "exit_code": 0,
+  "case_map": {
+    "counter increments once": "counter.increments",
+    "counter wrong total": "counter.wrong-total",
+    "recovery passes on retry": "recovery.retry"
+  },
+  "executions": 2,
+  "exit_code": 1,
   "cleanup": null,
-  "report_path": "detox-junit.xml"
+  "report_paths": [
+    "real/detox-execution-1.xml",
+    "real/detox-execution-2.xml"
+  ]
 }
