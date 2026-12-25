@@ -286,7 +286,7 @@ class Supervisor(EmulatorSupervisor):
                   ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")}
         workers = []
         if SUITE.endswith("load"):
-            workers = [multiprocessing.Process(target=spin, daemon=True) for _ in range(os.cpu_count())]
+            workers = [multiprocessing.get_context("fork").Process(target=spin, daemon=True) for _ in range(os.cpu_count())]
             for worker in workers:
                 worker.start()
         try:
