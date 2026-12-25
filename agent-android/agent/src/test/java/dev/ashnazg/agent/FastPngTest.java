@@ -1,14 +1,13 @@
 package dev.ashnazg.agent;
 
 import static org.junit.Assert.*;
-import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.zip.CRC32;
-import javax.imageio.ImageIO;
 import org.junit.Test;
 
 public final class FastPngTest {
@@ -25,10 +24,14 @@ public final class FastPngTest {
 
     private static void assertSamePixels(int width, int height, int[] pixels) throws Exception {
         byte[] png = encode(width, height, pixels, Integer.MAX_VALUE);
-        BufferedImage read = ImageIO.read(new ByteArrayInputStream(png));
-        assertEquals(width, read.getWidth());
-        assertEquals(height, read.getHeight());
-        assertArrayEquals(width + "x" + height, pixels, read.getRGB(0, 0, width, height, null, 0, width));
+        // The JDK's own decoder. Android's compile classpath hides it, so it is reached by name.
+        Object read = Class.forName("javax.imageio.ImageIO").getMethod("read", InputStream.class).invoke(null, new ByteArrayInputStream(png));
+        Class<?> image = Class.forName("java.awt.image.BufferedImage");
+        assertEquals(width, image.getMethod("getWidth").invoke(read));
+        assertEquals(height, image.getMethod("getHeight").invoke(read));
+        Object rgb = image.getMethod("getRGB", int.class, int.class, int.class, int.class, int[].class, int.class, int.class)
+                .invoke(read, 0, 0, width, height, null, 0, width);
+        assertArrayEquals(width + "x" + height, pixels, (int[]) rgb);
         assertEquals("sRGB", chunks(png).get(1));
     }
 
