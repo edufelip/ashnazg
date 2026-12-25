@@ -1,0 +1,15 @@
+# A literal flow for the import-flow command. Every step has an exact equivalent.
+appId: org.example.parcels
+---
+- assertVisible:
+    id: "parcel_list"
+- tapOn:
+    id: "parcel_add"
+- tapOn:
+    id: "parcel_label"
+- inputText: "Blue box"   # typed into the field tapped above
+- tapOn: Save parcel
+- assertVisible:
+    id: "parcel_status"
+    text: "Saved"
+- takeScreenshot: parcel-saved

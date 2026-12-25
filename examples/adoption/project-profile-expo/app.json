@@ -1,0 +1,7 @@
+{
+  "expo": {
+    "name": "Field Notes",
+    "slug": "field-notes",
+    "android": { "package": "com.example.fieldnotes" }
+  }
+}

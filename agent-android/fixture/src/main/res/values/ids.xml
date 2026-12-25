@@ -19,4 +19,25 @@
     <item name="explore_open_details" type="id" />
     <item name="explore_open_empty" type="id" />
     <item name="explore_untried" type="id" />
+    <item name="notes_screen" type="id" />
+    <item name="notes_owner" type="id" />
+    <item name="notes_record" type="id" />
+    <item name="notes_stored" type="id" />
+    <item name="notes_draft" type="id" />
+    <item name="notes_save" type="id" />
+    <item name="notes_status" type="id" />
+    <item name="notes_pending" type="id" />
+    <item name="notes_query" type="id" />
+    <item name="notes_filter" type="id" />
+    <item name="notes_results" type="id" />
+    <item name="notes_query_coat" type="id" />
+    <item name="notes_filter_blue" type="id" />
+    <item name="notes_search" type="id" />
+    <item name="notes_help" type="id" />
+    <item name="notes_help_text" type="id" />
+    <item name="notes_help_back" type="id" />
+    <item name="audit_notes_title" type="id" />
+    <item name="audit_notes_save" type="id" />
+    <item name="audit_queue_title" type="id" />
+    <item name="audit_queue_retry" type="id" />
 </resources>
