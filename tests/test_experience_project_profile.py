@@ -538,21 +538,34 @@ class ReviewTests(unittest.TestCase):
                            head='plugins { id("com.android.application") }\n', tail=tail, kotlin=True, variant="debug")
 
         for tail in ('create<MavenPublication>("release").apply { from(components["release"]) }', 'tasks.jar.apply { from("raw") }',
-                     'tasks.named<Copy>("raw").get().apply { from("raw") }'):
+                     'tasks.named<Copy>("raw").get().apply { from("raw") }',
+                     'publishing.apply { publications { create<MavenPublication>("x") { from(components["release"]) } } }'):
             with self.subTest(tail=tail):
                 self.assertEqual((kotlin(tail)["outcome"], kotlin(tail)["review"]), ("passed", []))
         for tail in ('apply { from("more.gradle") }', 'project.apply { from("more.gradle") }', 'rootProject.apply { from("more.gradle") }',
                      'project(":mobile").apply { from("more.gradle") }', 'getProject().apply { from("more.gradle") }',
                      'val p = project.apply { from("more.gradle") }', 'project?.apply { from("more.gradle") }',
                      'this.project.apply { from("more.gradle") }', 'apply(mapOf("from" to "more.gradle"))',
-                     'apply { this.from("more.gradle") }', 'project.apply(mapOf("from" to "more.gradle"))'):
+                     'apply { this.from("more.gradle") }', 'project.apply(mapOf("from" to "more.gradle"))',
+                     'if (x) apply(mapOf("from" to "more.gradle"))', 'when (x) { 1 -> apply(mapOf("from" to "more.gradle")) }',
+                     'this.apply(mapOf("from" to "more.gradle"))', 'sub.apply { if (x) { from("more.gradle") } }',
+                     'sub.apply { listOf("a.gradle").forEach { from(it) } }', 'apply { with(x) { from("more.gradle") } }',
+                     'sub.apply(mapOf("from" to "more.gradle"))',
+                     *(f'{project}.apply {{ with(x) {{ from("more.gradle") }} }}' for project in (
+                         "project", "rootProject", "this", 'project(":mobile")'))):
             with self.subTest(tail=tail):
                 self.assertIn("included_script", reasons(kotlin(tail)))
         # Groovy has no apply { } of its own.
         for tail in ("project.owner.apply { from 'more.gradle' }", "apply to: project, from: 'more.gradle'",
-                     "apply { ['a.gradle'].each { from it } }"):
+                     "apply { ['a.gradle'].each { from it } }", "if (x) apply([from: 'more.gradle'])", "this.apply([from: 'more.gradle'])",
+                     "if (x) apply from: 'more.gradle'", "project.owner.apply { files.eachFile { from it } }"):
             with self.subTest(tail=tail):
                 self.assertWithheld(android(BASE, tail=tail, variant="debug"), "included_script", ("variants",))
+
+    def test_a_plugin_from_a_map_is_listed_wherever_it_is_applied(self):
+        for tail in ("apply([plugin: 'team.flavors'])", "if (x) apply([plugin: 'team.flavors'])", "sub.apply([plugin: 'team.flavors'])"):
+            with self.subTest(tail=tail):
+                self.assertIn("computed_value", reasons(android(BASE, tail=tail, variant="debug")))
 
     def test_plugins_applied_through_the_project(self):
         for tail in ("project.apply { plugin 'team.flavors' }", "project.apply plugin: 'team.flavors'"):

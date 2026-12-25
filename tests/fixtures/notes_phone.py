@@ -90,9 +90,9 @@ class NotesPhone:
             self.saved_state = {name: self.app[name] for name in ("screen", "owner", "note", "draft", "query",
                                                                   "filter", "results")}
             return ""
+        if command == (f"pidof {PACKAGE}; echo exit=$?",):
+            return self.pidof()
         assert command[-1] == PACKAGE, command
-        if command[0] == "pidof":
-            return f"{self.pid}\n" if self.pid else ""
         if command[:2] == ("am", "kill"):
             self.pid = self.pid if self.foreground else None
         elif command[:2] in (("am", "force-stop"), ("pm", "clear")):
@@ -104,6 +104,9 @@ class NotesPhone:
         else:
             raise AssertionError(command)
         return ""
+
+    def pidof(self):
+        return f"{self.pid}\nexit=0\n" if self.pid else "exit=1\n"
 
     def _start(self, command):
         extras = {name: int(value) if kind == "--ei" else value

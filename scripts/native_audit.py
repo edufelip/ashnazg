@@ -59,7 +59,8 @@ class NativeAuditAdapter(Protocol):
     def collect(self, handle: dict[str, Any], audits: list[dict[str, str]]) -> dict[str, Any]:
         """Return ``{"completed": bool, "reason": str | None, "lines": [str]}``."""
 
-    def close_session(self, handle: dict[str, Any]) -> bool: ...
+    def close_session(self, handle: dict[str, Any]) -> bool | None:
+        """Say whether nothing is left running. An offline adapter that started nothing returns None."""
 
 
 def read_instrumentation(text: str) -> dict[str, Any]:
@@ -103,8 +104,8 @@ class RecordedAuditAdapter:
             return read_instrumentation(text)
         return {"completed": True, "reason": None, "lines": [line for line in text.splitlines() if line.strip()]}
 
-    def close_session(self, handle: dict[str, Any]) -> bool:
-        return True
+    def close_session(self, handle: dict[str, Any]) -> None:
+        return None
 
 
 class InstrumentationAuditAdapter:
@@ -285,7 +286,9 @@ def _audit_platform(adapter: NativeAuditAdapter, spec: dict[str, Any], platform:
     finally:
         if handle is not None:
             try:
-                cleanup = "verified" if adapter.close_session(handle) is True else "failed"
+                closed = adapter.close_session(handle)
+                if closed is not None or not adapter.offline_only:
+                    cleanup = "verified" if closed is True else "failed"
             except Exception:
                 cleanup = "failed"
 

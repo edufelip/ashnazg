@@ -65,9 +65,9 @@ class NotesDeviceTests(unittest.TestCase):
 
     def test_process_identity_survives_a_name_with_spaces(self):
         stat = "42 (a b) c) S " + " ".join(str(number) for number in range(4, 40))
-        self.harness.adb_cmd.side_effect = [SimpleNamespace(stdout="42\n"), SimpleNamespace(stdout=stat)]
+        self.harness.adb_cmd.side_effect = [SimpleNamespace(stdout="42\nexit=0\n"), SimpleNamespace(stdout=stat)]
         self.assertEqual(self.device.process(), {"pid": 42, "start_time": 22})
-        self.harness.adb_cmd.side_effect = [SimpleNamespace(stdout="42 43\n")]
+        self.harness.adb_cmd.side_effect = [SimpleNamespace(stdout="42 43\nexit=0\n")]
         with self.assertRaisesRegex(IntegrationFailure, "more than one"):
             self.device.process()
 
@@ -206,6 +206,13 @@ class CheckTests(unittest.TestCase):
             results = self.run_check("commit_disconnect")
         self.assertEqual(closed.call_count, 5)
         self.assertEqual({result["decision"]["cleanup_verified"] for result in results.values()}, {False})
+
+    def test_a_phone_that_cannot_list_processes_does_not_prove_that_the_app_ended(self):
+        for answer in ("exit=127\n", "", "exit=0\n", "4242\nexit=1\n"):
+            with self.subTest(answer=answer), patch.object(NotesPhone, "pidof", lambda phone, answer=answer: answer):
+                healthy = self.run_check("commit_disconnect")["none/reconcile"]
+                self.assertFalse(healthy["as_expected"])
+                self.assertEqual((healthy["decision"]["outcome"], healthy["decision"]["cleanup_verified"]), ("inconclusive", False))
 
     def test_a_forward_that_stays_is_not_a_verified_cleanup(self):
         healthy = self.run_check("commit_disconnect", "keeps-forwards")["none/reconcile"]

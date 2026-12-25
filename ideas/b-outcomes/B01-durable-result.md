@@ -127,6 +127,10 @@ never have settled, so one device command now reads it twice. The report also li
 the checks that did not run (`not_run`) and what adb said when a command failed. The
 live run was repeated after that, with the same result.
 
+A later review found that a phone that cannot run `pidof` looked like one where the app
+had ended. The device must now say that it found no process. All five live checks were
+run again on the emulator and gave the expected results.
+
 ## References
 
 - [AndroidWorld](https://arxiv.org/abs/2405.14573) — Parameterized tasks and programmatic rewards.

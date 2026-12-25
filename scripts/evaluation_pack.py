@@ -12,6 +12,7 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
+import re
 import select
 import signal
 import sqlite3
@@ -39,6 +40,7 @@ MAX_TEXT = 4_096
 MAX_PLANNED_CALLS = 500_000
 MAX_EVIDENCE = 256 * MIB  # Room for every planned call of the largest run.
 WITHHELD = "[withheld: credential-like text]"
+_MODEL_NAME = re.compile(r"[ -~]{1,200}")  # Every provider names models its own way, such as "maker/model:version".
 
 # What each kind of tool takes. "ask" is a clarification and "grant" accepts a permission.
 OPS: dict[str, dict[str, type]] = {
@@ -249,7 +251,7 @@ def _checked_message(message: Any) -> Message:
         and isinstance(message["arguments"], dict),
         "finish": lambda: message["claim"] in CLAIMS,
         "usage": lambda: all(type(message[key]) is int and 0 <= message[key] <= 10**9 for key in
-                             ("input_tokens", "output_tokens")) and identifier(message["model"]),
+                             ("input_tokens", "output_tokens")) and _MODEL_NAME.fullmatch(message["model"]),
     }[kind]
     try:
         if not valid():
@@ -308,7 +310,8 @@ def _act(row: dict[str, Any], session: Session, spec: dict[str, Any], task: dict
             if message["type"] == "usage":
                 if len(row["usage"]) >= budget["calls"]:
                     raise AgentError("protocol_error")
-                row["usage"].append({key: message[key] for key in ("model", "input_tokens", "output_tokens")})
+                row["usage"].append({"model": WITHHELD if _shows(message["model"]) else message["model"],
+                                     **{key: message[key] for key in ("input_tokens", "output_tokens")}})
                 continue
             name = message["tool"]
             tool = tools.get(name)

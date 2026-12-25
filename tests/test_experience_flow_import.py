@@ -340,6 +340,9 @@ class MaestroSemanticsTests(unittest.TestCase):
         for step, line in (('- tapOn:\n    id: "password"\n- inputText: hunter2\n', 5),
                            ('- tapOn: Note\n- inputText: "my token"\n', 4),
                            ('- tapOn: userPass\n- inputText: hunter2\n', 4), ('- tapOn: AUTH\n- inputText: hunter2\n', 4),
+                           *((f'- tapOn: {field}\n- inputText: "4821"\n', 4) for field in (
+                               "pinInput", "otpInput", "cvvField", "pinCode", "userPin", "PINCode", "txtPIN", "OTPField", "pin_input", "CVV")),
+                           ('- tapOn: "Password" # hunter2\n', 3), ('- tapOn: Password 5000\n', 3),
                            ('- tapOn: Note\n- inputText: E2E_PASS=hunter2\n', 4),
                            ('- assertVisible: "ghp_0123456789abcdef"\n', 3)):
             with self.subTest(step=step):
@@ -349,10 +352,16 @@ class MaestroSemanticsTests(unittest.TestCase):
         for text in ("Secretary problem", "Tokenizer", "Opinion", "Buy a bus pass", "Passenger list", "Author name"):
             with self.subTest(text=text):
                 self.assertTrue(body(f"- tapOn: Note\n- inputText: {text}\n")["runnable"])
-        for field in ("Passenger", "passenger", "Compass", "bypass", "Author", "AUTHOR"):
+        for field in ("Passenger", "passenger", "Compass", "bypass", "Author", "AUTHOR", "Pinned", "spinInput", "SPINNER", "SPIN", "BYPASS", "Opinion"):
             with self.subTest(field=field):
                 self.assertTrue(body(f"- tapOn: {field}\n- inputText: Ann\n")["runnable"])
         self.assertEqual(reasons(body("- tapOn:\n    id: secretKeyField\n- inputText: abc\n")), [(5, "credential_like_value")])
+        # A timeout is not the value of a password.
+        for line in ('wait id="password" 5000', "wait id=password 5000", 'wait id="login-password" 5000', 'wait id="tokenList" 5000',
+                     "wait 'id=\"password\"' 5000"):
+            with self.subTest(line=line):
+                self.assertTrue(agent_device(line + "\n")["runnable"])
+        self.assertEqual(reasons(agent_device("wait absent id=password 5000\n")), [(1, "absence_is_weaker")])
 
     def test_flow_limits_still_apply(self):
         report = body("- tapOn: A\n" * 257)

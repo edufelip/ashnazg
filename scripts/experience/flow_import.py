@@ -108,7 +108,9 @@ _CREDENTIAL_WORD = re.compile(
     r"(?i)pass(?:word|wd|code|phrase)|pwd|(?:secret|token)(?:s|(?-i:(?![a-z])))|authoriz|credential"
     r"|(?:access|api|private|signing)[-_ ]?key|(?<![a-z])(?:pin|otp|cvv)(?![a-z])")
 # As the name of a field these are clear. In a typed text such as "Buy a bus pass" they are not.
-_SECRET_FIELD = re.compile(r"(?:(?<![a-z])(?:pass|auth)|Pass|Auth)(?![a-z])|(?:PASS|AUTH)(?![A-Z])")
+_SECRET_FIELD = re.compile(r"(?:(?<![a-z])(?:pass|auth|pin|otp|cvv)|Pass|Auth|Pin|Otp|Cvv)(?![a-z])"
+                           r"|(?<![A-Z])(?:PASS|AUTH|PIN|OTP|CVV)(?![A-Z](?![a-z]))")
+_WAIT_TIMEOUT = re.compile(r"(?<=\S)\s+\d{1,9}\s*$")  # In "wait id=password 5000" it is not the password.
 _TYPING = {"inputText", "pasteText", "setClipboard", "type", "fill"}
 _TYPED = re.compile(rf"(?<![A-Za-z])(?:{'|'.join(sorted(_TYPING))})(?![A-Za-z])")
 # These commands name a control or a text on the screen. Every other command can carry a value.
@@ -458,7 +460,8 @@ def evaluate(request: dict[str, Any]) -> dict[str, Any]:
             secret_focus = names_a_secret
         only_types = row["command"] in _TYPING - {"fill"}  # Unlike "fill", it does not name the field itself.
         secret = (words and not naming) or (typing and (secret_focus or (names_a_secret and not only_types))) or any(
-            map(shows_credential, [text for _, text in row["raw"]] if naming else [raw]))
+            map(shows_credential, [_WAIT_TIMEOUT.sub("", text) if row["command"] == "wait" else text for _, text in row["raw"]]
+                if naming else [raw]))
         shown = {"index": index, "line": row["raw"][0][0], "end_line": row["raw"][-1][0], "command": row["command"],
                  "status": "supported", "step_ids": [], "differences": [], "lines": _shown_lines(row, secret=secret)}
         preview.append(shown)

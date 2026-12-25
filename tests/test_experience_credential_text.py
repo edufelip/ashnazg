@@ -17,7 +17,7 @@ class CredentialTextTests(unittest.TestCase):
                      "PASSWORD_PROD={0}", "tokenValue: {0}", "--pwd {0}", "--proxy-user me:{0}", "encryptionKey={0}",
                      "KEY_PASSPHRASE={0}", "passcode: {0}", "credentials={0}", "sshpass -p {0} ssh me", "--session-token {0}", "authToken {0}", "secrettoken={0}", "['x', '-storepass', '{0}']",
                      '["--password", "{0}"]', "['--api-key', '{0}']", "Unexpected token = {0}", "Unexpected token 'hunter', '{0}' password: x", "Unexpected token -{0}",
-                     "Unexpected token '}}' token: {0}"):
+                     "Unexpected token '}}' token: {0}", "[keytool, -storepass, {0}]", "Command [sh, --api-key, {0}] failed"):
             with self.subTest(text=text):
                 self.assertTrue(shows_credential("line\n" + text.format(VALUE) + "\nline"))
         self.assertTrue(shows_credential("x gh" + "p_0123456789abcdef"))
@@ -33,7 +33,7 @@ class CredentialTextTests(unittest.TestCase):
                      "maestro test flows/login.yaml -p android", "npm run login:dev -- -p 80", "auth: 3 passed",
                      "SyntaxError: Unexpected token '}'", "Unexpected token } in JSON at position 3", "app.js: Unexpected token (3:10)",
                      "SyntaxError: Unexpected token 'export'", "the secretary called", "Tokenizer x", '["password", "username"]',
-                     "['--no-auth', '--watch']",
+                     "['--no-auth', '--watch']", "[vite, --no-auth, --watch]", "[build, --token-file]",
                      "BUILD FAILED in 3s", "pwd && ls", "npm run login && serve -s -l 80", "http://localhost:8081/x@2x.png"):
             with self.subTest(text=text):
                 self.assertFalse(shows_credential(text))
