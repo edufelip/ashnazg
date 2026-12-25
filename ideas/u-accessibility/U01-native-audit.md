@@ -147,12 +147,13 @@ jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("acce
 - A control named `password` can have an alias.
 - A recording said `cleanup: verified` although no device was asked. It says
   `not_needed` now.
-- In one of seven hosted runs the first iOS audit stopped with `Audit failed to complete
-  in time`. The test failed and no result was saved for that screen, as it should be. The
-  cause is not proven. The first launch of the app took 69 seconds in that run, so a slow
-  runner is likely. The workflow now waits until the simulator has started, and both runs
-  since then passed. The first launch still took 84 seconds in one of them, so this
-  failure can happen again.
+- In two of eight hosted runs an iOS audit stopped with `Audit failed to complete in time`,
+  once on each screen. The test failed and no result was saved for that screen, as it
+  should be. Apple stops an audit after about 15 seconds, and a finished one took 2 to 10
+  seconds on these shared Macs. Waiting for the simulator to start did not prevent the
+  second failure. The test now repeats an audit that ended with exactly this error, up to
+  three attempts, and drops what the unfinished one reported. The test log names every
+  attempt that did not finish. If none finishes, the test still fails.
 
 No person has reviewed either fixture with a screen reader, and the report always
 says so. No physical device was used.
