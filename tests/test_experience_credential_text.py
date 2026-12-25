@@ -19,7 +19,11 @@ class CredentialTextTests(unittest.TestCase):
                      '["--password", "{0}"]', "['--api-key', '{0}']", "Unexpected token = {0}", "Unexpected token 'hunter', '{0}' password: x", "Unexpected token -{0}",
                      "Unexpected token '}}' token: {0}", "[keytool, -storepass, {0}]", "Command [sh, --api-key, {0}] failed",
                      "[docker, login, -p, {0}]", "['docker', 'login', '-u', 'me', '-p', '{0}']", "[sshpass, -p, {0}, ssh]",
-                     "[curl, -u, admin:{0}]", '["curl", "--user", "admin:{0}"]', "['--password', {0}]", "[sh, '--api-key', {0}]"):
+                     "[curl, -u, admin:{0}]", '["curl", "--user", "admin:{0}"]', "['--password', {0}]", "[sh, '--api-key', {0}]",
+                     # YAML and compose files quote the value alone.
+                     'command: [redis-server, --requirepass, "{0}"]', "[--password, '{0}']", '[keytool, -storepass, "{0}"]', "[--token, '{0}']",
+                     "['sshpass', '-p{0}', 'ssh']", "[docker, login, -p{0}]", "['curl', '-uadmin:{0}']", "['curl', '--user=admin:{0}']",
+                     "[curl, --proxy-user=admin:{0}]", "['curl', '--proxy-user=admin:{0}']", "[curl, -u=admin:{0}]"):
             with self.subTest(text=text):
                 self.assertTrue(shows_credential("line\n" + text.format(VALUE) + "\nline"))
         self.assertTrue(shows_credential("x gh" + "p_0123456789abcdef"))
@@ -38,7 +42,8 @@ class CredentialTextTests(unittest.TestCase):
                      "['--no-auth', '--watch']", "[vite, --no-auth, --watch]", "[build, --token-file]",
                      "[vite, --no-auth, src/app.ts]", "[gradle, --no-token, assembleDebug]", "Options: --verbose, --no-auth, and --watch",
                      "['vite', '--skip-auth', 'src/app.ts']", "vite --no-auth src/app.ts", "[docker, run, -u, 1000:1000, -p, 80:80, image]",
-                     "['docker', 'run', '-u', '1000:1000']", "[maestro, test, login.yaml, -p, android]", "[curl, -u]",
+                     "['docker', 'run', '-u', '1000:1000']", "['docker', 'run', '-u1000:1000']", "[curl, --user-agent, test:1]", "[--password, '']", "['--password', '--force']", "[--password, '--force']",
+                     "[maestro, test, login.yaml, -p, android]", "[curl, -u]",
                      'Unknown option "--password", did you mean --passive?',
                      "BUILD FAILED in 3s", "pwd && ls", "npm run login && serve -s -l 80", "http://localhost:8081/x@2x.png"):
             with self.subTest(text=text):

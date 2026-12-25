@@ -993,8 +993,9 @@ against the agent.
 
 Token counts are what the agent says about itself. An agent that reports zero tokens
 gets a cost of zero. `model` can be any name of 1 to 200 printable ASCII characters,
-such as `maker/model:version`. Use the same name in `pricing`. A name that reads like a
-credential, such as `token-large`, is withheld in the evidence and cannot have a price.
+such as `maker/model:version`. Use the same name in `pricing`. A name that contains a word
+such as `token`, `secret` or `api-key` cannot have a price. One that reads like a
+credential with its value, such as `token:large`, is also withheld in the evidence.
 
 The agent and its children are stopped after each trial. A child that leaves the
 process group is found on Linux only, and only if it keeps its environment. Elsewhere

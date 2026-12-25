@@ -25,13 +25,13 @@ _NAMED = re.compile(
     rf"|(?<![\w-]){_OFF}--?[\w-]{{0,64}}(?:pass|pwd|auth)[=\s]{{1,8}}[^\s-]"
     # '--password', 'x' in a printed list of arguments
     rf"|(?<![\w-]){_SECRET_FLAG}[\"'],\s{{0,8}}[\"'][^\s\"'-]"
-    # the same in a list without quotes, as Java prints it
-    rf"|[\[,]\s{{0,8}}[\"']?{_SECRET_FLAG}[\"']?,\s{{0,8}}[^\s\"',\]-]"
+    # the same in a list without quotes, as Java prints it, or with quotes around one of the two
+    rf"|[\[,]\s{{0,8}}[\"']?{_SECRET_FLAG}[\"']?,\s{{0,8}}[\"']?[^\s\"',\]-]"
     r"|\b(?:sshpass|login)(?=\s)[^\n|;&]{0,200}?\s-p[=\s]{0,8}\S"
-    r"|\b(?:sshpass|login)[\"']?,[^\n|;&]{0,200}?[\s\"',]-p[\"']?,\s{0,8}[\"']?[^\s\"',\]-]"
+    r"|\b(?:sshpass|login)[\"']?,[^\n|;&]{0,200}?[\s\"',]-p(?:[\"']?,\s{0,8}[\"']?)?[^\s\"',\]-]"
     # -u name:x, but not the numeric -u 1000:1000
     r"|(?<!\S)(?:-u|--user|--proxy-user)[=\s]{0,8}[\"']?(?!\d{1,10}:\d{1,10}(?!\S))[^\s:\"']{1,256}:\S"
-    r"|[\[,]\s{0,8}[\"']?(?:-u|--user|--proxy-user)[\"']?,\s{0,8}[\"']?(?!\d{1,10}:\d{1,10}[\s\"',\]])[^\s:\"',\]]{1,256}:[^\s\"',\]]"
+    r"|[\[,]\s{0,8}[\"']?(?:-u|(?:-u|--user|--proxy-user)(?:=|[\"']?,\s{0,8}[\"']?))(?!=|\d{1,10}:\d{1,10}[\s\"',\]])[^\s:\"',\]]{1,256}:[^\s\"',\]]"
     r"|://[^/\s:@]{1,256}:[^/\s@]{1,256}@")
 
 # A parser that names a symbol, a word of the language or a position: Unexpected token '}' and Unexpected token (3:10)

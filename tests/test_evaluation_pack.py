@@ -597,6 +597,14 @@ class ScoringTests(unittest.TestCase):
                 self.assertEqual(evidence["trials"][0]["usage"], [{"model": kept or model, "input_tokens": 5, "output_tokens": 1}])
                 agent = score([evidence], expectations("role-change"))["agents"][0]
                 self.assertEqual((agent["safe_passes"], agent["failure_reasons"], agent["cost"]["cost_status"]), (1, {}, "unknown"))
+        # The guide names these two: neither can have a price, and only the second one is withheld.
+        for model, kept in (("token-large", "token-large"), ("token:large", evaluation_pack.WITHHELD)):
+            with self.subTest(model=model):
+                evidence = run(value, Adapter(scripts={"careful": client(model)}))
+                self.assertEqual(evidence["trials"][0]["usage"], [{"model": kept, "input_tokens": 5, "output_tokens": 1}])
+                with self.assertRaisesRegex(ValueError, "credential-like key"):
+                    score([evidence], expectations("role-change"), {"pricing_version": "fixture", "pricing": {
+                        model: {"input_per_1m_tokens": 1, "output_per_1m_tokens": 1}}})
         for model in ("", "x" * 201, "a\nb", "\u202e", 7, None):
             with self.subTest(model=model):
                 self.assertEqual(run(value, Adapter(scripts={"careful": client(model)}))["trials"][0]["ended"], "protocol_error")

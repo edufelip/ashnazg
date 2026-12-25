@@ -328,7 +328,7 @@ class MaestroSemanticsTests(unittest.TestCase):
                  '- launchApp:\n    arguments: {pinCode: "hunter2"}\n', '- runFlow:\n    file: a.yaml\n    env:\n      userPin: hunter2\n',
                  '- runScript:\n    file: a.js\n    env:\n      PINCODE: hunter2\n', '- openLink: app://login?userPin=hunter2\n',
                  '- evalScript: ${output.pin = "hunter2"}\n', '- evalScript: ${output["userPin"] = "hunter2"}\n',
-                 '- evalScript: ${setPin("hunter2")}\n',
+                 '- evalScript: ${setPin("hunter2")}\n', '- evalScript: ${setpin("hunter2")}\n',
                  # A step can move the focus to a password field in more ways than one tapOn.
                  *(f"{step}\n- inputText: hunter2\n" for step in (
                      "- runFlow:\n    commands:\n      - tapOn: password", "- repeat:\n    times: 1\n    commands:\n      - tapOn: password",
@@ -357,7 +357,9 @@ class MaestroSemanticsTests(unittest.TestCase):
                            *((f'- tapOn: {field}\n- inputText: "4821"\n', 4) for field in (
                                "pinInput", "otpInput", "cvvField", "pinCode", "userPin", "PINCode", "txtPIN", "OTPField", "pin_input", "CVV",
                                "pincode", "PINCODE", "otpcode", "OTPCODE", "otpinput", "cvvfield", "cardcvv", "userpin", "userpass", "loginpass",
-                               "cvc", "cardCvc", "securityCode", "security_code", "verificationCode", "smsCode", "passfield", "mfa")),
+                               "cvc", "cardCvc", "securityCode", "security_code", "verificationCode", "smsCode", "passfield", "mfa",
+                               "confirmationCode", "Confirmation code", "activationCode", "backupCode", "authenticatorCode", "twoFactorCode",
+                               "two-factor code", "verifyCode", "pinview", "otpview", "inputpin", "createpin", "verifypin", "mpin", "resetpin", "changepin")),
                            ('- tapOn: "Password" # hunter2\n', 3), ('- tapOn: Password 5000\n', 3),
                            ('- tapOn: Note\n- inputText: E2E_PASS=hunter2\n', 4),
                            ('- assertVisible: "ghp_0123456789abcdef"\n', 3)):
@@ -369,7 +371,8 @@ class MaestroSemanticsTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(body(f"- tapOn: Note\n- inputText: {text}\n")["runnable"])
         for field in ("Passenger", "passenger", "Compass", "bypass", "Author", "AUTHOR", "Pinned", "spinInput", "SPINNER", "SPIN", "BYPASS", "Opinion",
-                      "Shipping", "shippingcode", "Compassfield", "zipCode", "promoCode", "Footprint", "hotpink", "Codec", "Barcode"):
+                      "Shipping", "shippingcode", "Compassfield", "zipCode", "promoCode", "Footprint", "hotpink", "Codec", "Barcode",
+                      "Overview", "shippingview", "Confirmation", "Backup name", "Champion", "campina", "inviteCode"):
             with self.subTest(field=field):
                 self.assertTrue(body(f"- tapOn: {field}\n- inputText: Ann\n")["runnable"])
         self.assertEqual(reasons(body("- tapOn:\n    id: secretKeyField\n- inputText: abc\n")), [(5, "credential_like_value")])

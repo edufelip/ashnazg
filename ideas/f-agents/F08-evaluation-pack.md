@@ -175,7 +175,7 @@ A fourth review found two smaller problems, both fixed with a failing test first
 
 A fifth review found that a model name with a slash, such as `maker/model`, ended every trial of that agent as
 `protocol_error`, so correct work was scored as failed. Any name of up to 200 printable ASCII characters is accepted now.
-One that reads like a credential is withheld in the evidence, and it cannot have a price.
+A name such as `token-large` cannot have a price, and one such as `token:large` is withheld in the evidence as well.
 
 ```sh
 python3 -B -m unittest -v tests.test_evaluation_pack
