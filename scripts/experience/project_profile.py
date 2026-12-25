@@ -32,7 +32,7 @@ MAX_ENTRIES = 100_000
 MAX_DEPTH = 12
 MAX_VARIANTS = 500
 MAX_NESTING = 64
-MAX_APPLY_CALLS = 100  # In one statement. A real script has one or two.
+MAX_READS = 1_000_000  # Every apply reads its whole statement again. A real script needs a few thousand reads.
 
 MANIFEST = "AndroidManifest.xml"
 READ = {"settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts", MANIFEST,
@@ -131,6 +131,8 @@ class Token(NamedTuple):
 
 class Block(list):
     """The statements between two braces. A statement is a list of tokens and blocks."""
+
+    size = 0  # Tokens inside, also in nested blocks.
 
 
 _LEXEME = re.compile(
@@ -239,6 +241,10 @@ def _is(item: Any, *values: str) -> bool:
     return isinstance(item, Token) and item.kind in {"id", "op"} and item.value in values
 
 
+def _size(statement: list) -> int:
+    return sum(item.size + 1 if isinstance(item, Block) else 1 for item in statement)
+
+
 def _parse(tokens: list[Token]) -> Block:
     frames: list[tuple[Block, list, list]] = [(Block(), [], [])]
 
@@ -266,6 +272,7 @@ def _parse(tokens: list[Token]) -> Block:
                 raise _Syntax
             end_statement()
             block = frames.pop()[0]
+            block.size = sum(map(_size, block))
             frames[-1][1].append(block)
         else:
             if _is(token, "(", "["):
@@ -475,9 +482,11 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
             else:
                 found.append((head, None, "libs" in tail))
     inside = {id(statement) for block in declared for statement in _statements(block)}
+    reads = 0
     for statement in _statements(script.block):
         calls = [at for at, item in enumerate(statement) if _is(item, "apply")] if id(statement) not in inside else []
-        if len(calls) > MAX_APPLY_CALLS:  # Reading each one would take minutes.
+        reads += len(calls) * _size(statement) if calls else 0
+        if calls and reads > MAX_READS:  # Reading the rest could take minutes.
             script.note(statement[calls[0]], "included_script", FIELDS)
             found.append((statement[calls[0]], None, False))
             continue
@@ -499,14 +508,14 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
                 for inner in rest[0]:
                     if _is(inner[0], "plugin"):
                         add(inner[0], inner[1:])
-                    elif _adds_a_plugin(inner):  # apply { if (ci) plugin("x") }
+                    elif _adds_a_plugin(inner, script.kotlin):  # apply { if (ci) plugin("x") }
                         found.append((item, None, False))
             elif rest and not isinstance(rest[0], Block):
                 if _mentions(rest, "from"):  # apply(mapOf("from" to "x.gradle")) or apply to: project, from: 'x.gradle'
                     script.note(item, "included_script", FIELDS)
                 elif at == 0 or _mentions(rest, "plugin") or _is(rest[0], "<") or _applies(statement, at):
                     found.append((item, None, False))
-            elif at and _is(statement[at - 1], "::", "&"):  # val add = pluginManager::apply
+            elif at and _is(statement[at - 1], "::", "&") and _applies(statement, at):  # val add = pluginManager::apply
                 found.append((item, None, False))
     return found
 
@@ -515,10 +524,11 @@ def _mentions(items: list, word: str) -> bool:
     return any(item.value == word if isinstance(item, Token) else _mentions(item, word) for item in items)
 
 
-def _adds_a_plugin(items: list) -> bool:
+def _adds_a_plugin(items: list, kotlin: bool) -> bool:
     """Find ``plugin("x")`` and ``type(DevPlugin)`` in a block. ``type`` alone is a common name, so only a call counts."""
-    return any(_adds_a_plugin(item) if not isinstance(item, Token) else _is(item, "plugin") or (
-        _is(item, "type") and isinstance(after, Token) and (after.kind in {"id", "str"} or _is(after, "(")))
+    return any(_adds_a_plugin(item, kotlin) if not isinstance(item, Token) else _is(item, "plugin") or (
+        _is(item, "type") and isinstance(after, Token) and (_is(after, "(") or (  # Groovy needs no brackets.
+            not kotlin and after.kind in {"id", "str"} and not _is(after, "as", "in", "instanceof"))))
         for item, after in zip(items, [*items[1:], None]))
 
 
@@ -529,39 +539,46 @@ def _names_a_script(items: list) -> bool:
 
 def _applies(statement: list, at: int) -> bool:
     """Tell a call such as ``if (x) apply(common)`` from a variable, a method or ``apply false``."""
-    rest, before = statement[at + 1:], statement[at - 1]
-    argument = rest[1] if _is(rest[0], "(") and len(rest) > 1 else rest[0]
-    if _is(before, ".", "?."):
-        return _on_a_project(statement[:at]) or _is(argument, "project", "rootProject", "this")  # DevPlugin().apply(project)
-    if _is(before, "::", "&"):  # forEach(pluginManager::apply)
-        return True
-    if _is(before, "def", "fun", "void") or _is(argument, "false"):
+    before, rest = statement[:at], statement[at + 1:]
+    if before and _is(before[-1], "&"):
+        before = before[:-1]  # Groovy writes pluginManager.&apply for pluginManager::apply.
+    arguments = rest[1:] if rest and _is(rest[0], "(") else rest
+    if len(arguments) > 1 and _is(arguments[1], "="):
+        arguments = arguments[2:]
+    if before and _is(before[-1], ".", "?.", "::"):
+        return _on_a_project(before) or _receiver(before[:-1]) in _PLUGIN_HOLDERS or (  # DevPlugin().apply(project)
+            bool(arguments) and _is(arguments[0], "project", "rootProject", "this") and (len(arguments) == 1 or _is(arguments[1], ")", ",")))
+    if not arguments or _is(before[-1] if before else None, "def", "fun", "void") or _is(arguments[0], "false"):
         return False
     return rest[0].kind in {"id", "str"} or _is(rest[0], "(", "[")
 
 
-_PROJECTS = {"Project", "evaluationDependsOn", "findProject", "getProject", "getRootProject", "project", "rootProject", "this"}
+_PROJECTS = {"PluginAware", "Project", "evaluationDependsOn", "findProject", "getProject", "getRootProject", "project", "rootProject", "this"}
 _PLUGIN_HOLDERS = {"getPluginManager", "getPlugins", "pluginManager", "plugins"}
 
 
 def _receiver(items: list) -> str | None:
     """Name what a call is made on: ``project`` for ``(project!!)``, ``(this as Project)`` or ``requireNotNull(project)``."""
+    opened: list[int] = []
+    partner: dict[int, int] = {}
+    for at, item in enumerate(items):
+        if _is(item, "("):
+            opened.append(at)
+        elif _is(item, ")"):
+            partner[at] = opened.pop()
     first, end = 0, len(items)
     while end > first:
         last = items[end - 1]
         if isinstance(last, Block) or _is(last, "!", "?", ","):  # requireNotNull(project) { "message" }
             end -= 1
-        elif _is(last, "also", "apply") and end - first > 2 and _is(items[end - 2], ".", "?."):
+        elif _is(last, "also", "apply", "takeIf", "takeUnless") and end - first > 2 and _is(items[end - 2], ".", "?."):
             end -= 2  # These return what they are called on.
         elif not _is(last, ")"):
             return last.value
         else:
-            depth, start = 1, end - 1
-            while start > first and depth:
-                start -= 1
-                depth += _is(items[start], ")") - _is(items[start], "(")
+            start = partner[end - 1]
             name = items[start - 1] if start > first else None
-            if isinstance(name, Token) and name.kind == "id" and not _is(name, "requireNotNull", "checkNotNull", *_KEYWORDS):
+            if isinstance(name, Token) and name.kind == "id" and not _is(name, "requireNotNull", "checkNotNull", "return", *_KEYWORDS):
                 return name.value
             first, end = start + 1, end - 1
     return None
@@ -572,7 +589,7 @@ def _on_a_project(before: list) -> bool:
 
     A plain name can be a project, except for these three. Blocks inside them have a ``from`` that copies files.
     """
-    if not before or not _is(before[-1], ".", "?."):
+    if not before or not _is(before[-1], ".", "?.", "::"):
         return True
     end = len(before) - 2
     if end >= 0 and (_is(before[end], ")") or isinstance(before[end], Block)):

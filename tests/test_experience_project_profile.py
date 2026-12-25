@@ -1,6 +1,7 @@
 """A02: a profile holds only what the checkout says literally. The rest goes to review."""
 
 import copy
+import itertools
 import json
 import os
 import shutil
@@ -593,7 +594,9 @@ class ReviewTests(unittest.TestCase):
                      "(project!!).apply(common)", "(project as Project?)?.apply(common)", 'requireNotNull(project, { "msg" }).apply(common)',
                      "project.also { println(it) }.apply(common)", "apply { type(DevPlugin::class.java) }", "apply { if (ci) type(DevPlugin::class.java) }",
                      "(project.plugins).apply(common)", "project.getPlugins().apply(DevPlugin::class.java)", "DevPlugin().apply(project)",
-                     "if (ci) DevPlugin().apply(this)", 'listOf("team.dev").forEach(pluginManager::apply)', "val add = project.pluginManager::apply"):
+                     "if (ci) DevPlugin().apply(this)", 'listOf("team.dev").forEach(pluginManager::apply)', "val add = project.pluginManager::apply",
+                     "DevPlugin().apply(target = project)", "fun add() { return (project).apply(common) }", "(this as PluginAware).apply(common)", "project.takeIf { ci }?.apply(common)",
+                     'listOf("team.dev").forEach(::apply)'):
             with self.subTest(tail=tail):
                 self.assertWithheld(outcome(tail), "computed_value", ("variants",))
         for tail in ("if (ci) apply common", "if (ci) apply(common)", "def p = apply(common)", "apply { if (ci) plugin 'team.dev' }",
@@ -609,9 +612,44 @@ class ReviewTests(unittest.TestCase):
         for tail in ("val apply = true", "println(apply)", "class DevPlugin : Plugin<Project> { override fun apply(target: Project) { } }",
                      "tasks.jar.apply(common)", "(tasks.jar).apply(common)", 'tasks.named("jar").apply(common)',
                      'tasks.jar.apply { if (ci) plugin("team.dev") }', 'kapt.apply { arguments { arg("plugin", "x") } }',
-                     'extra.apply { type = "x" }', 'extra.apply { println(type) }', "tasks.jar.also { println(it) }.apply(common)"):
+                     'extra.apply { type = "x" }', 'extra.apply { println(type) }', "tasks.jar.also { println(it) }.apply(common)",
+                     'extra.apply { for (type in listOf("a")) println(type) }', "extra.apply { if (type is String) println(1) }",
+                     'extra.apply { set("m", mapOf(type to "x")) }', "val t = Upper().apply(project.name)", 'Hash().apply(project.file("a.txt"))',
+                     "names.map(Upper()::apply)", "val up = Upper()::apply"):
             with self.subTest(tail=tail):
                 self.assertNotIn("computed_value", reasons(outcome(tail)))
+
+        for tail in ("ext.apply { for (type in ['a']) println type }", "ext.apply { if (type instanceof String) println 1 }"):
+            with self.subTest(tail=tail):
+                self.assertNotIn("computed_value", reasons(outcome(tail, kotlin=False)))
+
+    def test_ways_to_apply_something_to_a_project(self):
+        def result(tail):
+            return android('namespace = "com.demo"\ndefaultConfig { applicationId = "com.demo" }', head='plugins { id("com.android.application") }\n',
+                           tail=tail, kotlin=True, variant="debug", present=("gradlew", "buildSrc"))
+
+        places = ("{}", "if (x) {}", "val p = {}", "when (x) {{ 1 -> {} }}", "if (x) {{ {} }}", "x?.let {{ {} }}", "afterEvaluate {{ {} }}")
+        projects = ("", "project.", "this.", "this.project.", "rootProject.", "sub.", "getProject().", 'project(":x").', 'findProject(":x")?.', "project!!.",
+                    "(project).", "((project)).", "(project!!).", "(this as Project).", "(project as Project)?.", "(project as Project?)?.",
+                    "requireNotNull(project).", 'requireNotNull(project) { "m" }.', 'requireNotNull(project, { "m" }).',
+                    'requireNotNull(findProject(":x")).', 'checkNotNull(findProject(":x")) { "m" }.', 'evaluationDependsOn(":x").', "project.also { y(it) }.")
+        forms = ("apply(common)", "apply<P>()", 'apply(plugin = "team.x")', 'apply(mapOf("plugin" to "team.x"))', 'apply(mapOf("from" to "a.gradle"))',
+                 'apply { plugin("team.x") }', 'apply { if (ci) plugin("team.x") }', 'apply { listOf("team.x").forEach { plugin(it) } }',
+                 "apply { type(P::class.java) }", "apply { if (ci) type(P::class.java) }", "apply { from(shared) }", 'apply { from("a.gradle") }',
+                 'apply { from("a.gradle.kts") }', 'apply { with(y) { from("a.gradle") } }', 'apply { if (x) { from("a.gradle") } }',
+                 "plugins.apply(common)", 'plugins.run { apply("team.x") }', 'pluginManager.apply("team.x")', "pluginManager::apply",
+                 'pluginManager.also { it.apply("team.x") }', "getPlugins().apply(P::class.java)", 'getPluginManager().apply("team.x")')
+        for place, project, form in itertools.product(places, projects, forms):
+            report = result(place.format(project + form))
+            if report["outcome"] == "passed" or not reasons(report) - {"project_build_code"}:
+                self.fail(place.format(project + form))
+        # Kotlin's own apply { }, and an apply(…) of something else.
+        others = ("tasks.", "tasks.jar.", "(tasks.jar).", '(tasks.getByName("raw") as Copy).', 'tasks.named<Copy>("raw").get().', "(project.tasks.jar.get()).",
+                  'tasks.register<Copy>("raw") { into("x") }.', "copySpec(project).", "publishing.", "distributions.")
+        forms = ("apply(common)", 'apply { from("raw") }', 'apply { into("raw") }', 'apply { with(y) { from("raw") } }', 'apply { type = "x" }',
+                 'apply { if (ci) plugin("team.x") }', "apply { if (ci) type(P::class.java) }", "also { y(it) }.apply(common)")
+        for place, other, form in itertools.product(places, others, forms):
+            self.assertEqual(reasons(result(place.format(other + form))), {"project_build_code"}, place.format(other + form))
 
     def test_a_script_that_is_made_to_be_slow_is_refused_soon(self):
         def outcome(tail):
@@ -623,9 +661,13 @@ class ReviewTests(unittest.TestCase):
             self.assertWithheld(outcome(tail), "build_script_syntax", ("variants",))
         many = reasons(outcome("sub" + ".apply(x)" * 25_000))
         self.assertLessEqual({"computed_value", "included_script"}, many)
+        # Many calls and deep brackets together, inside each limit on its own.
+        for tail in ("(" * 63 + "project" + "!" * 80_000 + ")" * 63 + ".apply { }" * 100, ("(" * 60 + "x" + ")" * 60 + ".apply { }" * 90 + "\n") * 200,
+                     ("sub" + ".apply { }" * 15 + ".apply { ") * 55 + "a b\n" * 55_000 + "}" * 55):
+            self.assertLessEqual({"computed_value", "included_script"}, reasons(outcome(tail)))
         for tail in ("project" + "!" * 200_000 + ".apply(common)", "(project)" * 25_000 + ".apply(common)"):
             self.assertIn("computed_value", reasons(outcome(tail)))
-        self.assertLess(time.monotonic() - started, 30)
+        self.assertLess(time.monotonic() - started, 20)
 
     def test_plugins_applied_through_the_project(self):
         for tail in ("project.apply { plugin 'team.flavors' }", "project.apply plugin: 'team.flavors'"):
