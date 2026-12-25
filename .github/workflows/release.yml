@@ -175,6 +175,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ needs.validate-source.outputs.source_sha }}
+      # Pull requests only rehearse packaging. A real candidate always compiles from scratch.
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        if: github.event_name == 'pull_request'
+        with:
+          shared-key: release-rehearsal
       - name: Build source-stamped host
         env:
           ASHNAZG_BUILD_SOURCE_SHA: ${{ needs.validate-source.outputs.source_sha }}

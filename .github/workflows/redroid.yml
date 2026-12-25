@@ -58,6 +58,9 @@ jobs:
       - name: Install React Native dependencies
         run: npm ci
         working-directory: fixtures/reactnative
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        with:
+          shared-key: host-release
       - name: Build host and Android agent/framework fixtures
         run: |
           cargo build --release --locked
