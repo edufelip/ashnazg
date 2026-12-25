@@ -539,7 +539,8 @@ class ReviewTests(unittest.TestCase):
 
         for tail in ('create<MavenPublication>("release").apply { from(components["release"]) }', 'tasks.jar.apply { from("raw") }',
                      'tasks.named<Copy>("raw").get().apply { from("raw") }',
-                     'publishing.apply { publications { create<MavenPublication>("x") { from(components["release"]) } } }'):
+                     'publishing.apply { publications { create<MavenPublication>("x") { from(components["release"]) } } }',
+                     'tasks.apply { register<Copy>("raw") { from("raw") } }', 'distributions.apply { main { contents { from("raw") } } }'):
             with self.subTest(tail=tail):
                 self.assertEqual((kotlin(tail)["outcome"], kotlin(tail)["review"]), ("passed", []))
         for tail in ('apply { from("more.gradle") }', 'project.apply { from("more.gradle") }', 'rootProject.apply { from("more.gradle") }',
@@ -550,7 +551,8 @@ class ReviewTests(unittest.TestCase):
                      'if (x) apply(mapOf("from" to "more.gradle"))', 'when (x) { 1 -> apply(mapOf("from" to "more.gradle")) }',
                      'this.apply(mapOf("from" to "more.gradle"))', 'sub.apply { if (x) { from("more.gradle") } }',
                      'sub.apply { listOf("a.gradle").forEach { from(it) } }', 'apply { with(x) { from("more.gradle") } }',
-                     'sub.apply(mapOf("from" to "more.gradle"))',
+                     'sub.apply(mapOf("from" to "more.gradle"))', 'if (x) apply { from("more.gradle") }',
+                     'val p = apply { from("more.gradle") }', 'sub.apply { with(y) { from("more.gradle") } }', 'when (x) { 1 -> apply { with(y) { from("more.gradle") } } }',
                      *(f'{project}.apply {{ with(x) {{ from("more.gradle") }} }}' for project in (
                          "project", "rootProject", "this", 'project(":mobile")'))):
             with self.subTest(tail=tail):
@@ -563,7 +565,8 @@ class ReviewTests(unittest.TestCase):
                 self.assertWithheld(android(BASE, tail=tail, variant="debug"), "included_script", ("variants",))
 
     def test_a_plugin_from_a_map_is_listed_wherever_it_is_applied(self):
-        for tail in ("apply([plugin: 'team.flavors'])", "if (x) apply([plugin: 'team.flavors'])", "sub.apply([plugin: 'team.flavors'])"):
+        for tail in ("apply([plugin: 'team.flavors'])", "if (x) apply([plugin: 'team.flavors'])", "sub.apply([plugin: 'team.flavors'])",
+                     "apply(common)", "project.apply(common)"):
             with self.subTest(tail=tail):
                 self.assertIn("computed_value", reasons(android(BASE, tail=tail, variant="debug")))
 

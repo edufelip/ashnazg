@@ -487,8 +487,7 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
             elif at > 1 and _is(statement[at - 2], "plugins", "pluginManager"):
                 add(item, rest)
             elif rest and isinstance(rest[0], Block) and (not script.kotlin or _on_a_project(statement[:at])):
-                # In a block of a plain name, such as publishing.apply { }, a block inside it can have a "from" of its own.
-                if _includes(rest[0], not script.kotlin or at < 2 or _is(statement[at - 2], "project", "rootProject", "this", ")")):
+                if _mentions(rest, "from"):
                     script.note(item, "included_script", FIELDS)
                 for inner in rest[0]:
                     if _is(inner[0], "plugin"):
@@ -505,23 +504,19 @@ def _mentions(items: list, word: str) -> bool:
     return any(item.value == word if isinstance(item, Token) else _mentions(item, word) for item in items)
 
 
-def _includes(block: Block, everywhere: bool) -> bool:
-    """Find a ``from`` in a block, and in the conditions and loops inside it, or in every block inside it."""
-    return any(_is(item, "from") or (isinstance(item, Block) and _includes(item, everywhere) and (
-        everywhere or any(_is(other, *_KEYWORDS, *_VISITORS) for other in statement)))
-        for statement in block for item in statement)
-
-
 def _on_a_project(before: list) -> bool:
-    """Tell Gradle's apply { } from Kotlin's own, as in ``tasks.jar.apply { from("raw") }``. A plain name can be a project."""
+    """Tell Gradle's apply { } from Kotlin's own, as in ``tasks.jar.apply { from("raw") }``.
+
+    A plain name can be a project, except for these three. Blocks inside them have a ``from`` that copies files.
+    """
     if not before or not _is(before[-1], ".", "?."):
-        return not before
+        return True
     end = len(before) - 2
     if end >= 0 and _is(before[end], ")"):
         while end >= 0 and not _is(before[end], "("):
             end -= 1
         return end > 0 and _is(before[end - 1], "project", "getProject", "getRootProject")
-    return end >= 0 and not isinstance(before[end], Block) and (
+    return end >= 0 and not isinstance(before[end], Block) and not _is(before[end], "distributions", "publishing", "tasks") and (
         end == 0 or not _is(before[end - 1], ".", "?.") or _is(before[end], "project", "rootProject"))
 
 

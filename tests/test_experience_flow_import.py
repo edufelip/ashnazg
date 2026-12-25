@@ -333,6 +333,7 @@ class MaestroSemanticsTests(unittest.TestCase):
         for command in ("tapOn", "longPressOn", "scrollUntilVisible", "copyTextFrom"):
             text = render_text(body(f"- {command}:\n    text: Forgot password\n    index: 1\n"))
             self.assertIn("Forgot password", text)
+        self.assertNotIn("8264", json.dumps(body("- tapOn:\n    text: Password 8264\n    index: 1\n")))
         header = maestro("appId: a.b\nenv:\n  PIN: hunter2\n---\n- tapOn: A\n")
         self.assertNotIn("hunter2", json.dumps(header))
 
