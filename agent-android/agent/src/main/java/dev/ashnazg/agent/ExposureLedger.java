@@ -1,6 +1,7 @@
 package dev.ashnazg.agent;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -8,6 +9,9 @@ import java.util.Map;
  * Remembers since when each node has shown its current bounds, as read from the accessibility tree.
  * A tap may count that time toward the required exposure, so it does not observe it a second time.
  * Any doubt drops the credit; the caller then observes the full interval itself.
+ *
+ * Only a sample that cleared the accessibility cache first may add credit. A cached read can return
+ * where a node used to be, so it says nothing about where the node was when the read happened.
  */
 final class ExposureLedger {
     /** Samples this close together count as continuous observation, like the navigation sampler. */
@@ -63,8 +67,11 @@ final class ExposureLedger {
     private long eventGeneration, sampledAtMs;
     private Map<String, Node> nodes = Collections.emptyMap();
 
-    /** eventGeneration must be read before the sample starts, so an event during it breaks a later gap. */
-    void record(Scene sampled, long eventGeneration, long startedMs, long finishedMs, Map<String, Node> sampledNodes) {
+    /**
+     * Adds one sample whose nodes were read after clearing the accessibility cache.
+     * eventGeneration must be read before the sample starts, so an event during it breaks a later gap.
+     */
+    void recordFresh(Scene sampled, long eventGeneration, long startedMs, long finishedMs, Map<String, Node> sampledNodes) {
         boolean connected = connected(sampled, eventGeneration, startedMs);
         for (Map.Entry<String, Node> entry : sampledNodes.entrySet()) {
             Node node = entry.getValue();
@@ -75,6 +82,17 @@ final class ExposureLedger {
         this.eventGeneration = eventGeneration;
         sampledAtMs = startedMs;
         nodes = sampledNodes;
+    }
+
+    /**
+     * Applies nodes that may come from the accessibility cache. They can only remove credit: a node
+     * that moved, was replaced or is missing loses it, and a matching node gains nothing.
+     */
+    void retainMatching(Map<String, Node> possiblyCached) {
+        Map<String, Node> retained = new HashMap<>();
+        for (Map.Entry<String, Node> entry : nodes.entrySet())
+            if (entry.getValue().sameAs(possiblyCached.get(entry.getKey()))) retained.put(entry.getKey(), entry.getValue());
+        nodes = retained;
     }
 
     /** How long this node is known to have shown these bounds before a sample that started at startedMs. */
