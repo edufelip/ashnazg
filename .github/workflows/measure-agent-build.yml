@@ -1,0 +1,176 @@
+name: Measure the agent build
+
+on:
+  push:
+    branches: [10wh/measure-agent-build]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-agent-build
+  cancel-in-progress: true
+
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Build the host and both agents
+        run: |
+          set -eu
+          BASE_SHA=$(git merge-base HEAD origin/main); FIX_SHA=$(git rev-parse origin/10wh/agent-not-debuggable)
+          export BASE_SHA FIX_SHA
+          git merge-base --is-ancestor "$FIX_SHA" HEAD
+          git worktree add --detach arms/base "$BASE_SHA"; git worktree add --detach arms/fix "$FIX_SHA"
+          mkdir -p out
+          (cd arms/base && cargo build --release --locked --bin ashnazg); cp arms/base/target/release/ashnazg out/ashnazg-base
+          apk=build/outputs/apk/debug
+          for arm in base fix; do
+            python3 scripts/ci_gradle.py --workdir "arms/$arm/agent-android" -- :agent:assembleDebug
+            cp "arms/$arm/agent-android/agent/$apk/agent-debug.apk" "out/agent-$arm.apk"
+          done
+          python3 scripts/ci_gradle.py --workdir agent-android -- :bigtree:assembleDebug; cp agent-android/bigtree/$apk/bigtree-debug.apk out/bigtree.apk
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          files = sorted(pathlib.Path('out').iterdir())
+          build = {'base_commit': os.environ['BASE_SHA'], 'fix_commit': os.environ['FIX_SHA'], 'measure_commit': os.environ['GITHUB_SHA'],
+                   'sha256': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}
+          pathlib.Path('out/build.json').write_text(json.dumps(build, indent=1) + '\n')
+          PY
+          cat out/build.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: measure-build
+          path: out/
+          if-no-files-found: error
+
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Compare base, fix and the opt-in build
+        run: |
+          set -eu
+          git worktree add --detach arms/base "$(git merge-base HEAD origin/main)"
+          git worktree add --detach arms/fix "$(git rev-parse origin/10wh/agent-not-debuggable)"
+          tools="$ANDROID_HOME/build-tools/35.0.0"; mkdir -p proof
+          # The new CI step, taken from the PR's own workflow, run on each arm.
+          python3 - <<'PY'
+          import textwrap
+          lines = open('arms/fix/.github/workflows/quality.yml').read().split('name: Require an agent APK that is not debuggable\n', 1)[1]
+          body = lines.split('run: |\n', 1)[1].split('      - name:', 1)[0]
+          open('proof/check.sh', 'w').write(textwrap.dedent(body))
+          PY
+          cat proof/check.sh
+          inspect() {
+            unzip -q -o "$2" 'classes*.dex' -d "proof/$1-dex"
+            "$tools/aapt2" dump badging "$2" > "proof/$1-badging.txt"
+            "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$2" > "proof/$1-manifest.txt"
+            "$tools/apksigner" verify --print-certs -v "$2" > "proof/$1-signature.txt"
+            unzip -l "$2" | awk '{print $1, $4}' > "proof/$1-files.txt"
+            for dex in proof/$1-dex/*.dex; do "$tools/dexdump" "$dex"; done | awk '/Class descriptor/{c=$4} /^ +name +:/{n=$3} /^ +type +:/{print c, n, $3}' | sort > "proof/$1-members.txt"
+            wc -c "$2"; wc -l "proof/$1-members.txt"; grep -c application-debuggable "proof/$1-badging.txt" || true
+          }
+          for arm in base fix; do
+            SECONDS=0; python3 scripts/ci_gradle.py --workdir "arms/$arm/agent-android" -- test lint assembleDebug > "proof/$arm-gradle.log"
+            echo "$arm test lint assembleDebug: ${SECONDS}s"; tail -3 "proof/$arm-gradle.log"
+            python3 - "$arm" <<'PY'
+          import glob, sys, xml.etree.ElementTree as E
+          for m in ('agent', 'fixture'):
+              for v in ('testDebugUnitTest', 'testReleaseUnitTest'):
+                  t = [E.parse(f).getroot() for f in glob.glob(f'arms/{sys.argv[1]}/agent-android/{m}/build/test-results/{v}/*.xml')]
+                  print(sys.argv[1], m, v, 'tests', sum(int(x.get('tests')) for x in t), 'failures', sum(int(x.get('failures')) + int(x.get('errors')) for x in t))
+          PY
+            inspect "$arm" "arms/$arm/agent-android/agent/build/outputs/apk/debug/agent-debug.apk"
+            (cd "arms/$arm" && rc=0; bash -e "$GITHUB_WORKSPACE/proof/check.sh" || rc=$?; echo "check on $arm: exit $rc"; echo "$rc" > "$GITHUB_WORKSPACE/proof/$arm-check")
+            touch "arms/$arm/agent-android/agent/src/main/java/dev/ashnazg/agent/LogLine.java"
+            echo "// rebuild" >> "arms/$arm/agent-android/agent/src/main/java/dev/ashnazg/agent/LogLine.java"
+            SECONDS=0; python3 scripts/ci_gradle.py --workdir "arms/$arm/agent-android" -- :agent:assembleDebug | grep -iE "vital|tasks:" || true
+            echo "$arm incremental :agent:assembleDebug: ${SECONDS}s"
+            git -C "arms/$arm" checkout -q .
+          done
+          test "$(cat proof/base-check)" != 0; test "$(cat proof/fix-check)" = 0
+          python3 scripts/ci_gradle.py --workdir arms/fix/agent-android -- -PashnazgDebuggableAgent=true :agent:assembleDebug > proof/optin-gradle.log
+          inspect optin arms/fix/agent-android/agent/build/outputs/apk/debug/agent-debug.apk
+          grep -qx application-debuggable proof/optin-badging.txt
+          for what in signature manifest badging files members; do echo "=== $what: base against fix"; diff "proof/base-$what.txt" "proof/fix-$what.txt" || true; done
+          for what in signature manifest members; do echo "=== $what: base against opt-in"; diff "proof/base-$what.txt" "proof/optin-$what.txt" || true; done
+          sha256sum proof/*-dex/*.dex; cat proof/fix-signature.txt
+          grep -iE "vital" proof/*-gradle.log || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: proof
+          path: proof/
+
+  measure:
+    name: ${{ matrix.suite }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [tree, tree-load, shots, shots-load]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: 'platform-tools emulator build-tools;35.0.0 system-images;android-35;default;x86_64'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: measure-build
+          path: out
+      - run: chmod +x out/ashnazg-*
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Measure
+        env:
+          SOURCE_ROOT: ${{ github.workspace }}
+          APK_DIR: ${{ github.workspace }}/out
+          OUT_DIR: ${{ github.workspace }}/results
+        run: python3 measure/run.py "${{ matrix.suite }}"
+      - name: Summarize
+        if: always()
+        run: cat results/*.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: samples-${{ matrix.suite }}
+          path: results/
+          if-no-files-found: warn
