@@ -107,6 +107,11 @@ That was only true for a state that looked right on screen. A wrong text on scre
 a save that stayed pending, still stopped the check. Both are reported as a state now,
 and the other route still runs. A tap on Save that shows nothing still stops the check.
 
+### 2026-12-24 · Hosted evidence · Unreleased
+
+The live run passed in hosted CI on the Android emulator and on ReDroid, both API 35.
+The [saved reports](../../docs/evidence/live-outcomes-167db47/README.md) are from commit `167db47`.
+
 ## References
 
 - [MobileWorld](https://arxiv.org/abs/2512.19432) — User interaction and tool-augmented evaluation.

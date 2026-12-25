@@ -131,6 +131,11 @@ A later review found that a phone that cannot run `pidof` looked like one where 
 had ended. The device must now say that it found no process. All five live checks were
 run again on the emulator and gave the expected results.
 
+### 2026-12-24 · Hosted evidence · Unreleased
+
+The live run passed in hosted CI on the Android emulator and on ReDroid, both API 35.
+The [saved reports](../../docs/evidence/live-outcomes-167db47/README.md) are from commit `167db47`.
+
 ## References
 
 - [AndroidWorld](https://arxiv.org/abs/2405.14573) — Parameterized tasks and programmatic rewards.
