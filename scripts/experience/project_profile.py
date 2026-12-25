@@ -487,21 +487,29 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
             elif at > 1 and _is(statement[at - 2], "plugins", "pluginManager"):
                 add(item, rest)
             elif rest and isinstance(rest[0], Block) and (not script.kotlin or _on_a_project(statement[:at])):
-                if _mentions(rest, "from"):
+                # In a block of a plain name, such as publishing.apply { }, a block inside it can have a "from" of its own.
+                if _includes(rest[0], not script.kotlin or at < 2 or _is(statement[at - 2], "project", "rootProject", "this", ")")):
                     script.note(item, "included_script", FIELDS)
                 for inner in rest[0]:
                     if _is(inner[0], "plugin"):
                         add(inner[0], inner[1:])
-            elif rest and (at == 0 or (at > 1 and _is(statement[at - 2], "project", "rootProject"))):
+            elif rest and not isinstance(rest[0], Block):
                 if _mentions(rest, "from"):  # apply(mapOf("from" to "x.gradle")) or apply to: project, from: 'x.gradle'
                     script.note(item, "included_script", FIELDS)
-                else:
+                elif at == 0 or _mentions(rest, "plugin") or (at > 1 and _is(statement[at - 2], "project", "rootProject")):
                     found.append((item, None, False))
     return found
 
 
 def _mentions(items: list, word: str) -> bool:
     return any(item.value == word if isinstance(item, Token) else _mentions(item, word) for item in items)
+
+
+def _includes(block: Block, everywhere: bool) -> bool:
+    """Find a ``from`` in a block, and in the conditions and loops inside it, or in every block inside it."""
+    return any(_is(item, "from") or (isinstance(item, Block) and _includes(item, everywhere) and (
+        everywhere or any(_is(other, *_KEYWORDS, *_VISITORS) for other in statement)))
+        for statement in block for item in statement)
 
 
 def _on_a_project(before: list) -> bool:
@@ -513,7 +521,8 @@ def _on_a_project(before: list) -> bool:
         while end >= 0 and not _is(before[end], "("):
             end -= 1
         return end > 0 and _is(before[end - 1], "project", "getProject", "getRootProject")
-    return end >= 0 and not isinstance(before[end], Block) and (end == 0 or not _is(before[end - 1], ".", "?."))
+    return end >= 0 and not isinstance(before[end], Block) and (
+        end == 0 or not _is(before[end - 1], ".", "?.") or _is(before[end], "project", "rootProject"))
 
 
 def _check_plugins(script: _Script, plugins: list[tuple[Token, str | None, bool]], local: bool) -> None:

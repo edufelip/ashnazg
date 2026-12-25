@@ -139,7 +139,10 @@ class NotesDevice:
             raise IntegrationFailure("the direct service write was refused")
 
     def pid(self) -> int | None:
-        pids = self.shell("pidof", PACKAGE, check=False).split()
+        # pidof exits 1 when it finds nothing. Any other answer, such as a missing command, proves nothing.
+        *pids, code = self.shell(f"pidof {PACKAGE}; echo exit=$?").split() or [""]
+        if code != ("exit=0" if pids else "exit=1"):
+            raise IntegrationFailure("the device did not say whether the notes process is running")
         if len(pids) > 1:
             raise IntegrationFailure("more than one notes process is running")
         return int(pids[0]) if pids else None

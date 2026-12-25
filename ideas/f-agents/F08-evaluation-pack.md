@@ -173,6 +173,10 @@ A fourth review found two smaller problems, both fixed with a failing test first
   the evidence unusable afterwards. It is refused before the run now.
 - `1` was accepted where `true` was expected, because Python treats them as equal. Types must match now.
 
+A fifth review found that a model name with a slash, such as `maker/model`, ended every trial of that agent as
+`protocol_error`, so correct work was scored as failed. Any printable name of up to 200 characters is accepted now, and
+one that reads like a credential is withheld in the evidence.
+
 ```sh
 python3 -B -m unittest -v tests.test_evaluation_pack
 python3 -B -m unittest -v tests.test_suite_plan

@@ -23,6 +23,8 @@ _NAMED = re.compile(
     # '--password', 'x' in a printed list of arguments
     r"|(?<![\w-])--?[\w-]{0,64}(?:pass(?:word|wd|phrase|code)?|pwd|auth|secret|token|(?:access|api|private)-?key)"
     r"[\"'],\s{0,8}[\"'][^\s\"'-]"
+    # the same in a list without quotes, as Java prints it
+    r"|[\[,]\s{0,8}--?[\w-]{0,64}(?:pass(?:word|wd|phrase|code)?|pwd|auth|secret|token|(?:access|api|private)-?key),\s{0,8}[^\s,\]-]"
     r"|\b(?:sshpass|login)(?=\s)[^\n|;&]{0,200}?\s-p[=\s]{0,8}\S"
     # -u name:x, but not the numeric -u 1000:1000
     r"|(?<!\S)(?:-u|--user|--proxy-user)[=\s]{0,8}[\"']?(?!\d{1,10}:\d{1,10}(?!\S))[^\s:\"']{1,256}:\S"

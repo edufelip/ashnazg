@@ -148,8 +148,10 @@ Without `report_format`, `xctest` expects Ashnazg's small summary format.
 **Detox retries need one report per execution.** Detox starts Jest again for a
 retry, and jest-junit replaces the first report by default, so the first failure
 is lost. Set `JEST_JUNIT_UNIQUE_OUTPUT_NAME=true`, list the files in
-`report_paths` with the oldest first, and set `executions` to their number.
-Without `executions`, a Detox import is at best `inconclusive`.
+`report_paths` with the oldest first, and set `executions` to how many times Detox
+started Jest. Do not count the files: a retry that crashed leaves none, and the
+import can only tell you so if the two numbers differ. Without `executions`, a Detox
+import is at best `inconclusive`.
 
 **Some Jest results are invisible.** The import cannot show these:
 
@@ -188,9 +190,10 @@ Without `executions`, a Detox import is at best `inconclusive`.
   itself did. `timeline` looks at one planned case. Another planned case that failed
   does not change its result, even if the runner exited 1 because of it. Anything that
   could hide a result of this case does: a missing report, a missing attempt of any
-  case, a failure in a test you did not plan, an exit code that no failed test
-  explains, or a failed cleanup.
-- `timeline` rejects an `attempt` that the import does not list for that case.
+  case, a failure in a test you did not plan, a failed cleanup, or an exit code that no
+  failed test explains. Only 1, and 65 for `xctest`, mean that a test failed. Another
+  code, such as 137 for a killed process, always counts.
+- If the import lists attempts for that case, `timeline` rejects any other `attempt`.
 - A file saved by v0.4.0 is at best `inconclusive` in both, because it does not hold
   everything they check. Import the report again.
 - These rules are stricter than in v0.4.0:
@@ -233,7 +236,8 @@ Everything else blocks, including options, regular expressions, `${...}`,
 scripts, `openLink`, `fill`, and steps that look like they contain a credential.
 Most flows start with a line that blocks: `launchApp` in Maestro and `context` in
 agent-device. Remove it and start the app yourself. A plain label such as
-`Reset password now` blocks too, because it reads like a password and its value.
+`Reset password now`, or a comment after the label `Password`, blocks too, because it
+reads like a password and its value.
 Another source version also blocks, because its meaning was not checked.
 
 These parts are kept exactly: the order of steps, IDs, text, typed values,
@@ -293,7 +297,7 @@ python3 -B -m scripts.native_audit examples/accessibility/native-audit-live.json
 - On iOS `evaluated_rules` lists what was requested. Apple does not say whether a
   rule found anything to look at.
 - `cleanup` is `verified` only if the device confirms that neither the test nor the
-  audited app is still running.
+  audited app is still running. For a recording it is `not_needed`.
 - The same missing label on Android and iOS stays two findings. Only records with
   the same rule, target, platform and state are merged.
 - `human_review` is always `not_performed`. Automated rules cannot replace a
@@ -987,7 +991,8 @@ output, an early exit, and more `usage` messages than the call budget all count
 against the agent.
 
 Token counts are what the agent says about itself. An agent that reports zero tokens
-gets a cost of zero.
+gets a cost of zero. `model` can be any name of 1 to 200 printable ASCII characters,
+such as `maker/model:version`. Use the same name in `pricing`.
 
 The agent and its children are stopped after each trial. A child that leaves the
 process group is found on Linux only, and only if it keeps its environment. Elsewhere

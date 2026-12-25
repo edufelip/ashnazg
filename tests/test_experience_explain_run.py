@@ -356,8 +356,8 @@ class ExplainRunTests(unittest.TestCase):
     def test_the_exit_code_of_a_run_does_not_fail_a_case_that_passed(self):
         examples = Path(__file__).resolve().parents[1] / "examples/external"
 
-        def timeline(imported, case, attempt=1):
-            identity = {"run_id": imported["origin"]["run_id"], "case_id": case, "replica": 0, "attempt": attempt, "generation": 1}
+        def timeline(imported, case, attempt=1, replica=0):
+            identity = {"run_id": imported["origin"]["run_id"], "case_id": case, "replica": replica, "attempt": attempt, "generation": 1}
             return evaluate_timeline({"schema": 1, "imported_results": imported, "identity": identity, "cleanup": "verified"})
 
         # Two real runs that exited 1, because another planned test failed.
@@ -380,6 +380,21 @@ class ExplainRunTests(unittest.TestCase):
         self.assertEqual(evaluate({"schema": 1, "imported_results": unplanned})["runner"], "failed")
         report = timeline(unplanned, "a")
         self.assertEqual((report["outcome"], report["first_discrepancy"]), ("inconclusive", "imported.unexpected_failures"))
+        # Only the code for failed tests is explained by a failed test. A killed retry leaves no report, and may have held any case.
+        for runner, code, outcome in (("detox", 1, "passed"), ("maestro", 1, "passed"), ("xctest", 65, "passed"), ("detox", 65, "failed"),
+                                      ("detox", 2, "failed"), ("detox", 124, "failed"), ("detox", 137, "failed"), ("detox", -9, "failed")):
+            with self.subTest(runner=runner, code=code):
+                report = timeline(evaluate_external({**base, "runner": runner, "exit_code": code, "report_records": [
+                    passed[0], {"id": "b", "status": "failed"}]}), "a")
+                self.assertEqual((report["outcome"], report["runner"]), (outcome, outcome))
+        # Two tests are named b, and one of them failed.
+        both = {"id": "b", "status": "failed", "attempt": 1}
+        for status, outcome in (("error", "passed"), ("passed", "failed")):
+            report = timeline(evaluate_external({**base, "report_records": [passed[0], {**both, "status": status}, {**both, "status": "passed"}]}), "a")
+            self.assertEqual(report["outcome"], outcome)
+        # A failure that a retry repaired does not explain why the whole run failed.
+        repaired = [passed[0], both, {"id": "b", "status": "passed", "attempt": 2}]
+        self.assertEqual(timeline(evaluate_external({**base, "report_records": repaired}), "a")["outcome"], "failed")
         # The second attempt belongs to b only.
         retried = evaluate_external({**base, "exit_code": 0, "report_records": [
             passed[0], {"id": "b", "status": "failed", "attempt": 1}, {"id": "b", "status": "passed", "attempt": 2}]})
@@ -388,6 +403,13 @@ class ExplainRunTests(unittest.TestCase):
             for attempt in (2, 5):
                 with self.assertRaisesRegex(ValueError, "mixed attempt identity on attempt"):
                     timeline(imported, "a", attempt)
+        # Each replica has attempts of its own.
+        replicas = evaluate_external({**base, "exit_code": 0, "expected_cases": ["a"], "replicas": 2, "report_records": [
+            {"id": "a", "status": "passed", "replica": 0}, {"id": "a", "status": "failed", "replica": 1, "attempt": 1},
+            {"id": "a", "status": "passed", "replica": 1, "attempt": 2}]})
+        self.assertEqual([timeline(replicas, "a", *pin)["outcome"] for pin in ((1, 0), (2, 1))], ["passed", "recovered"])
+        with self.assertRaisesRegex(ValueError, "mixed attempt identity on attempt"):
+            timeline(replicas, "a", 2, 0)
         # A case without any result has no attempt to compare with. It is incomplete, not an invalid request.
         self.assertEqual(timeline(evaluate_external({**base, "exit_code": 0, "report_records": passed[:1]}), "b")["outcome"], "incomplete")
 

@@ -627,7 +627,8 @@ class _Child:
         self.reader.join(0.2)
         text = self.tail.decode("utf-8", "replace")
         if len(self.tail) >= 4 * MAX_OUTPUT_TAIL:  # The first line may be the end of one that names a password.
-            text = text.partition("\n")[2] or "[withheld: one line that is too long to check]"
+            text = text.partition("\n")[2]
+            text = text if text.strip() else "[withheld: one line that is too long to check]"
         return withhold_lines(text)[-MAX_OUTPUT_TAIL:]
 
 

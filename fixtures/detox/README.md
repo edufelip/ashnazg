@@ -42,5 +42,6 @@ The last command exits 1, because one test fails on purpose. Use a new
 `JEST_JUNIT_UNIQUE_OUTPUT_NAME=true` matters. Detox starts Jest again for a
 retry, and jest-junit then replaces its first report by default, so the first
 failure is lost. With the variable set, each execution leaves its own file. List
-them in `report_paths`, oldest `timestamp` first, and set `executions` to their
-number.
+them in `report_paths`, oldest `timestamp` first. Set `executions` to how many times
+Detox started Jest, which is 2 here. If a retry crashes, it leaves no file, and the
+import can only show that if you did not count the files.

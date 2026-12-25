@@ -14,7 +14,7 @@ from .discrepancy import (
     sanitize_terminal_text,
     select_first_discrepancy,
 )
-from .external_results import PARSER_VERSION
+from .external_results import _FAILED, PARSER_VERSION
 from .flight_recorder import redact
 from .replay import contains_credential_literal
 
@@ -38,6 +38,7 @@ _REQUEST_KEYS = {
     "label",
 }
 _PROVENANCES = {"native_verified", "imported", "fixture_evidence"}
+_TESTS_FAILED = {"detox": {1}, "maestro": {1}, "xctest": {1, 65}}  # Exit codes that only say that a test failed.
 _REQUIREMENT_STATUSES = {"passed", "failed", "inconclusive"}
 _EVENT_KINDS = {"action", "frame", "assertion", "outcome", "network", "cleanup", "imported"}
 _EVENT_STATUSES = {
@@ -388,8 +389,13 @@ def _extract_imported_candidates(
             seq += 1
 
     # A runner has one exit code for all tests. Another test that failed explains it, and says nothing about this case.
-    if only_case is not None and (unplanned or any(
-            row.get("outcome") == "failed" for row in rows if not _matches_scope(row.get("case"), row.get("replica", 0)))):
+    # Any other code, such as 137 for a killed process, can hide a result of every case.
+    failures = [row for row in rows if row.get("outcome") == "failed"]
+    collided = {(col.get("case"), col.get("replica", 0)) for col in imported.get("collisions", []) if isinstance(col, dict)}
+    failures += [row for row in imported.get("attempts", []) if isinstance(row, dict) and row.get("status") in _FAILED
+                 and (row.get("case"), row.get("replica", 0)) in collided]
+    if only_case is not None and exit_code in _TESTS_FAILED.get(origin.get("runner"), ()) and (
+            unplanned or any(not _matches_scope(row.get("case"), row.get("replica", 0)) for row in failures)):
         exit_code, runner_status = 0, "passed"
     if exit_code != 0 and not any(c["category"] == "assertion_failed" for c in candidates):
         candidates.append(

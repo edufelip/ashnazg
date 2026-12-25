@@ -119,6 +119,9 @@ A fourth review found that one very long line, such as minified output, left the
 it. The report now says that the line was withheld. A password in a printed list of arguments, such as
 `['--password', 'x']`, is withheld too, and `Unexpected token 'export'` stays readable.
 
+A fifth review found that the note about the long line was missing when an empty line followed it. It is there now. A
+list without quotes, such as `[keytool, -storepass, x]`, is withheld too.
+
 **Remaining gap** · With any `ignore_names`, or in a folder that can hold a file from `ignore_paths`, changes undone
 between two checks are missed: a file added and deleted, or a folder swapped out and back.
 

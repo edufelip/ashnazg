@@ -145,6 +145,11 @@ jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("acce
   audit used to be unreadable as a whole then. Neither fixture screen triggers this,
   so only the build and the unchanged result of a new live run cover it.
 - A control named `password` can have an alias.
+- A recording said `cleanup: verified` although no device was asked. It says
+  `not_needed` now.
+- In one hosted run the first iOS audit stopped with `Audit failed to complete in time`,
+  because the new simulator was still starting. The test failed and no result was saved
+  for that screen, as it should be. The workflow now waits until the simulator has started.
 
 No person has reviewed either fixture with a screen reader, and the report always
 says so. No physical device was used.

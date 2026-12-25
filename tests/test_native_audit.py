@@ -163,6 +163,12 @@ class NativeAuditTests(unittest.TestCase):
         report = run(request("android"), RecordingAdapter({"android": [scan("android", 0)]}, close=False))
         self.assertEqual(report["platforms"][0]["cleanup"], "failed")
         self.assertEqual((report["outcome"], report["exit_code"]), ("cleanup_failed", 1))
+        # Only an adapter that never touches a device may say that there was nothing to clean up.
+        for offline, cleanup in ((True, "not_needed"), (False, "failed")):
+            adapter = RecordingAdapter({"android": [scan("android", 0)]}, close=None)
+            adapter.offline_only = offline
+            report = run({**request("android"), "allow_live_execution": not offline}, adapter, live=not offline)
+            self.assertEqual(report["platforms"][0]["cleanup"], cleanup)
 
     def test_unplanned_audits_are_listed_not_counted(self):
         lines = [scan("android", 0), finding("android", screen="other"), scan("android", 1, screen="other")]
@@ -224,6 +230,7 @@ class RecordedRunTests(unittest.TestCase):
                           (IOS_RULE, "audit-notes-save", "notes"), (IOS_RULE, "audit-queue-retry", "queue")])
         for platform in report["platforms"]:
             self.assertEqual([row["status"] for row in platform["audits"]], ["issues", "clean", "issues", "clean"])
+            self.assertEqual(platform["cleanup"], "not_needed")  # Reading a file proves nothing about a device.
         # The aliases show that both platforms mean the same button, and the findings still stay apart.
         self.assertEqual([row["alias"] for row in report["findings"]], ["notes.save", "queue.retry"] * 2)
         self.assertEqual((report["issues"], report["uncovered"], report["coverage"]), (4, [], "complete"))

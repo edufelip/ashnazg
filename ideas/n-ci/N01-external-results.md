@@ -227,8 +227,18 @@ its last result is written. A file that cannot load is listed only with
 - `explain` gave no reason when a request supplied a cleanup that the import did not
   check. The result was `inconclusive` already, and `imported.cleanup` now says why.
 
+### 2026-12-24 · Fifth review · Unreleased
+
+- The fourth review's fix let `timeline` pass a case when Detox was killed during a
+  retry (exit 137) and the lost report was not declared. Now a failed test explains only
+  the exit codes that say a test failed: 1, and 65 for `xctest`.
+- The guide said to set `executions` to the number of files, which hides a lost report. It
+  now says how many times Detox started Jest.
+- Two tests with one name, of which one failed, explain exit 1 as well. `timeline` said
+  `failed` for another case that passed.
+
 A missing attempt of another case still makes `timeline` `incomplete`, because it is not
-known what else that attempt held. 40,000 random imports gave 2,999 passes, and the
+known what else that attempt held. 40,000 random imports gave 1,906 passes, and the
 import supported each one.
 
 ## References

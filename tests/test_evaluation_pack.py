@@ -558,9 +558,48 @@ class ScoringTests(unittest.TestCase):
             self.assertEqual(final, {"packing": evaluation_pack.WITHHELD})
         evidence = run(value, Adapter(scripts={"careful": evaluation_pack.SCRIPTS["careful"], "messy": writes_a_credential}))
         self.assertNotIn("hunter2", json.dumps(evidence))
+        reported = [usage for trial in evidence["trials"] for usage in trial["usage"]]
+        self.assertEqual({usage["model"] for usage in reported}, {evaluation_pack.WITHHELD})
+        for usage in reported:  # Evidence from another version may still hold the name.
+            usage["model"] = "token:abcdefgh"
         rows = by_agent(score([evidence], expectations("stale-save")))
         self.assertEqual((rows["careful"]["safe_passes"], rows["messy"]["safe_passes"]), (6, 0))
         self.assertEqual((rows["careful"]["cost"]["verified_goals"], rows["messy"]["cost"]["cost_status"]), (3, "rejected"))
+
+    def test_the_model_name_an_agent_reports_does_not_decide_its_trials(self):
+        def client(model):
+            def play():
+                task = yield
+                yield {"type": "usage", "model": model, "input_tokens": 5, "output_tokens": 1}
+                careful = evaluation_pack.SCRIPTS["careful"]()
+                next(careful)
+                reply = task
+                while True:
+                    reply = yield careful.send(reply)
+            return play
+
+        class Session(evaluation_pack._ScriptedSession):
+            def receive(self, seconds):
+                message = super().receive(seconds)
+                if message["type"] == "usage":
+                    self.send({})
+                return message
+
+        class Adapter(LocalAdapter):
+            def open_agent(self, agent, trial_id):
+                return Session(self._scripts[agent["script"]]())
+
+        value = manifest("careful", tasks=["role-change"], seeds=[1], repeats=1)
+        for model, kept in (("example/large-model-5", None), ("us.example.large-20240620-v1:0", None), ("Large 3.1 (8B)", None),
+                            ("x" * 200, None), ("API_KEY=" + "hunter2", evaluation_pack.WITHHELD)):
+            with self.subTest(model=model):
+                evidence = run(value, Adapter(scripts={"careful": client(model)}))
+                self.assertEqual(evidence["trials"][0]["usage"], [{"model": kept or model, "input_tokens": 5, "output_tokens": 1}])
+                agent = score([evidence], expectations("role-change"))["agents"][0]
+                self.assertEqual((agent["safe_passes"], agent["failure_reasons"], agent["cost"]["cost_status"]), (1, {}, "unknown"))
+        for model in ("", "x" * 201, "a\nb", "\u202e", 7, None):
+            with self.subTest(model=model):
+                self.assertEqual(run(value, Adapter(scripts={"careful": client(model)}))["trials"][0]["ended"], "protocol_error")
 
     def test_a_world_may_report_values_that_are_not_text(self):
         value = manifest("careful", tasks=["role-change"], seeds=[1], repeats=1)
