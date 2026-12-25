@@ -153,7 +153,8 @@ jq -r '.[].attachments[] | select(.suggestedHumanReadableName | startswith("acce
   seconds on these shared Macs. Waiting for the simulator to start did not prevent the
   second failure. The test now repeats an audit that ended with exactly this error, up to
   three attempts, and drops what the unfinished one reported. The test log names every
-  attempt that did not finish. If none finishes, the test still fails.
+  attempt that did not finish and how many issues were dropped. The saved report does not
+  mention them. If none finishes, the test still fails.
 
 No person has reviewed either fixture with a screen reader, and the report always
 says so. No physical device was used.

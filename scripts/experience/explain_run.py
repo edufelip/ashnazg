@@ -391,9 +391,15 @@ def _extract_imported_candidates(
     # A runner has one exit code for all tests. Another test that failed explains it, and says nothing about this case.
     # Any other code, such as 137 for a killed process, can hide a result of every case.
     failures = [row for row in rows if row.get("outcome") == "failed"]
+    # A case that two tests share has no result of its own. Only a failure that no later attempt repaired counts for it.
     collided = {(col.get("case"), col.get("replica", 0)) for col in imported.get("collisions", []) if isinstance(col, dict)}
-    failures += [row for row in imported.get("attempts", []) if isinstance(row, dict) and row.get("status") in _FAILED
-                 and (row.get("case"), row.get("replica", 0)) in collided]
+    shared: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
+    for row in imported.get("attempts", []):
+        if isinstance(row, dict) and type(row.get("attempt")) is int and (row.get("case"), row.get("replica", 0)) in collided:
+            shared.setdefault((row.get("case"), row.get("replica", 0), row.get("runner_case_id")), []).append(row)
+    for tries in shared.values():
+        last = max(row["attempt"] for row in tries)
+        failures += [row for row in tries if row["attempt"] == last and row.get("status") in _FAILED]
     if only_case is not None and exit_code in _TESTS_FAILED.get(origin.get("runner"), ()) and (
             unplanned or any(not _matches_scope(row.get("case"), row.get("replica", 0)) for row in failures)):
         exit_code, runner_status = 0, "passed"

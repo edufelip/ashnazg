@@ -322,7 +322,20 @@ class MaestroSemanticsTests(unittest.TestCase):
                  '- runScript:\n    env:\n      ENCRYPTION_KEY: hunter2\n', '- evalScript: keytool -storepass hunter2\n',
                  '- tapOn:\n    id: user_pass\n- inputText: hunter2\n', '- tapOn:\n    id: userPass\n- inputText: hunter2\n',
                  '- tapOn: Note\n- inputText: E2E_PASS=hunter2\n',
-                 '- openLink: https://example.org/?access_token=hunter2\n', '- openLink: https://me:hunter2@example.org/\n')
+                 '- openLink: https://example.org/?access_token=hunter2\n', '- openLink: https://me:hunter2@example.org/\n',
+                 # The name of a value says that it is secret.
+                 *(f'- launchApp:\n    arguments:\n      {name}: "hunter2"\n' for name in ("pinCode", "otpCode", "userPin", "PINCODE", "cvc")),
+                 '- launchApp:\n    arguments: {pinCode: "hunter2"}\n', '- runFlow:\n    file: a.yaml\n    env:\n      userPin: hunter2\n',
+                 '- runScript:\n    file: a.js\n    env:\n      PINCODE: hunter2\n', '- openLink: app://login?userPin=hunter2\n',
+                 '- evalScript: ${output.pin = "hunter2"}\n', '- evalScript: ${output["userPin"] = "hunter2"}\n',
+                 '- evalScript: ${setPin("hunter2")}\n',
+                 # A step can move the focus to a password field in more ways than one tapOn.
+                 *(f"{step}\n- inputText: hunter2\n" for step in (
+                     "- runFlow:\n    commands:\n      - tapOn: password", "- repeat:\n    times: 1\n    commands:\n      - tapOn: password",
+                     "- {tapOn: password}", '- "tapOn": password', "- tapOn : password", "- TapOn: password",
+                     "- tapOn: password\n- pressKey: Backspace", '- tapOn: password\n- runFlow:\n    when:\n      visible: "Tap here"',
+                     "- runFlow:\n    commands:\n      - tapOn: password\n      - inputText: x")),
+                 '- tapOn: password\n- InputText: hunter2\n', '- tapOn: password\n- inputtext: hunter2\n')
         for step in steps:
             with self.subTest(step=step):
                 report = body(step)
@@ -342,7 +355,9 @@ class MaestroSemanticsTests(unittest.TestCase):
                            ('- tapOn: Note\n- inputText: "my token"\n', 4),
                            ('- tapOn: userPass\n- inputText: hunter2\n', 4), ('- tapOn: AUTH\n- inputText: hunter2\n', 4),
                            *((f'- tapOn: {field}\n- inputText: "4821"\n', 4) for field in (
-                               "pinInput", "otpInput", "cvvField", "pinCode", "userPin", "PINCode", "txtPIN", "OTPField", "pin_input", "CVV")),
+                               "pinInput", "otpInput", "cvvField", "pinCode", "userPin", "PINCode", "txtPIN", "OTPField", "pin_input", "CVV",
+                               "pincode", "PINCODE", "otpcode", "OTPCODE", "otpinput", "cvvfield", "cardcvv", "userpin", "userpass", "loginpass",
+                               "cvc", "cardCvc", "securityCode", "security_code", "verificationCode", "smsCode", "passfield", "mfa")),
                            ('- tapOn: "Password" # hunter2\n', 3), ('- tapOn: Password 5000\n', 3),
                            ('- tapOn: Note\n- inputText: E2E_PASS=hunter2\n', 4),
                            ('- assertVisible: "ghp_0123456789abcdef"\n', 3)):
@@ -353,10 +368,18 @@ class MaestroSemanticsTests(unittest.TestCase):
         for text in ("Secretary problem", "Tokenizer", "Opinion", "Buy a bus pass", "Passenger list", "Author name"):
             with self.subTest(text=text):
                 self.assertTrue(body(f"- tapOn: Note\n- inputText: {text}\n")["runnable"])
-        for field in ("Passenger", "passenger", "Compass", "bypass", "Author", "AUTHOR", "Pinned", "spinInput", "SPINNER", "SPIN", "BYPASS", "Opinion"):
+        for field in ("Passenger", "passenger", "Compass", "bypass", "Author", "AUTHOR", "Pinned", "spinInput", "SPINNER", "SPIN", "BYPASS", "Opinion",
+                      "Shipping", "shippingcode", "Compassfield", "zipCode", "promoCode", "Footprint", "hotpink", "Codec", "Barcode"):
             with self.subTest(field=field):
                 self.assertTrue(body(f"- tapOn: {field}\n- inputText: Ann\n")["runnable"])
         self.assertEqual(reasons(body("- tapOn:\n    id: secretKeyField\n- inputText: abc\n")), [(5, "credential_like_value")])
+        # The step names a file or a page, not a value.
+        for step in ("- runFlow: flows/auth/start.yaml", "- runFlow:\n    file: userPin.yaml", "- openLink: https://example.org/auth/callback"):
+            with self.subTest(step=step):
+                self.assertNotIn("[redacted]", render_text(body(step + "\n")))
+        # A typed text moves no focus.
+        self.assertIn("Ann", render_text(body("- tapOn: Note\n- inputText: tap here for a bus pass\n- inputText: Ann\n")))
+        self.assertIn("Ann", render_text(body("- tapOn: Note\n- assertVisible: Tap for password\n- inputText: Ann\n")))
         # A timeout is not the value of a password.
         for line in ('wait id="password" 5000', "wait id=password 5000", 'wait id="login-password" 5000', 'wait id="tokenList" 5000',
                      "wait 'id=\"password\"' 5000"):
@@ -420,7 +443,10 @@ class AgentDeviceTests(unittest.TestCase):
     def test_secrets_are_not_echoed(self):
         for script in ("press id=user_pass\ntype hunter2\n", "fill id=pass hunter2\n", "press id=password\ntype hunter2\n", "fill id=pin hunter2\n", "fill id=pwd hunter2\n",
                        "press id=loginPwd\ntype hunter2\n", "env PASSWORD=hunter2\npress id=a\n",
-                       "find label \"Password\" fill \"hunter2\"\n", "open https://me:hunter2@example.org\n"):
+                       "find label \"Password\" fill \"hunter2\"\n", "open https://me:hunter2@example.org\n",
+                       "fill id=password x\ntype hunter2\n", "find label \"Password\" fill \"x\"\ntype hunter2\n",
+                       "open com.demo --pin hunter2\n", "open com.demo --user-pin=hunter2\n",
+                       "open com.demo --userPin hunter2\n", "find label \"Password\"\ntype hunter2\n", "press id=pincode\ntype hunter2\n"):
             report = agent_device(script)
             self.assertFalse(report["runnable"])
             self.assertNotIn("hunter2", json.dumps(report) + render_text(report))

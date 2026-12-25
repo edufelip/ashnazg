@@ -7,6 +7,9 @@ import re
 from .duplicate_fetch import _TOKEN_PREFIX_RE
 from .replay import contains_credential_literal
 
+_OFF = "(?!--?(?:no|skip)-)"  # "--no-auth" and "--skip-auth" take no value.
+_SECRET_FLAG = (_OFF + r"--?[\w-]{0,64}"
+                r"(?:pass(?:word|wd|phrase|code)?|pwd|auth|secret|token|(?:access|api|private)-?key)")
 # Every repeat is bounded, so a long text cannot make the search slow.
 _NAMED = re.compile(
     # DB_PASSWORD=x, storePassword: x
@@ -19,15 +22,16 @@ _NAMED = re.compile(
     r"|(?!(?<![\w-])(?:pass|auth)\s{0,8}:\s{1,8}\d{1,4}(?:[\s,;)/]|$))"
     r"(?:pass|(?<!\$)pwd|auth|authorization)[\"']?\s{0,8}[=:]\s{0,64}\S"
     # -storepass x, --basic-auth x
-    r"|(?<![\w-])--?[\w-]{0,64}(?:pass|pwd|auth)[=\s]{1,8}[^\s-]"
+    rf"|(?<![\w-]){_OFF}--?[\w-]{{0,64}}(?:pass|pwd|auth)[=\s]{{1,8}}[^\s-]"
     # '--password', 'x' in a printed list of arguments
-    r"|(?<![\w-])--?[\w-]{0,64}(?:pass(?:word|wd|phrase|code)?|pwd|auth|secret|token|(?:access|api|private)-?key)"
-    r"[\"'],\s{0,8}[\"'][^\s\"'-]"
+    rf"|(?<![\w-]){_SECRET_FLAG}[\"'],\s{{0,8}}[\"'][^\s\"'-]"
     # the same in a list without quotes, as Java prints it
-    r"|[\[,]\s{0,8}--?[\w-]{0,64}(?:pass(?:word|wd|phrase|code)?|pwd|auth|secret|token|(?:access|api|private)-?key),\s{0,8}[^\s,\]-]"
+    rf"|[\[,]\s{{0,8}}[\"']?{_SECRET_FLAG}[\"']?,\s{{0,8}}[^\s\"',\]-]"
     r"|\b(?:sshpass|login)(?=\s)[^\n|;&]{0,200}?\s-p[=\s]{0,8}\S"
+    r"|\b(?:sshpass|login)[\"']?,[^\n|;&]{0,200}?[\s\"',]-p[\"']?,\s{0,8}[\"']?[^\s\"',\]-]"
     # -u name:x, but not the numeric -u 1000:1000
     r"|(?<!\S)(?:-u|--user|--proxy-user)[=\s]{0,8}[\"']?(?!\d{1,10}:\d{1,10}(?!\S))[^\s:\"']{1,256}:\S"
+    r"|[\[,]\s{0,8}[\"']?(?:-u|--user|--proxy-user)[\"']?,\s{0,8}[\"']?(?!\d{1,10}:\d{1,10}[\s\"',\]])[^\s:\"',\]]{1,256}:[^\s\"',\]]"
     r"|://[^/\s:@]{1,256}:[^/\s@]{1,256}@")
 
 # A parser that names a symbol, a word of the language or a position: Unexpected token '}' and Unexpected token (3:10)

@@ -486,7 +486,8 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
                     add(item, named[2:])
             elif at > 1 and _is(statement[at - 2], "plugins", "pluginManager"):
                 add(item, rest)
-            elif rest and isinstance(rest[0], Block) and (not script.kotlin or _on_a_project(statement[:at])):
+            elif rest and isinstance(rest[0], Block) and (
+                    not script.kotlin or _on_a_project(statement[:at]) or _names_a_script(rest)):
                 if _mentions(rest, "from"):
                     script.note(item, "included_script", FIELDS)
                 for inner in rest[0]:
@@ -495,13 +496,45 @@ def _applied_plugins(script: _Script) -> list[tuple[Token, str | None, bool]]:
             elif rest and not isinstance(rest[0], Block):
                 if _mentions(rest, "from"):  # apply(mapOf("from" to "x.gradle")) or apply to: project, from: 'x.gradle'
                     script.note(item, "included_script", FIELDS)
-                elif at == 0 or _mentions(rest, "plugin") or (at > 1 and _is(statement[at - 2], "project", "rootProject")):
+                elif at == 0 or _mentions(rest, "plugin") or _is(rest[0], "<") or _applies(statement, at):
                     found.append((item, None, False))
     return found
 
 
 def _mentions(items: list, word: str) -> bool:
     return any(item.value == word if isinstance(item, Token) else _mentions(item, word) for item in items)
+
+
+def _names_a_script(items: list) -> bool:
+    return any(item.kind == "str" and re.search(r"\.gradle(?:\.kts)?$", item.value or "") is not None
+               if isinstance(item, Token) else _names_a_script(item) for item in items)
+
+
+def _applies(statement: list, at: int) -> bool:
+    """Tell a call such as ``if (x) apply(common)`` from a variable, a method or ``apply false``."""
+    rest, before = statement[at + 1:], statement[at - 1]
+    if _is(before, ".", "?."):
+        return at > 1 and _is(statement[at - 2], "this", "project", "rootProject")
+    if _is(before, "def", "fun", "void") or _is(rest[1] if _is(rest[0], "(") and len(rest) > 1 else rest[0], "false"):
+        return False
+    return rest[0].kind in {"id", "str"} or _is(rest[0], "(", "[")
+
+
+_PROJECT_CALLS = {"evaluationDependsOn", "findProject", "getProject", "getRootProject", "project"}
+
+
+def _is_a_project(items: list) -> bool:
+    """Read an expression in brackets: ``(project)``, ``(this as Project)`` or ``requireNotNull(project)``."""
+    if not items or not _is(items[-1], ")"):
+        return bool(items) and _is(items[-1], "Project", "project", "rootProject", "this")
+    depth, start = 0, len(items)
+    while start and (depth or start == len(items)):
+        start -= 1
+        depth += _is(items[start], ")") - _is(items[start], "(")
+    name = items[start - 1] if start else None
+    if name is None or not isinstance(name, Token) or name.kind != "id" or _is(name, "requireNotNull", "checkNotNull", *_KEYWORDS):
+        return _is_a_project(items[start + 1:-1])
+    return _is(name, *_PROJECT_CALLS)
 
 
 def _on_a_project(before: list) -> bool:
@@ -513,9 +546,7 @@ def _on_a_project(before: list) -> bool:
         return True
     end = len(before) - 2
     if end >= 0 and _is(before[end], ")"):
-        while end >= 0 and not _is(before[end], "("):
-            end -= 1
-        return end > 0 and _is(before[end - 1], "project", "getProject", "getRootProject")
+        return _is_a_project(before[:end + 1])
     return end >= 0 and not isinstance(before[end], Block) and not _is(before[end], "distributions", "publishing", "tasks") and (
         end == 0 or not _is(before[end - 1], ".", "?.") or _is(before[end], "project", "rootProject"))
 

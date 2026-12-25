@@ -103,7 +103,8 @@ final class AccessibilityAuditTests: XCTestCase {
                 && attempt < Self.maxAttempts
             {
                 XCTContext.runActivity(
-                    named: "Audit attempt \(attempt) of \(Self.maxAttempts) did not finish"
+                    named: "Audit attempt \(attempt) of \(Self.maxAttempts) did not finish. "
+                        + "Issues dropped: \(findings.count)"
                 ) { _ in }
             }
         }

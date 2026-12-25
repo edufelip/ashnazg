@@ -238,8 +238,18 @@ its last result is written. A file that cannot load is listed only with
   `failed` for another case that passed.
 
 A missing attempt of another case still makes `timeline` `incomplete`, because it is not
-known what else that attempt held. 40,000 random imports gave 1,906 passes, and the
-import supported each one.
+known what else that attempt held.
+
+### 2026-12-25 · Sixth review · Unreleased
+
+The last fix above went too far. When two tests shared a name, a failure that a retry had
+repaired still explained exit 1, so `timeline` could say `passed` for another case although
+nothing explained the exit code. Only a failure in the last attempt of a test counts now.
+
+The random check of the fifth review had missed this, because its expected answer used the
+same rule as the code. A new check works out the answer from the raw request alone. It
+fails on the old code. On the new code, 80,000 random imports gave 3,892 passes, and the
+request supported each one.
 
 ## References
 

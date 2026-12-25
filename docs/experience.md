@@ -237,7 +237,8 @@ scripts, `openLink`, `fill`, and steps that look like they contain a credential.
 Most flows start with a line that blocks: `launchApp` in Maestro and `context` in
 agent-device. Remove it and start the app yourself. A plain label such as
 `Reset password now`, or a comment after the label `Password`, blocks too, because it
-reads like a password and its value.
+reads like a password and its value. Typing into a control with a name such as `pin`,
+`mapPin` or `accessCode` blocks as well, even if the text is ordinary.
 Another source version also blocks, because its meaning was not checked.
 
 These parts are kept exactly: the order of steps, IDs, text, typed values,
@@ -992,7 +993,8 @@ against the agent.
 
 Token counts are what the agent says about itself. An agent that reports zero tokens
 gets a cost of zero. `model` can be any name of 1 to 200 printable ASCII characters,
-such as `maker/model:version`. Use the same name in `pricing`.
+such as `maker/model:version`. Use the same name in `pricing`. A name that reads like a
+credential, such as `token-large`, is withheld in the evidence and cannot have a price.
 
 The agent and its children are stopped after each trial. A child that leaves the
 process group is found on Linux only, and only if it keeps its environment. Elsewhere
