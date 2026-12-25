@@ -29,6 +29,10 @@ jobs:
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Select stable Rust
         run: rustup default stable
+      # Compiled dependencies only; the workspace crate is always rebuilt from this checkout.
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        with:
+          shared-key: rust-checks
       - name: Format
         run: cargo fmt --check
       - name: Clippy
@@ -111,6 +115,9 @@ jobs:
       - name: Install React Native dependencies
         run: npm ci
         working-directory: fixtures/reactnative
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        with:
+          shared-key: host-release
       - name: Build host
         run: cargo build --release --locked
       - name: Build agent and real Compose/RN fixtures
