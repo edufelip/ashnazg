@@ -1,0 +1,7 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'dev.ashnazg.swtprobe'
+    compileSdk 35
+    defaultConfig { applicationId 'dev.ashnazg.swtprobe'; minSdk 34; targetSdk 35 }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
