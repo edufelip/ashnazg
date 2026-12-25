@@ -29,7 +29,7 @@ jobs:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-      - name: Build three hosts from main
+      - name: Build the host from main
         run: |
           set -eu
           BASE_SHA=$(git merge-base HEAD origin/main)
@@ -38,10 +38,6 @@ jobs:
           mkdir -p out
           cd arms/base
           cargo build --release --locked --bin ashnazg; cp target/release/ashnazg ../../out/ashnazg-base
-          patch -p1 < ../../measure/poll.patch
-          cargo build --release --locked --bin ashnazg; cp target/release/ashnazg ../../out/ashnazg-poll
-          patch -p1 < ../../measure/manifest.patch
-          cargo build --release --locked --bin ashnazg; cp target/release/ashnazg ../../out/ashnazg-full
       - name: Build the shipped agent, the timed agent and the test screens
         run: |
           set -eu
@@ -52,6 +48,13 @@ jobs:
           apk arms/base/agent-android/fixture fixture
           apk agent-android/agent agentm
           apk agent-android/bigtree bigtree
+          # The same timed agent again, only not debuggable.
+          sed -i "s/dev.ashnazg.agentm/dev.ashnazg.agentr/; s/^android {/android { buildTypes { debug { debuggable false } }/" agent-android/agent/build.gradle
+          python3 scripts/ci_gradle.py --workdir agent-android -- :agent:assembleDebug
+          apk agent-android/agent agentr
+          for name in agent agentm agentr; do echo "$name $("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging out/$name.apk | grep -E "^package|debuggable" | tr '\n' ' ')"; done
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging out/agent.apk | grep -q application-debuggable
+          if "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging out/agentr.apk | grep -q application-debuggable; then exit 1; fi
           python3 - <<'PY'
           import hashlib, json, os, pathlib, subprocess
           files = sorted(p for p in pathlib.Path('out').iterdir())
@@ -74,7 +77,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [logs, install, install-load, snapshot-scale, screenshot]  # the others ran on the previous commit
+        suite: [debuggable, debuggable-load]  # the others ran on the two previous commits
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
