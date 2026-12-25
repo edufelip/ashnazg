@@ -151,7 +151,7 @@ jobs:
           trap 'exit 130' INT
           trap 'exit 143' TERM
           printf '%s\n' "$simulator" > "$output/owned-simulator.txt"
-          # Apple's accessibility audit gives up after some seconds, which a simulator that is still booting can exceed.
+          # Apple's accessibility audit gives up after some seconds, so do not run it while the simulator still boots.
           xcrun simctl boot "$simulator"
           xcodegen generate
           xcrun simctl bootstatus "$simulator" -b
