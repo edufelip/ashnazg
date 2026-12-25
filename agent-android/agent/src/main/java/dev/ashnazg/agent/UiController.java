@@ -15,7 +15,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
-import android.util.Base64;
 import android.util.Log;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.InputDevice;
@@ -422,7 +421,7 @@ final class UiController {
         encodePhase.close();
         bitmap.recycle();
         String mime = format.equals("png") ? "image/png" : "image/webp";
-        JSONObject response = new JSONObject().put("mimeType", mime).put("data", Base64.encodeToString(image, Base64.NO_WRAP))
+        JSONObject response = new JSONObject().put("mimeType", mime).put("data", new ImageResponse.Image(image))
                 .put("snapshotId", snap.id).put("marks", marks).put("width", width).put("height", height);
         if (cropRect != null) response.put("frameId", nextFrameId.incrementAndGet())
                 .put("cropRect", new JSONArray().put(cropRect.left).put(cropRect.top).put(cropRect.right).put(cropRect.bottom));
@@ -439,14 +438,12 @@ final class UiController {
     private static byte[] encodePng(Bitmap bitmap, int marks) {
         if (fastPngSupports(bitmap)) {
             int width = bitmap.getWidth();
-            byte[] png = FastPng.encode(width, bitmap.getHeight(), RpcServer.safeImageBytes(marks),
+            byte[] png = FastPng.encode(width, bitmap.getHeight(), ImageResponse.safeImageBytes(RpcServer.MAX_MESSAGE, marks),
                     (argb, offset, y, rows) -> bitmap.getPixels(argb, offset, width, 0, y, width, rows));
             if (png != null) return png;
             // The fast file is somewhat larger. Android's encoder may still fit the response limit.
         }
-        byte[] png = compress(bitmap, Bitmap.CompressFormat.PNG, 100);
-        if (png.length > RpcServer.largestImageBytes()) throw new IllegalStateException(RpcServer.RESPONSE_TOO_LARGE);
-        return png;
+        return compress(bitmap, Bitmap.CompressFormat.PNG, 100);
     }
 
     /** Everything else (transparency, wide colour, F16, 565, hardware) keeps Android's encoder. */
