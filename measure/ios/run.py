@@ -229,10 +229,13 @@ def startup(binary, out, arms, rounds):
             (out / "startup.json").write_text(json.dumps(rows, indent=1))
 
 
-def tool_loop(s, out, name, plan, rounds):
+def tool_loop(s, out, name, plan, rounds, budget=1e9):
     """plan: (label, tool, args, arms, check). Arms alternate, order flips each round."""
     rows = []
+    started = time.time()
     for r in range(rounds):
+        if time.time() - started > budget:
+            break  # the bridge test ends every session after 900 s
         for label, reset, tool, args, arms in plan:
             for arm in (arms if r % 2 == 0 else arms[::-1]):
                 if reset:
@@ -299,20 +302,32 @@ def app(binary, out, rounds):
         link = lambda n: ("ui_act", {"action": "deep_link", "text": f"ashmeasure://n/{n}"})
         t = lambda i: {"action": "tap", "target": {"testId": i}}
         fast = "poll,prompts,stable"
-        for n in sizes:
-            k = rounds if n < 1000 else max(3, rounds // 3)
-            x, _ = s.call(*link(n))
-            print("size", n, x["ok"], x["error"], flush=True)
-            tool_loop(s, out, f"app-{n}", [
-                ("snapshot", None, "ui_snapshot", {}, ["", "prompts"]),
-                ("screenshot", None, "ui_screenshot", {"format": "png"}, [""]),
-                ("tap", None, "ui_act", t("inc"), ["", "poll", fast]),
-                ("tap-late", None, "ui_act", t("inc-later"), ["", "poll", fast]),
-                ("tap-push", link(n), "ui_act", t("push"), ["", "poll", fast]),
-                ("deep_link", None, "ui_act", link(n)[1], ["", "poll", fast]),
-                ("type", link(n), "ui_act", {"action": "type", "target": {"testId": "field"}, "text": "hello"}, ["", "poll,prompts"]),
-                ("scroll", link(n), "ui_act", {"action": "scroll_to", "direction": "down", "target": {"testId": "below"}}, ["", "poll,prompts"]),
-            ], k)
+        both = "poll,prompts"
+        n = int(os.environ["SIZE"])
+        x, _ = s.call(*link(n))
+        print("size", n, x["ok"], x["error"], flush=True)
+        plan = [("snapshot", link(n), "ui_snapshot", {}, ["", "prompts"]),
+                ("tap", link(n), "ui_act", t("inc"), ["", "poll", fast]),
+                ("tap-late", link(n), "ui_act", t("inc-later"), ["", "poll", fast])]
+        if n != 20:
+            plan += [("type", link(n), "ui_act", {"action": "type", "target": {"testId": "field"}, "text": "hello"}, ["", both]),
+                     ("scroll", link(n), "ui_act", {"action": "scroll_to", "direction": "down", "target": {"testId": "below"}}, ["", both])]
+        if n == 1000:
+            plan = [row for row in plan if row[0] != "tap-late"]
+        tool_loop(s, out, f"app-{n}", plan, rounds, 660)
+        # A real Springboard alert: both arms must report the same nodes.
+        s.call(*link(n))
+        asked, _ = s.call("ui_act", t("ask"))
+        time.sleep(3)
+        seen = []
+        for arm in ["", "prompts"] * 3:
+            row, result = s.call("ui_snapshot", {}, arm)
+            if row["ok"]:
+                nodes = nodes_of(result)
+                row.update(digest=digest(nodes), nodes=len(nodes), alert=[x["text"] for x in nodes if "Allow" in x["text"]])
+            seen.append(row)
+        dismissed, _ = s.call("ui_act", {"action": "tap", "target": {"text": "Don\u2019t Allow"}})
+        (out / "alert.json").write_text(json.dumps({"asked": asked, "snapshots": seen, "dismissed": dismissed}, indent=1))
     finally:
         code = s.close()
         (out / "app-session.json").write_text(json.dumps({"code": code, **s.record()}, indent=1))

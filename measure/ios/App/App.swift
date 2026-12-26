@@ -1,4 +1,5 @@
 import UIKit
+import UserNotifications
 
 // Synthetic app for the measurement branch. ashmeasure://n/<count> rebuilds the
 // main screen with <count> labelled rows and scrolls it back to the top.
@@ -61,6 +62,7 @@ final class MainScreen: UIViewController {
         button("Open details", "push", #selector(push))
         let field = UITextField(); field.borderStyle = .roundedRect; field.placeholder = "Name"
         field.autocorrectionType = .no; field.spellCheckingType = .no; add(field, "field")
+        button("Ask permission", "ask", #selector(ask))
         // One swipe reveals this target; it starts below the fold.
         let below = y + 620
         for row in 0..<rows {
@@ -85,6 +87,9 @@ final class MainScreen: UIViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             self.late += 1; self.label("late")?.text = "Late: \(self.late)"
         }
+    }
+    @objc private func ask() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
     }
     @objc private func push() { navigationController?.pushViewController(DetailScreen(), animated: true) }
 }

@@ -13,8 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: startup-c, mode: startup, rounds: 3, arms: 'base,prebuilt,clone,prebuilt-clone' }
-          - { name: startup-d, mode: startup, rounds: 3, arms: 'prebuilt-clone,clone,prebuilt,base' }
+          - { name: app-20, mode: actions, rounds: 20, arms: '', size: '20' }
+          - { name: app-200, mode: actions, rounds: 20, arms: '', size: '200' }
+          - { name: app-1000, mode: actions, rounds: 20, arms: '', size: '1000' }
     name: ${{ matrix.name }}
     runs-on: macos-26
     timeout-minutes: 120
@@ -38,6 +39,7 @@ jobs:
           fi
       - name: Measure
         env:
+          SIZE: ${{ matrix.size }}
           MODE: ${{ matrix.mode }}
           ROUNDS: ${{ matrix.rounds }}
           ARMS: ${{ matrix.arms }}
@@ -46,7 +48,7 @@ jobs:
           out="$RUNNER_TEMP/out"
           run() { python3 measure/ios/run.py "$1" --binary target/release/ashnazg --out "$out" --rounds "$ROUNDS" --arms "$ARMS"; }
           if [ "$MODE" = actions ]; then
-            result=0; run app || result=$?; run fixture || result=$?; exit "$result"
+            run app
           else run startup; fi
       - name: Keep failure evidence
         if: failure()
