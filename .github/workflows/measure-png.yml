@@ -45,7 +45,7 @@ jobs:
           python3 - "$BASE_SHA" "$FIX_SHA" <<'PY'
           import hashlib, json, os, pathlib, sys
           files = sorted(pathlib.Path('out').iterdir())
-          build = {'base': sys.argv[1], 'fix': sys.argv[2], 'measure': os.environ['GITHUB_SHA'], 'sha256': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}
+          build = {'base': sys.argv[1], 'fix': sys.argv[2], 'measure': os.environ['GITHUB_SHA'], 'sha256': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files if p.is_file()}}
           pathlib.Path('out/build.json').write_text(json.dumps(build, indent=1) + '\n')
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -73,7 +73,7 @@ jobs:
         run: |
           . measure/arms.env
           git worktree add --detach arms/fix "$FIX_SHA"
-          python3 scripts/ci_gradle.py --workdir arms/fix/agent-android -- test lint assembleDebug
+          python3 scripts/ci_gradle.py --workdir arms/fix/agent-android -- test lint assembleDebug :agent:assembleDebugAndroidTest
 
   measure:
     name: ${{ matrix.suite }}
