@@ -3,7 +3,7 @@
 use crate::runtime_catalog::{CatalogEntry, RuntimeCatalog, catalog_url};
 use anyhow::{Result, anyhow, bail};
 use reqwest::header::{ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_LENGTH, HeaderMap, LOCATION};
-use reqwest::{Client, Url, redirect::Policy};
+use reqwest::{Client, ClientBuilder, Url, redirect::Policy};
 use sha2::{Digest, Sha256};
 use std::{future::Future, time::Duration};
 use tokio::{
@@ -14,6 +14,13 @@ use tokio_util::sync::CancellationToken;
 
 const MAX_CATALOG_BYTES: usize = 64 * 1024;
 const MAX_REDIRECTS: usize = 5;
+/// How much a server may send before it must wait for this host. A download cannot go
+/// faster than one window per round trip. It is also the most body data held in memory.
+const RECEIVE_WINDOW: u32 = 16 * 1024 * 1024;
+/// GitHub closes a connection that was idle for about a minute. Syncing a large file to a
+/// slow disk can take longer, and nothing notices the close meanwhile, so an older
+/// connection is replaced instead of reused.
+const IDLE_CONNECTION_LIMIT: Duration = Duration::from_secs(20);
 const ALLOWED_HOSTS: [&str; 4] = [
     "github.com",
     "release-assets.githubusercontent.com",
@@ -47,9 +54,8 @@ pub struct RuntimeDownloader {
 
 impl RuntimeDownloader {
     pub fn new() -> Result<Self> {
-        let client = Client::builder()
+        let client = client_builder(IDLE_CONNECTION_LIMIT)
             .https_only(true)
-            .redirect(Policy::none())
             .build()
             .map_err(|_| anyhow!("could not initialize runtime downloader"))?;
         Ok(Self { client })
@@ -117,6 +123,14 @@ impl RuntimeDownloader {
         })
         .await
     }
+}
+
+fn client_builder(idle_limit: Duration) -> ClientBuilder {
+    Client::builder()
+        .redirect(Policy::none())
+        .http2_initial_stream_window_size(RECEIVE_WINDOW)
+        .http2_initial_connection_window_size(RECEIVE_WINDOW)
+        .pool_idle_timeout(idle_limit)
 }
 
 async fn guarded<T>(
@@ -808,5 +822,138 @@ mod tests {
         )
         .await;
         assert!(result.is_err());
+    }
+
+    /// What one client connection told the server about flow control.
+    #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+    struct Windows {
+        stream: u32,
+        connection: u32,
+    }
+
+    /// Answers every HTTP/2 request with `abc`, without TLS. Reports each connection once,
+    /// at its first request. Closes a connection that is quiet for `idle_close`.
+    fn http2_server(idle_close: Duration) -> (String, std::sync::mpsc::Receiver<Windows>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file", listener.local_addr().unwrap());
+        let (report, connections) = std::sync::mpsc::channel();
+        let serve = move |mut stream: std::net::TcpStream| -> std::io::Result<()> {
+            let mut windows = Windows {
+                stream: 65_535,
+                connection: 65_535,
+            };
+            let mut reported = false;
+            stream.set_read_timeout(Some(idle_close))?;
+            stream.read_exact(&mut [0; 24])?; // connection preface
+            stream.write_all(&[0, 0, 0, 4, 0, 0, 0, 0, 0])?; // SETTINGS
+            loop {
+                let mut header = [0; 9];
+                stream.read_exact(&mut header)?;
+                let length = u32::from_be_bytes([0, header[0], header[1], header[2]]);
+                let mut payload = vec![0; length as usize];
+                stream.read_exact(&mut payload)?;
+                let id = &header[5..9];
+                match (header[3], header[4] & 1) {
+                    // SETTINGS, not an acknowledgement
+                    (4, 0) => {
+                        for setting in payload.chunks(6).filter(|s| s[..2] == [0, 4]) {
+                            windows.stream = u32::from_be_bytes(setting[2..].try_into().unwrap());
+                        }
+                        stream.write_all(&[0, 0, 0, 4, 1, 0, 0, 0, 0])?;
+                    }
+                    // WINDOW_UPDATE for the connection
+                    (8, _) if id == [0; 4] => {
+                        windows.connection += u32::from_be_bytes(payload[..].try_into().unwrap());
+                    }
+                    // HEADERS: a request
+                    (1, _) => {
+                        if !std::mem::replace(&mut reported, true) {
+                            report.send(windows).unwrap();
+                        }
+                        let mut reply = vec![0, 0, 1, 1, 4]; // HEADERS with `:status: 200`
+                        reply.extend_from_slice(id);
+                        reply.push(0x88);
+                        reply.extend_from_slice(&[0, 0, 3, 0, 1]); // DATA, end of stream
+                        reply.extend_from_slice(id);
+                        reply.extend_from_slice(b"abc");
+                        stream.write_all(&reply)?;
+                    }
+                    _ => {}
+                }
+            }
+        };
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let _ = serve(stream.unwrap());
+            }
+        });
+        (url, connections)
+    }
+
+    async fn get_abc(client: &Client, url: &str) {
+        let transport = ReqwestTransport { client };
+        let mut response = transport
+            .send(Url::parse(url).unwrap(), Duration::from_secs(10))
+            .await
+            .expect("request failed");
+        assert_eq!(response.status, 200);
+        let mut body = Vec::new();
+        while let Some(chunk) = response.body.next_chunk().await.unwrap() {
+            body.extend(chunk);
+        }
+        assert_eq!(body, b"abc");
+    }
+
+    #[tokio::test]
+    async fn the_server_may_send_sixteen_mebibytes_per_round_trip_and_no_more() {
+        let (url, connections) = http2_server(Duration::from_secs(10));
+        let client = client_builder(IDLE_CONNECTION_LIMIT)
+            .http2_prior_knowledge()
+            .build()
+            .unwrap();
+        get_abc(&client, &url).await;
+        let expected = 16 * 1024 * 1024;
+        assert_eq!(
+            connections.recv().unwrap(),
+            Windows {
+                stream: expected,
+                connection: expected,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_connection_the_server_closed_during_a_long_disk_sync_is_not_reused() {
+        let (url, connections) = http2_server(Duration::from_millis(100));
+        let client = client_builder(Duration::from_millis(200))
+            .http2_prior_knowledge()
+            .build()
+            .unwrap();
+        get_abc(&client, &url).await;
+        // Block the only runtime thread, as the sync does: nothing can see the close.
+        std::thread::sleep(Duration::from_millis(400));
+        get_abc(&client, &url).await;
+        assert_eq!(connections.try_iter().count(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_recent_connection_is_reused() {
+        let (url, connections) = http2_server(Duration::from_secs(10));
+        let client = client_builder(IDLE_CONNECTION_LIMIT)
+            .http2_prior_knowledge()
+            .build()
+            .unwrap();
+        get_abc(&client, &url).await;
+        get_abc(&client, &url).await;
+        assert_eq!(connections.try_iter().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_production_client_still_refuses_plain_http() {
+        let (url, connections) = http2_server(Duration::from_secs(10));
+        let downloader = RuntimeDownloader::new().unwrap();
+        assert!(downloader.client.get(url).send().await.is_err());
+        assert_eq!(connections.try_iter().count(), 0);
     }
 }
