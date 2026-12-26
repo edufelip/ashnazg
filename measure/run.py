@@ -12,7 +12,7 @@ OUT = Path(os.environ["OUT_DIR"]).resolve()
 sys.path.insert(0, str(ROOT))
 from scripts.ci_emulator import EmulatorSupervisor, sdk_root
 from scripts.harness import DeviceHarness
-from scripts.integration import RpcClient, RpcFailure
+from scripts.integration import IntegrationFailure, RpcClient, RpcFailure, verify_change_during_snapshot
 
 SUITE = sys.argv[1]
 PROBE = "dev.ashnazg.waitprobe"
@@ -195,6 +195,19 @@ def events_block(harness, client, arm):
                          "over_timeout_ms": round(ended - began - 3000, 1)})
 
 
+def regression_block(harness, client, arm):
+    """The pull request's own integration check, unchanged, against either agent."""
+    for _ in range(3):
+        harness.shell("am", "force-stop", "dev.ashnazg.fixture")
+        began, error = time.monotonic(), None
+        try:
+            seen = verify_change_during_snapshot(client, harness)
+        except IntegrationFailure as exc:
+            seen, error = str(exc)[:300], type(exc).__name__
+        rows.append({"arm": arm, "case": "regression check", "size": "large", "error": error, "seen": seen,
+                     "check_seconds": round(time.monotonic() - began, 1)})
+
+
 def ticks(harness, package):
     fields = harness.shell(f"cat /proc/$(pidof {package})/stat").rsplit(")", 1)[1].split()
     return (int(fields[11]) + int(fields[12])) * 10
@@ -247,7 +260,9 @@ def one_block(serial, arm, index):
         harness.open("rows=10")
         client = harness.connect(arm)
         try:
-            if SUITE.startswith("cause"):
+            if SUITE.startswith("regression"):
+                regression_block(harness, client, arm)
+            elif SUITE.startswith("cause"):
                 cause_block(harness, client, arm, seed)
             elif SUITE.startswith("screens"):
                 screens_block(harness, client, arm, seed)
@@ -293,12 +308,12 @@ def report():
                 out.append(f"| {case} | {size} | {arm} | {len(found)} | " + " / ".join(f"{quantile(ms, q):.0f}" for q in (.5, .9, .99, 1))
                            + f" | {sum(r['ran_to_deadline'] for r in found)} | {sum(r.get('matched') is False for r in found)}"
                            + f" | {sum(bool(r['error']) for r in found)} | {sum('change' not in r['app'] for r in found)} |")
-    for name in ("events_received", "events_sent", "snapshots", "agent_cpu_ms", "snapshots_per_s", "agent_cpu_percent", "app_cpu_percent", "over_timeout_ms", "next_served_ms"):
+    for name in ("check_seconds", "events_received", "events_sent", "snapshots", "agent_cpu_ms", "snapshots_per_s", "agent_cpu_percent", "app_cpu_percent", "over_timeout_ms", "next_served_ms"):
         for case, size in dict.fromkeys((r["case"], r["size"]) for r in rows if name in r):
             line = {arm: [r[name] for r in rows if (r["case"], r["size"], r["arm"]) == (case, size, arm) and name in r] for arm in ARMS}
             out.append(f"\n{name}, {case}, {size}: " + ", ".join(
                 f"{arm} p50 {statistics.median(v)} max {max(v)} (n {len(v)})" for arm, v in line.items() if v))
-    out += [f"\n- error {r['arm']} / {r['case']}: {r['error']}" for r in rows if r["error"]][:20]
+    out += [f"\n- error {r['arm']} / {r['case']}: {r['error']} {r.get('seen', '')}" for r in rows if r["error"]][:40]
     out += [f"\n- block problem: {p}" for p in problems]
     out.append(f"\nblocks: {[(b['arm'], b['seconds'], round(b['load_before'][0], 1)) for b in blocks]}")
     return "\n".join(out) + "\n"
@@ -308,7 +323,7 @@ class Supervisor(EmulatorSupervisor):
     def run_checks(self):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
-        for name in ARMS + ("probe",):
+        for name in ARMS + ("probe", "fixture"):
             self._run("install", "-r", str(APKS / f"{name}.apk"), timeout=180)
         scales = {k: self._run("shell", "settings", "get", "global", k).stdout.strip() for k in
                   ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")}
