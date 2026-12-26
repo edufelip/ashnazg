@@ -1,0 +1,28 @@
+[
+  {
+    "session_id": "shop-72", "app": "org.example.shop.debug", "surface": "native",
+    "depth": 1, "marker": "cart", "controls": ["tap:preview_checkout"]
+  },
+  {
+    "session_id": "shop-72", "app": "org.example.shop.debug", "surface": "web",
+    "depth": 2, "marker": "demo_identity", "controls": ["tap:use_fixture_account"],
+    "context": "preview", "frame": "top", "committed": true,
+    "origin": "https://identity.shop.test", "redirects": ["https://checkout.shop.test"]
+  },
+  {
+    "session_id": "shop-72", "app": "org.example.shop.debug", "surface": "web",
+    "depth": 2, "marker": "shipping", "controls": ["choose:pickup"],
+    "context": "preview", "frame": "top", "committed": true,
+    "origin": "https://checkout.shop.test", "redirects": ["https://identity.shop.test", "https://callback.shop.test"]
+  },
+  {
+    "session_id": "shop-72", "app": "org.example.shop.debug", "surface": "web",
+    "depth": 2, "marker": "pickup_summary", "controls": ["back"],
+    "context": "preview", "frame": "top", "committed": true,
+    "origin": "https://checkout.shop.test", "redirects": []
+  },
+  {
+    "session_id": "shop-72", "app": "org.example.shop.debug", "surface": "native",
+    "depth": 1, "marker": "cart", "controls": ["tap:preview_checkout"]
+  }
+]

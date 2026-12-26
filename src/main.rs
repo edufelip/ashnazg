@@ -88,6 +88,9 @@ enum CommandLine {
         /// Opt in to extended UI controls on a compatible external Android guest.
         #[arg(long, conflicts_with_all=["http","ios_fixture","ios_app"])]
         ui_extensions: bool,
+        /// Verify a supervisor-defined goal on a leased external Android session.
+        #[arg(long, conflicts_with_all=["http","ios_fixture","ios_app","ui_extensions"])]
+        goal_dir: Option<PathBuf>,
         /// Serve stdio MCP for the live iOS fixture session (macOS only).
         #[arg(long)]
         ios_fixture: bool,
@@ -241,9 +244,22 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             ios_fixture,
             ios_app,
             ui_extensions,
+            goal_dir,
             mcp_lease,
         }) => {
-            if ui_extensions {
+            if let Some(directory) = goal_dir {
+                let attachment = mcp_lease
+                    .attach()?
+                    .context("--goal-dir requires an attached Android lease")?;
+                let lease =
+                    ashnazg::mcp::LeaseContext::new(attachment.authority, attachment.handle.fence)?;
+                ashnazg::mcp::serve_stdio_with_goal(
+                    ashnazg::HostConfig::from_env()?,
+                    lease,
+                    &directory,
+                )
+                .await
+            } else if ui_extensions {
                 if mcp_lease.is_requested() {
                     bail!("lease-attached MCP cannot use --ui-extensions");
                 }

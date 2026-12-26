@@ -1,0 +1,20 @@
+{
+  "app": "org.example.shop.debug",
+  "context": "preview",
+  "budget": 4,
+  "steps": [
+    {"marker": "cart", "op": "tap", "target": "preview_checkout"},
+    {
+      "marker": "demo_identity", "origin": "https://identity.shop.test",
+      "redirects": ["https://checkout.shop.test"],
+      "op": "tap", "target": "use_fixture_account"
+    },
+    {
+      "marker": "shipping", "origin": "https://checkout.shop.test",
+      "redirects": ["https://identity.shop.test", "https://callback.shop.test"],
+      "op": "choose", "target": "pickup"
+    },
+    {"marker": "pickup_summary", "origin": "https://checkout.shop.test", "op": "back"},
+    {"marker": "cart"}
+  ]
+}
