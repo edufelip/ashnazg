@@ -491,6 +491,9 @@ class LocalImageTests(unittest.TestCase):
             "another architecture": (0, self.inspection(Architecture="arm64")),
             "another system": (0, self.inspection(Os="windows")),
             "no digests": (0, self.inspection(RepoDigests=None)),
+            "digest substring": (0, self.inspection(RepoDigests=redroid.IMAGE + "1")),
+            "digest as object key": (0, self.inspection(RepoDigests={redroid.IMAGE: False})),
+            "mixed digest list": (0, self.inspection(RepoDigests=[redroid.IMAGE, None])),
             "two images": (0, json.dumps(json.loads(self.inspection()) * 2)),
             "not JSON": (0, "x"),
         }
