@@ -9,5 +9,6 @@
         <activity android:name=".NotesActivity" android:exported="true"
             android:windowSoftInputMode="stateHidden|adjustNothing" />
         <activity android:name=".AccessibilityAuditActivity" android:exported="true" />
+        <activity android:name=".WaitActivity" android:exported="true" />
     </application>
 </manifest>
