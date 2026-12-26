@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
     private var mixed by mutableIntStateOf(0)
     private var nested by mutableIntStateOf(0)
     private var depth by mutableIntStateOf(0)
+    private var edge by mutableIntStateOf(0)
     private var input by mutableStateOf("")
     private var lateText by mutableStateOf("")
     private var slow = 0
@@ -70,7 +71,7 @@ class MainActivity : ComponentActivity() {
         val u = intent?.data ?: return
         fun n(key: String, fallback: Int) = u.getQueryParameter(key)?.toInt() ?: fallback
         if (n("reset", 0) == 1) { plain = 0; single = 0; doubles = 0; longs = 0; row = -1; taps = 0; input = ""; lateText = "" }
-        depth = n("depth", 0); rows = n("rows", rows); eager = n("eager", eager); mixed = n("mixed", mixed); nested = n("nested", nested); slow = n("slow", 0); late = n("late", 200)
+        depth = n("depth", 0); rows = n("rows", rows); eager = n("eager", eager); mixed = n("mixed", mixed); nested = n("nested", nested); edge = n("edge", edge); slow = n("slow", 0); late = n("late", 200)
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); open(intent) }
@@ -101,7 +102,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     BackHandler(enabled = depth > 0) { depth -= 1 }
-                    Column(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.safeDrawingPadding().padding(8.dp)) {
+                    Column(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.then(if (edge == 1) Modifier.padding(top = 60.dp, start = 8.dp, end = 8.dp) else Modifier.safeDrawingPadding().padding(8.dp))) {
                         Text("p=$plain s=$single d=$doubles l=$longs row=$row rt=$taps depth=$depth", Modifier.testTag("status"))
                         Button(onClick = { note("click"); busy(); plain += 1 }, modifier = Modifier.testTag("plain")) { Text("Plain") }
                         Box(Modifier.fillMaxWidth().height(50.dp).testTag("multi").combinedClickable(

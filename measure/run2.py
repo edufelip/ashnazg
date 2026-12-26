@@ -417,6 +417,39 @@ def run_late(lab):
         if crash.strip(): problems.append(f"crash log: {crash[:2500]}")
 
 
+def run_edge(lab):
+    """scroll_to stops as soon as a part of the target shows. Does the next tap hit it, for many stop positions?"""
+    lab.shell("settings", "put", "global", "hide_error_dialogs", "1")
+    bars = re.findall(r"type=navigationBars[^\n]*?frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", lab.shell("dumpsys", "window", "displays", check=False))
+    signals["navigation bar"] = bars[:2]; signals["size"] = lab.shell("wm", "size").strip(); signals["mode"] = lab.shell("settings", "get", "secure", "navigation_mode").strip()
+    layouts = [("clear of the bars", "edge=0"), ("under the bars", "edge=1")] + ([("sideways lists", "edge=0&nested=2")] if APP == "compose" else [])
+    for name, query in layouts:
+        for target in range(10, 36):
+            for arm in turn(ARMS, target):
+                if left() < 60: problems.append(f"time budget: {name} stopped at {target}"); return
+                try:
+                    lab.use(arm)
+                    lab.shell("am", "force-stop", lab.package)
+                    lab.shell("am", "start", "-W", "-n", f"{lab.package}/{lab.activity}", "-a", "android.intent.action.VIEW", "-d", f"'{lab.link('reset=1&rows=40&' + query)}'")
+                    end = time.monotonic() + 40
+                    while not status(lab.fresh()):
+                        if time.monotonic() > end: raise RuntimeError("test screen did not appear")
+                        time.sleep(0.3)
+                    if APP == "rn": time.sleep(1)
+                    row, value = lab.call(f"{name}: scroll_to", "ui_act", {"action": "scroll_to", "direction": "down", "target": lab.row(target)})
+                    nodes = (value.get("snapshot") or {}).get("nodes", [])
+                    rect = lambda key: next((n["rect"] for n in nodes if n.get("text") == key or str(n.get("testId", "")).endswith(key)), None)
+                    row, _ = lab.call(f"{name}: tap", "ui_act", {"action": "tap", "target": lab.row(target)})
+                    time.sleep(0.3)
+                    try: after = status(lab.look()) and status(lab.fresh())
+                    except RpcFailure: after = None
+                    row.update(target=target, rect=rect(f"Row {target}") if APP == "native" else rect(f"row-{target}"), list=rect("list"), after=after, left_app=after is None, ok=bool(after and after["row"] == target and after["taps"] == 1))
+                except Exception as exc: problems.append(f"{name} {arm} {target}: {type(exc).__name__}: {str(exc)[:200]}")
+
+
+ARMS = ["base"]
+
+
 def spin():
     while True: pass
 
@@ -427,7 +460,7 @@ class Supervisor(EmulatorSupervisor):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
         if KIND == "proof": APP, ENV = "compose", "idle"
-        arms = {"cost": ["base", "fresh", "limited", "base.dbg", "limited.dbg"], "late": ["base", "limited", "sig"], "scroll": ["base", "scroll", "both"], "taps": ["base", "scroll"], "proof": ["base", "limited"], "nested": ["base", "scroll"], "race": ["base", "scroll", "old"], "pause": ["base", "scroll"], "tick": ["base", "limited"]}[KIND]
+        arms = {"cost": ["base", "fresh", "limited", "base.dbg", "limited.dbg"], "late": ["base", "limited", "sig"], "edge": ARMS, "scroll": ["base", "scroll", "both"], "taps": ["base", "scroll"], "proof": ["base", "limited"], "nested": ["base", "scroll"], "race": ["base", "scroll", "old"], "pause": ["base", "scroll"], "tick": ["base", "limited"]}[KIND]
         for name in [f"agent.{a}" for a in arms] + (["compose-pr", "fixture"] if KIND == "proof" else [FIXTURES[APP][3]]):
             self._run("install", "-r", str(APKS / f"{name}.apk"), timeout=240)
         for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
@@ -436,7 +469,7 @@ class Supervisor(EmulatorSupervisor):
         lab = Lab(self.serial)
         try:
             for w in workers: w.start()
-            {"cost": run_cost, "late": run_late, "scroll": run_scroll, "taps": run_taps, "proof": run_proof, "nested": run_nested, "race": run_race, "pause": run_pause, "tick": run_tick}[KIND](lab)
+            {"cost": run_cost, "late": run_late, "edge": run_edge, "scroll": run_scroll, "taps": run_taps, "proof": run_proof, "nested": run_nested, "race": run_race, "pause": run_pause, "tick": run_tick}[KIND](lab)
         finally:
             for w in workers: w.terminate()
             lab.drop(); lab.h.cleanup()
