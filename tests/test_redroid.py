@@ -440,6 +440,72 @@ class RedroidLifecycleTests(unittest.TestCase):
             self.assertIn("diagnostics", receipt)
         self.assertTrue(any(command[1:2] == ["rm"] for command in commands))
 
+class LocalImageTests(unittest.TestCase):
+    INDEX = json.dumps({"manifests": [{"digest": redroid.PLATFORM_DIGESTS["amd64"],
+                                       "platform": {"os": "linux", "architecture": "amd64"}}]})
+
+    @staticmethod
+    def inspection(**changes):
+        return json.dumps([{"RepoDigests": [redroid.IMAGE], "RepoTags": [], "Os": "linux",
+                            "Architecture": "amd64", **changes}])
+
+    def preflight(self, inspected, registry):
+        """Runs the preflight. Both answers are (exit code, output). Returns the receipt and the commands."""
+        commands = []
+
+        def runner(args, **kwargs):
+            commands.append(args[1:])
+            if args[1:3] == ["context", "inspect"]:
+                return redroid.CommandResult(0, "unix:///var/run/docker.sock")
+            if args[1:3] == ["image", "inspect"]:
+                self.assertEqual(args[3:], [redroid.IMAGE])
+                return redroid.CommandResult(*inspected)
+            if args[1:3] == ["buildx", "imagetools"]:
+                return redroid.CommandResult(registry[0], registry[1], "" if registry[0] == 0 else registry[1])
+            return redroid.CommandResult(0, "")
+
+        with tempfile.TemporaryDirectory() as temp:
+            supervisor = redroid.RedroidSupervisor(
+                output_dir=Path(temp), runner=runner, host_system="Linux", host_arch="x86_64",
+                docker_path="docker", adb_path="adb", binder_available=True)
+            supervisor.deadline = redroid.time.monotonic() + 60
+            with patch.dict(os.environ):
+                os.environ.pop("DOCKER_HOST", None)
+                supervisor._preflight()
+        return supervisor.receipt, commands
+
+    def test_a_pinned_image_that_is_already_here_needs_no_registry(self):
+        receipt, commands = self.preflight((0, self.inspection()), (1, "no such host"))
+        self.assertEqual(receipt["platform_digest"], redroid.PLATFORM_DIGESTS["amd64"])
+        self.assertEqual(receipt["image_identity"], "local-digest")
+        self.assertFalse([c for c in commands if c[:1] == ["buildx"]])
+
+    def test_anything_but_the_pinned_digest_still_asks_the_registry(self):
+        other = "redroid/redroid@sha256:" + "0" * 64
+        cases = {
+            "absent": (1, ""),
+            "only a tag": (0, self.inspection(RepoDigests=[], RepoTags=["redroid/redroid:15.0.0-latest"])),
+            "tag that looks pinned": (0, self.inspection(RepoDigests=[], RepoTags=[redroid.IMAGE])),
+            "another digest": (0, self.inspection(RepoDigests=[other])),
+            "another repository": (0, self.inspection(RepoDigests=["x/redroid@" + redroid.IMAGE_INDEX])),
+            "another architecture": (0, self.inspection(Architecture="arm64")),
+            "another system": (0, self.inspection(Os="windows")),
+            "no digests": (0, self.inspection(RepoDigests=None)),
+            "digest substring": (0, self.inspection(RepoDigests=redroid.IMAGE + "1")),
+            "digest as object key": (0, self.inspection(RepoDigests={redroid.IMAGE: False})),
+            "mixed digest list": (0, self.inspection(RepoDigests=[redroid.IMAGE, None])),
+            "two images": (0, json.dumps(json.loads(self.inspection()) * 2)),
+            "not JSON": (0, "x"),
+        }
+        for name, inspected in cases.items():
+            with self.subTest(name):
+                receipt, commands = self.preflight(inspected, (0, self.INDEX))
+                self.assertEqual(receipt["image_identity"], "registry-index")
+                self.assertEqual(len([c for c in commands if c[:1] == ["buildx"]]), 1)
+                with self.assertRaisesRegex(redroid.RedroidError, "no such host"):
+                    self.preflight(inspected, (1, "no such host"))
+
+
 class RedroidRegressionTests(unittest.TestCase):
     def test_ephemeral_endpoint_is_delegated_to_docker(self):
         with self.assertRaisesRegex(redroid.RedroidError, "selected by Docker"):
