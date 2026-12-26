@@ -26,7 +26,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 
-/** Row 3 shows only its first 6 dp, and the bottom row lies mostly under the navigation bar. */
+/**
+ * Row 3 shows only its first 6 dp, and the bottom row lies mostly under the navigation bar.
+ * Nothing may lie right below the list: Compose would then report only the visible part of row 3.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 class EdgeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,7 +45,6 @@ class EdgeActivity : ComponentActivity() {
                             Text("Row $row", Modifier.testTag("edge-row-$row").fillMaxWidth().height(48.dp).clickable { last = "Row $row" })
                         }
                     }
-                    Text("Below the list", Modifier.fillMaxWidth().height(48.dp).clickable { last = "Below the list" })
                 }
                 Text("Bottom", Modifier.testTag("edge-bottom").align(Alignment.BottomCenter).fillMaxWidth().height(60.dp)
                     .clickable { last = "Bottom" })
