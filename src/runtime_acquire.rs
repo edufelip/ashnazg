@@ -492,7 +492,10 @@ fn populate_stage(
         let mut file = create_new(&path, PRIVATE_FILE)?;
         let receipt =
             source.fetch_artifact(catalog, catalog.artifact(role), &mut file, deadline, cancel)?;
-        file.sync_all()?;
+        // The guest archive is deleted before promotion, so it does not need to be durable.
+        if role != ArtifactRole::Guest {
+            file.sync_all()?;
+        }
         let expected = catalog.artifact(role);
         ensure!(
             receipt.size == expected.size() && receipt.sha256 == expected.sha256(),
