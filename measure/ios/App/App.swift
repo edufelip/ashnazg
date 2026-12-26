@@ -63,11 +63,11 @@ final class MainScreen: UIViewController {
         let field = UITextField(); field.borderStyle = .roundedRect; field.placeholder = "Name"
         field.autocorrectionType = .no; field.spellCheckingType = .no; add(field, "field")
         // Fields whose own text, or a label, changes a moment after the last edit.
-        for id in ["fmt-100", "fmt-300", "fmt-800", "caps-100", "echo-100", "echo-300", "echo-800"] {
+        for id in ["fmt-100", "fmt-300", "fmt-800", "fmt-1000", "fmt-1200", "fmt-1500", "echo-100", "echo-300", "echo-800", "echo-1000", "echo-1200", "echo-1500"] {
             let f = UITextField(); f.borderStyle = .roundedRect; f.placeholder = "Late"
             f.autocorrectionType = .no; f.spellCheckingType = .no; f.autocapitalizationType = .none
             f.addTarget(self, action: #selector(edited(_:)), for: .editingChanged)
-            add(f, id, 30)
+            add(f, id, 24)
         }
         let echo = UILabel(); echo.text = "Echo:"; add(echo, "echo", 30)
         button("Ask permission", "ask", #selector(ask))

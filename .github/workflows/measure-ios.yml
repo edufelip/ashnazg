@@ -14,9 +14,8 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { name: hold-a, mode: hold, kind: app, holds: '250,500,1000' }
-          - { name: hold-b, mode: hold, kind: app, holds: '250,500,1000' }
-          - { name: probe, mode: probe, kind: fixture }
+          - { name: hold-a, mode: hold, kind: app, holds: '500,750,1000', fields: 'fmt-1000,echo-1000,fmt-1200,echo-1200,fmt-1500,echo-1500' }
+          - { name: hold-b, mode: hold, kind: app, holds: '500,750,1000', fields: 'fmt-1000,echo-1000,fmt-1200,echo-1200,fmt-1500,echo-1500' }
     name: ${{ matrix.name }}
     runs-on: macos-26
     timeout-minutes: 120
@@ -53,6 +52,7 @@ jobs:
           NO_PROBES: '1'
           KIND: ${{ matrix.kind }}
           HOLDS: ${{ matrix.holds }}
+          FIELDS: ${{ matrix.fields }}
           ORDER: ${{ matrix.order }}
         run: |
           set -euo pipefail
