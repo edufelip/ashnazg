@@ -175,6 +175,7 @@ def cost(size):
             first = late(lab); time.sleep(1.2)
             row, value = lab.call(f"{size}: delta since the reply, 0.5 s after a change", "ui_snapshot", {"sinceSnapshotId": first["snapshot"]["snapshotId"]})
             row["ok"] = "arrived" in json.dumps(value)
+            row["reply_had_it"] = "arrived" in json.dumps(first["snapshot"]); row["diff"] = str(value.get("diff"))[:600]
             late(lab); time.sleep(1.2)
             row, value = lab.call(f"{size}: ui_snapshot, 0.5 s after a change", "ui_snapshot", {})
             row["ok"] = "arrived" in json.dumps(value)
@@ -344,7 +345,7 @@ def run_proof(lab):
     spec = importlib.util.spec_from_file_location("pr_integration", APKS / "integration.py")
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
     for i in range(4):
-        for arm in turn(["base", "limited"], i):
+        for arm in turn(["base", "limited", "merged"], i):
             lab.use(arm)
             lab.shell("am", "force-stop", lab.package)
             lab.shell("am", "start", "-W", "-n", f"{lab.package}/{lab.activity}"); time.sleep(3)
@@ -365,7 +366,7 @@ def run_proof(lab):
             rows.append({"env": "idle", "app": "native", "case": "device test of #95", "arm": arm, "ms": round((time.perf_counter() - began) * 1000), "error": error, "settled": None, "ok": error is None, "seen": seen})
 
 
-CASES = ["control", "empty", "emptybare", "wrap", "added", "gone", "swap", "list", "listscroll", "dialog", "popup", "composedialog", "replace", "interop", "custom", "webview"]
+CASES = ["control", "replace", "replacelow"]
 signals = {}
 
 
@@ -395,8 +396,9 @@ def run_late(lab):
             row, value = lab.call(f"{case}: ui_snapshot {word}", "ui_snapshot", {})
             seen = words(value) if value else []
             row.update(ok=word in seen and not (word == "second" and "first" in seen), early=early, seen=[w for w in seen if w in ("first", "second")])
+            if case.startswith("replace"): row["every"] = lab.c.call("ui_snapshot", {"includeInvisible": True})["nodes"]
     lab.shell("settings", "put", "global", "hide_error_dialogs", "1")
-    for i in range(3):
+    for i in range(6):
         for case in CASES:
             for arm in turn(["base", "limited"], i):
                 if left() < 90: problems.append(f"time budget: stopped in round {i} at {case}"); return
@@ -427,7 +429,7 @@ class Supervisor(EmulatorSupervisor):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
         if KIND == "proof": APP, ENV = "compose", "idle"
-        arms = {"cost": ["base", "fresh", "limited", "base.dbg", "limited.dbg"], "late": ["base", "limited", "sig"], "scroll": ["base", "scroll", "both"], "taps": ["base", "scroll"], "proof": ["base", "limited"], "nested": ["base", "scroll"], "race": ["base", "scroll", "old"], "pause": ["base", "scroll"], "tick": ["base", "limited"]}[KIND]
+        arms = {"cost": ["base", "limited", "base.dbg", "limited.dbg"], "late": ["base", "limited", "sig"], "scroll": ["base", "scroll", "both"], "taps": ["base", "scroll"], "proof": ["base", "limited", "merged"], "nested": ["base", "scroll"], "race": ["base", "scroll", "old"], "pause": ["base", "scroll"], "tick": ["base", "limited"]}[KIND]
         for name in [f"agent.{a}" for a in arms] + (["compose-pr", "fixture"] if KIND == "proof" else [FIXTURES[APP][3]]):
             self._run("install", "-r", str(APKS / f"{name}.apk"), timeout=240)
         for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
