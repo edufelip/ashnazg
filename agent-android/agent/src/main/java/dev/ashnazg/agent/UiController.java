@@ -51,9 +51,8 @@ final class UiController {
     private final Object logLock = new Object();
     private final Object accessibilityEventMonitor = new Object();
     private final AtomicLong lastAccessibilityEventAtMs = new AtomicLong();
-    private final EventWake accessibilityEvents = new EventWake(SystemClock::elapsedRealtime);
+    private final AtomicLong accessibilityEventGeneration = new AtomicLong();
     private final AtomicLong windowEventGeneration = new AtomicLong();
-    private final ExposureLedger exposure = new ExposureLedger();
     private final AtomicLong nextFrameId = new AtomicLong();
     private final LinkedHashMap<Integer, SnapshotState> history = new LinkedHashMap<Integer, SnapshotState>() {
         @Override protected boolean removeEldestEntry(Map.Entry<Integer, SnapshotState> eldest) { return size() > 8; }
@@ -82,10 +81,10 @@ final class UiController {
         this.secretToken = secretToken;
         automation.setOnAccessibilityEventListener(event -> {
             lastAccessibilityEventAtMs.set(SystemClock.elapsedRealtime());
+            accessibilityEventGeneration.incrementAndGet();
             int type = event.getEventType();
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
                 windowEventGeneration.incrementAndGet();
-            accessibilityEvents.signal();
             synchronized (accessibilityEventMonitor) { accessibilityEventMonitor.notifyAll(); }
             event.recycle();
         });
@@ -345,6 +344,7 @@ final class UiController {
             }
         } finally { geometryPhase.close(); }
         if (navigationDeadline[0] == 0 && !"scroll_to".equals(action)) display.observe(outcome);
+        // The navigation check has already been waiting since the dispatch, so that time counts as quiet time.
         long actionCompletedAtMs = navigationDeadline[1] != 0
                 ? navigationDeadline[1] : SystemClock.elapsedRealtime();
         long quietDeadline = navigationDeadline[0] == 0 ? actionCompletedAtMs + 2000 : navigationDeadline[0];
@@ -355,8 +355,7 @@ final class UiController {
         Snapshot freshSnapshot;
         JSONObject postcondition = null;
         if (expectation != null) {
-            long eventMark = accessibilityEvents.mark();
-            ExpectationResult result = awaitExpectation(expectation, capture(false), eventMark);
+            ExpectationResult result = awaitExpectation(expectation, capture(false));
             freshSnapshot = result.snapshot;
             postcondition = result.json;
         } else {
@@ -462,7 +461,6 @@ final class UiController {
         releaseCurrent();
         int id = nextSnapshotId++;
         Snapshot snap = new Snapshot(id);
-        ExposureSample sample = beginExposureSample();
         automation.clearCache();
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) throw new NoActiveWindowException();
@@ -471,8 +469,6 @@ final class UiController {
             ActionScope.requireForeground(expectedPackage, foreground);
             snap.windowId = foreground.windowId;
             walk(root, 0, snap, includeInvisible, 0, "0", expectedPackage, foreground.windowId);
-            // This capture cleared the cache first, so its bounds are current and may earn exposure.
-            recordExposure(sample, foreground.windowId, exposureWindows(), exposureNodes(snap));
             snap.json = toJson(snap, maxBytes, keyed);
             remember(snap, includeInvisible);
             current = snap;
@@ -494,51 +490,10 @@ final class UiController {
         if (root == null) throw new NoActiveWindowException();
         walk(root, 0, snap, includeInvisible, 0, "0", null, -1);
         root.recycle();
-        // These nodes may come from the accessibility cache, so they can only remove exposure.
-        exposure.retainMatching(exposureNodes(snap));
         snap.json = toJson(snap, maxBytes, keyed);
         remember(snap, includeInvisible);
         current = snap;
         return snap;
-    }
-
-    private ExposureSample beginExposureSample() {
-        return new ExposureSample(SystemClock.elapsedRealtime(), windowEventGeneration.get());
-    }
-
-    private Map<String, ExposureLedger.Node> exposureNodes(Snapshot snap) {
-        Map<String, ExposureLedger.Node> nodes = new HashMap<>(snap.records.size() * 2);
-        for (Record record : snap.records) nodes.put(record.path, exposureNode(record.node, record.rect));
-        return nodes;
-    }
-
-    private void recordExposure(ExposureSample sample, int windowId, List<ExposureLedger.Window> windows,
-                                Map<String, ExposureLedger.Node> nodes) {
-        if (windowEventGeneration.get() != sample.windowGeneration) { exposure.clear(); return; }
-        exposure.recordFresh(new ExposureLedger.Scene(windowId, sample.windowGeneration, windows),
-                sample.startedMs, SystemClock.elapsedRealtime(), nodes);
-    }
-
-    private ExposureLedger.Node exposureNode(AccessibilityNodeInfo node, Rect bounds) {
-        // The hash covers the view, virtual child and window IDs of the underlying node.
-        return new ExposureLedger.Node(node.hashCode(), geometry(bounds));
-    }
-
-    private List<ExposureLedger.Window> exposureWindows() {
-        List<android.view.accessibility.AccessibilityWindowInfo> infos = automation.getWindows();
-        try { return exposureWindows(infos); }
-        finally { for (android.view.accessibility.AccessibilityWindowInfo info : infos) info.recycle(); }
-    }
-
-    private List<ExposureLedger.Window> exposureWindows(List<android.view.accessibility.AccessibilityWindowInfo> infos) {
-        List<ExposureLedger.Window> windows = new ArrayList<>(infos.size());
-        for (android.view.accessibility.AccessibilityWindowInfo info : infos) {
-            Rect bounds = new Rect();
-            info.getBoundsInScreen(bounds);
-            windows.add(new ExposureLedger.Window(info.getId(), info.getType(), info.getLayer(),
-                    info.isActive(), info.isFocused(), geometry(bounds)));
-        }
-        return windows;
     }
 
     private void walk(AccessibilityNodeInfo node, int depth, Snapshot snap, boolean includeInvisible,
@@ -978,10 +933,8 @@ final class UiController {
         StableTargetObservation stability = new StableTargetObservation(
                 Math.max(0, deadline - started), lastReadyWindowId, lastReadyWindowGeneration,
                 lastReadyWindowBounds);
-        boolean firstSample = true;
         while (SystemClock.elapsedRealtime() < deadline) {
-            ExposureSample sample = beginExposureSample();
-            long generationBefore = sample.windowGeneration;
+            long generationBefore = windowEventGeneration.get();
             automation.clearCache();
             Rect nodeScreen = refreshRecord(record);
             int targetWindowId = windowWait.validateRefreshedWindowId(record.node.getWindowId());
@@ -999,14 +952,9 @@ final class UiController {
             }
             if (windowDecision == TargetWindowWaitPolicy.Decision.EXPIRED)
                 throw new IllegalStateException("target accessibility window did not become available within 2 seconds");
-            // Time during which earlier samples kept seeing this target here counts toward the 500 ms.
-            long exposedMs = !firstSample ? 0 : exposure.exposedMs(
-                    new ExposureLedger.Scene(window.id, generationBefore, window.all),
-                    sample.startedMs, now, record.path, exposureNode(record.node, nodeScreen));
-            firstSample = false;
             StableTargetObservation.Decision decision = stability.observe(window.id, generationBefore, generationAfter,
                     geometry(nodeScreen), geometry(nodeWindowRect), window.bounds,
-                    window.active, window.focused, now - started, exposedMs, window.all);
+                    window.active, window.focused, now - started);
             if (decision == StableTargetObservation.Decision.REJECT)
                 throw new SelectorResolver.SelectorException(SelectorResolver.Failure.STALE,
                         "target accessibility window changed while stabilizing geometry");
@@ -1034,8 +982,7 @@ final class UiController {
                 if (visibleWindowId != windowId) continue;
                 Rect bounds = new Rect();
                 window.getBoundsInScreen(bounds);
-                return new WindowSnapshot(window.getId(), geometry(bounds), window.isActive(), window.isFocused(),
-                        exposureWindows(windows));
+                return new WindowSnapshot(window.getId(), geometry(bounds), window.isActive(), window.isFocused());
             }
             if (instrumentation instanceof AgentInstrumentation &&
                     ((AgentInstrumentation) instrumentation).traceWindowLookupMissEnabled()) {
@@ -1099,24 +1046,20 @@ final class UiController {
     }
 
     private NavigationPostcondition.State navigationState() {
-        ExposureSample sample = beginExposureSample();
-        long generationBefore = sample.windowGeneration;
+        long generationBefore = windowEventGeneration.get();
         automation.clearCache();
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) return null;
         int rootWindowId = root.getWindowId();
         CharSequence rawPackage = root.getPackageName();
         String packageName = rawPackage == null ? null : rawPackage.toString();
-        Map<String, ExposureLedger.Node> exposed = new HashMap<>();
-        String fingerprint = semanticFingerprint(root, exposed);
+        String fingerprint = semanticFingerprint(root);
         root.recycle();
 
         List<NavigationPostcondition.Window> windows = new ArrayList<>();
         boolean rootActive = false, rootFocused = false;
-        List<ExposureLedger.Window> allWindows;
         List<android.view.accessibility.AccessibilityWindowInfo> infos = automation.getWindows();
         try {
-            allWindows = exposureWindows(infos);
             for (android.view.accessibility.AccessibilityWindowInfo info : infos) {
                 int type = info.getType();
                 if (type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION &&
@@ -1136,26 +1079,22 @@ final class UiController {
             for (android.view.accessibility.AccessibilityWindowInfo info : infos) info.recycle();
         }
         Collections.sort(windows, Comparator.comparingInt(window -> window.id));
-        recordExposure(sample, rootWindowId, allWindows, exposed);
         long generationAfter = windowEventGeneration.get();
         return new NavigationPostcondition.State(rootWindowId, packageName, fingerprint, windows,
                 rootActive, rootFocused, generationAfter, generationBefore == generationAfter);
     }
 
-    private String semanticFingerprint(AccessibilityNodeInfo root, Map<String, ExposureLedger.Node> exposed) {
+    private String semanticFingerprint(AccessibilityNodeInfo root) {
         StringBuilder fingerprint = new StringBuilder();
         int[] visited = {0};
-        appendSemanticFingerprint(root, fingerprint, visited, 0, "0", exposed);
+        appendSemanticFingerprint(root, fingerprint, visited, 0);
         return fingerprint.toString();
     }
 
-    private void appendSemanticFingerprint(AccessibilityNodeInfo node, StringBuilder out, int[] visited, int depth,
-                                           String path, Map<String, ExposureLedger.Node> exposed) {
+    private void appendSemanticFingerprint(AccessibilityNodeInfo node, StringBuilder out, int[] visited, int depth) {
         if (node == null || depth > MAX_DEPTH || visited[0] >= MAX_NODES) return;
         visited[0]++;
         if (node.isVisibleToUser()) {
-            Rect bounds = new Rect(); node.getBoundsInScreen(bounds);
-            exposed.put(path, exposureNode(node, bounds));
             boolean password = node.isPassword();
             String text = NodeText.snapshotText(node.getText(), password, node.isShowingHintText());
             CharSequence description = node.getContentDescription();
@@ -1184,7 +1123,7 @@ final class UiController {
         for (int i = 0; i < node.getChildCount() && visited[0] < MAX_NODES; i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null) {
-                try { appendSemanticFingerprint(child, out, visited, depth + 1, path + "/" + i, exposed); }
+                try { appendSemanticFingerprint(child, out, visited, depth + 1); }
                 finally { child.recycle(); }
             }
         }
@@ -1233,7 +1172,7 @@ final class UiController {
         return trace == null ? () -> {} : trace.begin(name);
     }
 
-    private ExpectationResult awaitExpectation(UiExpectation expectation, Snapshot initial, long eventMark) throws JSONException {
+    private ExpectationResult awaitExpectation(UiExpectation expectation, Snapshot initial) throws JSONException {
         long started = SystemClock.elapsedRealtime();
         long deadline = started + expectation.timeoutMs;
         Snapshot sample = initial;
@@ -1246,9 +1185,15 @@ final class UiController {
             }
             long now = SystemClock.elapsedRealtime();
             if (now >= deadline) break;
-            try { accessibilityEvents.awaitAfter(eventMark, deadline); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
-            eventMark = accessibilityEvents.mark();
+            long generation = accessibilityEventGeneration.get();
+            synchronized (accessibilityEventMonitor) {
+                if (accessibilityEventGeneration.get() != generation) continue;
+                long remaining = deadline - SystemClock.elapsedRealtime();
+                if (remaining > 0) {
+                    try { accessibilityEventMonitor.wait(remaining); }
+                    catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+                }
+            }
             if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
         }
         // Always take one final semantic sample after the deadline. The event is
@@ -1286,7 +1231,6 @@ final class UiController {
         if (timeoutMs < 0 || timeoutMs > UiWaitCondition.MAX_TIMEOUT_MS) throw new IllegalArgumentException("timeoutMs must be between 0 and 5000");
         long started = SystemClock.elapsedRealtime();
         long deadline = started + timeoutMs;
-        long eventMark = accessibilityEvents.mark();
         Snapshot sample = target.id != null && current != null && target.snapshotId != null
                 && target.snapshotId == current.id ? current : capture(false);
         while (true) {
@@ -1295,9 +1239,15 @@ final class UiController {
             if (result.matched) return new JSONObject().put("matched", true).put("reason", "matched")
                     .put("elapsedMs", Math.max(0, SystemClock.elapsedRealtime() - started)).put("snapshot", sample.json);
             if (SystemClock.elapsedRealtime() >= deadline) break;
-            try { accessibilityEvents.awaitAfter(eventMark, deadline); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
-            eventMark = accessibilityEvents.mark();
+            long generation = accessibilityEventGeneration.get();
+            synchronized (accessibilityEventMonitor) {
+                if (accessibilityEventGeneration.get() != generation) continue;
+                long remaining = deadline - SystemClock.elapsedRealtime();
+                if (remaining > 0) {
+                    try { accessibilityEventMonitor.wait(remaining); }
+                    catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+                }
+            }
             if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
         }
         Snapshot finalSample = target.id != null ? sample : capture(false);
@@ -1459,13 +1409,6 @@ final class UiController {
             this.includeInvisible = includeInvisible; this.duplicate = duplicate;
         }
     }
-    /** Time and window generation read before a sample starts. */
-    private static final class ExposureSample {
-        final long startedMs, windowGeneration;
-        ExposureSample(long startedMs, long windowGeneration) {
-            this.startedMs = startedMs; this.windowGeneration = windowGeneration;
-        }
-    }
     private static final class ExpectationResult {
         final Snapshot snapshot; final JSONObject json;
         ExpectationResult(Snapshot snapshot, JSONObject json) { this.snapshot = snapshot; this.json = json; }
@@ -1487,10 +1430,8 @@ final class UiController {
         final int id;
         final WindowGeometryStability.Bounds bounds;
         final boolean active, focused;
-        final List<ExposureLedger.Window> all;
-        WindowSnapshot(int id, WindowGeometryStability.Bounds bounds, boolean active, boolean focused,
-                       List<ExposureLedger.Window> all) {
-            this.id = id; this.bounds = bounds; this.active = active; this.focused = focused; this.all = all;
+        WindowSnapshot(int id, WindowGeometryStability.Bounds bounds, boolean active, boolean focused) {
+            this.id = id; this.bounds = bounds; this.active = active; this.focused = focused;
         }
     }
     private static final class Record {
