@@ -6,6 +6,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorSpace;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
@@ -422,16 +423,26 @@ final class UiController {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Bitmap.CompressFormat compression = format.equals("png") ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.WEBP_LOSSY;
         PhaseTrace.Scope encodePhase = beginPhase(trace, "screenshot.encode");
-        if (!bitmap.compress(compression, format.equals("png") ? 100 : 82, out)) throw new IllegalStateException("screenshot encoding failed");
+        ImageResponse.Image fast = format.equals("png") ? fastPng(bitmap, ImageResponse.safeImageBytes(RpcServer.MAX_MESSAGE, marks.length())) : null;
+        if (fast == null && !bitmap.compress(compression, format.equals("png") ? 100 : 82, out)) throw new IllegalStateException("screenshot encoding failed");
         encodePhase.close();
         bitmap.recycle();
         String mime = format.equals("png") ? "image/png" : "image/webp";
-        JSONObject response = new JSONObject().put("mimeType", mime).put("data", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+        JSONObject response = new JSONObject().put("mimeType", mime).put("data", fast != null ? fast : Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
                 .put("snapshotId", snap.id).put("marks", marks).put("width", width).put("height", height);
         if (cropRect != null) response.put("frameId", nextFrameId.incrementAndGet())
                 .put("cropRect", new JSONArray().put(cropRect.left).put(cropRect.top).put(cropRect.right).put(cropRect.bottom));
         if (trace != null) response.put("trace", trace.toJson());
         return response;
+    }
+
+    /** Null means that Android's encoder must be used: for any bitmap but opaque sRGB, a large file, or a failure. */
+    static ImageResponse.Image fastPng(Bitmap bitmap, int maxBytes) {
+        if (bitmap.getConfig() != Bitmap.Config.ARGB_8888 || bitmap.hasAlpha()
+                || !ColorSpace.get(ColorSpace.Named.SRGB).equals(bitmap.getColorSpace())) return null;
+        int width = bitmap.getWidth();
+        return FastPng.encode(width, bitmap.getHeight(), maxBytes,
+                (argb, offset, y, rows) -> bitmap.getPixels(argb, offset, width, 0, y, width, rows));
     }
 
     JSONObject logs(JSONObject params) throws JSONException {
