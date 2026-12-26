@@ -266,7 +266,11 @@ def run_scroll(lab):
 
 
 def run_nested(lab):
-    rounds("nested list", lab, ["base", "scroll"], 10, scroll("nested list", [("down", 22), ("up", 1)]), "reset=1&rows=26&nested=1")
+    lab.shell("settings", "put", "global", "hide_error_dialogs", "1")
+    for kind, name in ((2, "list with sideways lists"), (3, "list with an inner vertical list"), (1, "list with both")):
+        rounds(name, lab, ["base", "scroll"], 8 if kind != 1 else 2, scroll(name, [("down", 22), ("up", 1)]), f"reset=1&rows=26&nested={kind}")
+        crash = lab.h.adb_cmd("logcat", "-b", "crash", "-d", "-v", "raw", check=False).stdout
+        if crash.strip(): problems.append(f"app crash log after {name}: {crash[:3000]}"); lab.h.adb_cmd("logcat", "-b", "crash", "-c", check=False)
 
 
 def run_pause(lab):
@@ -340,6 +344,7 @@ def run_proof(lab):
             except Exception as exc: passed, error = [], f"{type(exc).__name__}: {exc}"
             rows.append({"env": "idle", "app": "compose", "case": "device test of the pull request", "arm": arm, "ms": round((time.perf_counter() - began) * 1000), "error": error, "settled": None, "ok": error is None, "passed": passed})
             began, error, seen = time.perf_counter(), None, None
+            lab.shell("am", "force-stop", "dev.ashnazg.fixture")
             try: seen = module.verify_change_during_snapshot(lab.c, lab.h)
             except Exception as exc: error = f"{type(exc).__name__}: {exc}"
             rows.append({"env": "idle", "app": "native", "case": "device test of #95", "arm": arm, "ms": round((time.perf_counter() - began) * 1000), "error": error, "settled": None, "ok": error is None, "seen": seen})
