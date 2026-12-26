@@ -226,6 +226,21 @@ class SupervisorStartupTests(unittest.TestCase):
             self.assertTrue(all(call.kwargs["env"]["ANDROID_SERIAL"] == "emulator-5560"
                                 for call in run.call_args_list))
 
+    def test_packaged_workflow_uses_only_the_supervised_emulator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            supervisor = EmulatorSupervisor(sdk=Path(directory), output_dir=Path(directory))
+            supervisor.serial = "emulator-5562"
+            with patch.dict("os.environ", {"ASHNAZG_BIN": "/bin/ashnazg"}, clear=True), \
+                    patch("scripts.ci_emulator.subprocess.run") as run:
+                supervisor.run_checks()
+            invocation = run.call_args_list[-1]
+            self.assertEqual(invocation.args[0], [
+                "/bin/ashnazg", "workflow", "test", "examples/workflows/ci-android.json",
+                "--execute", "--receipt", str(Path(directory) / "workflow-test.json")])
+            self.assertEqual(invocation.kwargs["env"]["ANDROID_SERIAL"], "emulator-5562")
+            self.assertEqual(invocation.kwargs["timeout"], 360)
+            self.assertTrue(invocation.kwargs["check"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -35,7 +35,6 @@ The route JSON has this shape:
       "backend_id": "android-vm",
       "cost_ms": 400,
       "trusted": true,
-      "qualification": { "qualified": true },
       "shadow": {
         "reference": { "status": "passed", "assertions": { "ready": "passed" } },
         "candidate": { "status": "passed", "assertions": { "ready": "passed" } }
@@ -46,7 +45,7 @@ The route JSON has this shape:
 }
 ```
 
-`baseline_cost` is optional for diagnosis but is required to claim the 50% target. A candidate is automatically selectable only when it is trusted, qualified by the existing backend gate (or an explicit per-candidate qualification result), has verified reset, and has a complete paired shadow match with no false passes. Missing, malformed, or shadow-only evidence is ineligible; it is never converted to zero cost, pass, or success.
+`baseline_cost` is optional for diagnosis but is required to claim the 50% target. A candidate is automatically selectable only when it is trusted, qualified by the existing backend gate for every requested claim (the intersection of eligible backends), has verified reset, and has a complete paired shadow match bound to the same backend, comparison ID, and controls digest. A bare `{"qualified": true}` or precomputed `{"status": "matched"}` is not qualification or shadow evidence. Missing, malformed, or shadow-only evidence is ineligible; it is never converted to zero cost, pass, or success.
 
 ## Task 1: Lock the pure route and shadow contracts
 
@@ -59,7 +58,7 @@ The route JSON has this shape:
 - [ ] Run `python3 -B -m unittest tests.test_workflow_routing -v`; confirm the new imports fail because the module does not exist.
 - [ ] Implement strict bounded mapping validation and `paired_shadow_check`. Preserve sorted assertion IDs and the first evidence limitation. Never call a shadow result `matched` when either arm is missing or inconclusive.
 - [ ] Add tests for `select_runtime`: choose the lowest `cost_ms` among trusted, qualified, reset-verified, matched candidates; break equal costs by `backend_id`; reject an untrusted cheaper candidate, a missing qualification result, a false pass, a shadow-only row, and a candidate with incomplete reset.
-- [ ] Implement `select_runtime(candidates, *, baseline_cost=None, qualification=None) -> dict`. Reuse `scripts.experience.claim_registry.evaluate` when `qualification` is a raw claim-registry request. A precomputed qualification result is accepted only when it is explicitly `qualified` and lists the candidate backend as eligible. Return all candidate decisions, selected backend, `savings_ratio`, `cost_target_met`, `automatic`, and `evidence_limits`; do not mutate input.
+- [ ] Implement `select_runtime(candidates, *, baseline_cost=None, qualification=None) -> dict`. Reuse `scripts.experience.claim_registry.evaluate` when `qualification` is a raw claim-registry request. Accept a precomputed result only when it contains a passed result and one qualified decision per claim; intersect every decision's `eligible_backends`. Reject bare qualified booleans. Require each paired shadow arm to carry the candidate backend ID, equal comparison ID, and equal controls digest. Return all candidate decisions, selected backend, `savings_ratio`, `cost_target_met`, `automatic`, and `evidence_limits`; do not mutate input.
 - [ ] Require `baseline_cost > 0` before computing savings. `automatic` is true only for a selected candidate with complete trust evidence and `savings_ratio >= 0.50`; otherwise return `recommendation == "defer"` while retaining the diagnostic cheapest candidate.
 
 ## Task 2: CLI, examples, and acceptance evidence

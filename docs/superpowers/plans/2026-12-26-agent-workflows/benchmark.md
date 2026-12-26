@@ -35,9 +35,9 @@ python3 -m scripts.workflows benchmark compare /tmp/benchmark-reference.json /tm
 
 The runner emits a versioned local-process receipt. Deterministic reference
 rows have `execution_kind: "deterministic_reference"` and
-`live_execution: "not_performed"`. External-model rows have
-`execution_kind: "external_model"`, `live_execution: "performed"`, and a
-separate adapter/model identity. No row may claim Android, iOS, device, ADB,
+`live_execution: "not_performed"`. External-process rows have
+`execution_kind: "external_process"`, `live_execution: "performed"`, and a
+separate adapter identity; a process is not assumed to be a real model. No row may claim Android, iOS, device, ADB,
 hosted, or production execution.
 
 The external adapter preserves the evaluation-pack protocol:
@@ -51,9 +51,14 @@ The external adapter preserves the evaluation-pack protocol:
    `input_tokens`, and `output_tokens`.
 3. The client ends with `finish` and claim `done`, `blocked`, or `needs_input`.
    Protocol, timeout, exit, and policy violations are retained as failures.
-4. `--agent-cmd` is the only way to run a real client. It is opt-in, starts in
+4. `--agent-cmd` is the only way to run an external process. It is opt-in, starts in
    an empty private directory with a bounded environment, and is never run by
    `reference` or default `score`.
+
+The default per-task budget is 60,000 ms (configurable with `--time-ms` up to
+120,000 ms), and `--tasks task.one,task.two` provides bounded smoke selection.
+The first `observe` response exposes only the current next semantic target;
+future recipe targets and private expectations are withheld.
 
 This is an adapter/evaluator contract, not proof that a model touched a mobile
 device. A future device adapter must produce a distinct evidence scope and
@@ -162,8 +167,8 @@ git diff --check -- scripts/workflows/benchmark*.py tests/test_workflow_benchmar
   reasons.
 - The scorer rejects omitted rows, false claims, forbidden effects, unknown
   token cost, failed cleanup, and mixed reference/external evidence.
-- A real adapter can be run with the documented one-line JSON protocol; its
-  receipt says `external_model` and is never reported as deterministic or
+- An explicit process adapter can be run with the documented one-line JSON protocol; its
+  receipt says `external_process` and is never reported as deterministic or
   device evidence.
 - A complete comparison includes cost, tokens/time, compute, recovery, and
   verified tasks per host-hour; unavailable measurements remain explicitly
