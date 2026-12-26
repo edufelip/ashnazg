@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "hosts": [
+    {
+      "host_id": "linux-android-sim",
+      "platform": "linux_android",
+      "capabilities": ["android", "simulator", "x86_64"],
+      "capacity": 4,
+      "trusted": true,
+      "runner": "local",
+      "evidence_scope": "host_simulation"
+    },
+    {
+      "host_id": "apple-android-sim",
+      "platform": "apple_silicon_android",
+      "capabilities": ["android", "simulator", "arm64"],
+      "capacity": 2,
+      "trusted": true,
+      "runner": "local",
+      "evidence_scope": "host_simulation"
+    },
+    {
+      "host_id": "mac-ios-sim",
+      "platform": "mac_ios",
+      "capabilities": ["ios", "simulator"],
+      "capacity": 2,
+      "trusted": true,
+      "runner": "local",
+      "evidence_scope": "host_simulation"
+    },
+    {
+      "host_id": "physical-ios-lab",
+      "platform": "physical_ios",
+      "capabilities": ["ios", "physical"],
+      "capacity": 1,
+      "trusted": true,
+      "runner": "ssh",
+      "endpoint": "ios-lab.example.invalid",
+      "physical": true,
+      "evidence_scope": "device"
+    }
+  ]
+}

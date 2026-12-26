@@ -6,12 +6,12 @@ Summarize late frames by screen and action alongside the whole-run average.
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Later |
 | Effort | M · 4–10 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-26 |
+| Evidence | [Visual workflow tests](../../tests/test_workflow_visual.py) |
 
 **Required when implementing K03.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -61,7 +61,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · A short list-scroll spike remains visible in a long test. Unsupported frame sources stay unmeasured.
 - [ ] **Failure case** · A trace missing expected frames is unmeasured. Do not substitute screenshot capture cadence for display timing.
 - [ ] Save raw samples, units, denominators, exclusions and host conditions. Report missing measurements explicitly. A synthetic sample checks arithmetic only.
-- [ ] **[Project independence](../README.md#project-independence)** · Use another fixture action with a different duration and frame budget. Report the measured action window.
+- [x] **[Project independence](../README.md#project-independence)** · Use another fixture action with a different duration and frame budget. Report the measured action window.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_viewer_probe.py).
@@ -74,6 +74,8 @@ python3 -B -m unittest -v tests.test_android_viewer_probe
 ## Progress log
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+2026-12-26 · [Offline visual workflow](../../docs/workflow-visual.md) · `python3 -B -m unittest tests.test_workflow_visual` passed. A synthetic app presentation trace measured 5/10 late in the scroll and 5/100 overall. A separate dismissal at 10 ms cadence missed one deadline by 3 ms. Capture-only clocks and missing deadlines withheld rates. Native FrameTimeline import, layer matching and hardware verification remain open.
 
 ## References
 

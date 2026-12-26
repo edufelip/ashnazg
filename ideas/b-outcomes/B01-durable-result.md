@@ -11,7 +11,7 @@ Pair a visible success with an independent read of the changed fixture record af
 | Effort | M · 4–10 days |
 | Version added | v0.4.0 |
 | Date added | 2026-12-22 |
-| Evidence | [Tests](../../tests/test_experience_durable_result.py) · [Live check](../../scripts/android_notes.py) |
+| Evidence | [Tests](../../tests/test_experience_durable_result.py) · [Live check](../../scripts/android_notes.py) · [MCP goal](../../docs/workflow-goal.md) · [Transport](../../rust-tests/action_scope_transport.rs) |
 
 **Required when implementing B01.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 

@@ -1,0 +1,10 @@
+{
+  "source": "api",
+  "session_id": "example",
+  "generation": 1,
+  "run_id": "trial-42",
+  "actor": "editor",
+  "observed_ms": 1,
+  "complete": true,
+  "data": [{"operation":"update","key":"note","revision":2}]
+}

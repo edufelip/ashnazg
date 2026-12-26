@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "session_id": "console-fixture-01",
+  "snapshot_id": 1,
+  "devices": [
+    {
+      "id": "fixture-phone",
+      "label": "Offline fixture phone",
+      "backend": "fixture",
+      "state": "ready",
+      "resolution": "1080x2400"
+    }
+  ],
+  "screenshots": [
+    {
+      "id": "home",
+      "label": "Home screen",
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    }
+  ],
+  "logs": [
+    {"time": "10:42:01", "level": "info", "message": "fixture session ready"},
+    {"time": "10:42:02", "level": "debug", "message": "authorization: fixture-token-do-not-retain"}
+  ],
+  "network": [
+    {"method": "GET", "url": "https://fixture.invalid/api/items?token=fixture-token", "status": 200, "duration_ms": 14}
+  ],
+  "resources": [
+    {"name": "cpu", "value": "18%"},
+    {"name": "memory", "value": "312 MiB"},
+    {"name": "queue", "value": "0 pending actions"}
+  ]
+}

@@ -2,6 +2,13 @@
 
 Start `./target/release/ashnazg mcp` after starting the Android agent and forwarding its port. The host requires `ASHNAZG_TOKEN`. HTTP uses `/mcp` at the explicitly configured loopback address and additionally requires `ASHNAZG_HTTP_TOKEN` as a Bearer credential. Protocol negotiation is handled by the official Rust MCP SDK.
 
+## Opt-in goal verification
+
+An external Android stdio server with an attached lease can expose
+`verify_goal` by starting with `--goal-dir DIR`. See the [host contract,
+observer files and result semantics](workflow-goal.md). This option is
+exclusive with HTTP, iOS providers and UI extensions.
+
 ## Session action scopes
 
 A supervisor can restrict external Android MCP over stdio or authenticated

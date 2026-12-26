@@ -414,6 +414,28 @@ class EmulatorSupervisor:
             self.tests_started = True
             subprocess.run(command, check=True, env=env, timeout=timeout)
 
+        if env.get("ASHNAZG_BIN"):
+            self.check_devicepack(env)
+
+    def check_devicepack(self, env: dict[str, str]) -> None:
+        # Override the example target with this supervisor's disposable AVD.
+        prefix = [env["ASHNAZG_BIN"], "workflow", "devicepack"]
+        receipt = str(self.output_dir / "devicepack.json")
+        subprocess.run([*prefix, "run", "--config", "examples/workflows/devicepack-android-ci.json",
+                        "--execute", "--serial", self.serial, "--binary", env["ASHNAZG_BIN"],
+                        "--output", receipt], check=True, env=env, timeout=360)
+        result = subprocess.run([*prefix, "score", receipt], check=True, env=env,
+                                stdout=subprocess.PIPE, text=True, timeout=30)
+        report = json.loads(result.stdout)
+        trials = report.get("trials")
+        # A real Android run against a disposable fixture intentionally
+        # carries no production-app qualification.
+        if (report.get("execution_kind") != "real_android" or report.get("device_proof") is not False
+                or not isinstance(trials, list) or len(trials) != 1
+                or trials[0].get("task_id") != "android.counter.increment-once"
+                or trials[0].get("status") != "passed"):
+            raise EmulatorFailure("devicepack did not verify the Android counter on the owned emulator")
+
     def stop(self) -> None:
         try:
             if self.process is not None:

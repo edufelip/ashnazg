@@ -1,0 +1,11 @@
+{
+  "app": "dev.ashnazg.hybrid",
+  "context": "support",
+  "budget": 3,
+  "steps": [
+    {"marker": "settings", "op": "tap", "target": "open_help"},
+    {"marker": "help", "origin": "https://help.example.test", "op": "tap", "target": "returns"},
+    {"marker": "returns_policy", "origin": "https://help.example.test", "op": "back"},
+    {"marker": "settings"}
+  ]
+}

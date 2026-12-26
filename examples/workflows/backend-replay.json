@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "run_id": "backend-example-replay",
+  "mode": "replay",
+  "fixture": "owned-default",
+  "clock": {
+    "start": 100.0,
+    "advances": [0.5, 1.0, 0.0]
+  },
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/v1/state"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/write",
+      "body": {
+        "key": "alpha",
+        "value": "one",
+        "revision": 0
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/state"
+    }
+  ],
+  "recording": [
+    {
+      "request": {
+        "headers": {},
+        "method": "GET",
+        "path": "/v1/state"
+      },
+      "response": {
+        "body": {
+          "fixture_time": 100.5,
+          "revision": 0,
+          "values": {}
+        },
+        "headers": {
+          "content-type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "request": {
+        "body": {
+          "key": "alpha",
+          "revision": 0,
+          "value": "one"
+        },
+        "headers": {},
+        "method": "POST",
+        "path": "/v1/write"
+      },
+      "response": {
+        "body": {
+          "ok": true,
+          "revision": 1
+        },
+        "headers": {
+          "content-type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "request": {
+        "headers": {},
+        "method": "GET",
+        "path": "/v1/state"
+      },
+      "response": {
+        "body": {
+          "fixture_time": 101.5,
+          "revision": 1,
+          "values": {
+            "alpha": "one"
+          }
+        },
+        "headers": {
+          "content-type": "application/json"
+        },
+        "status": 200
+      }
+    }
+  ]
+}

@@ -19,6 +19,15 @@ COMMANDS = {
     "explore": ("explore", "search for a goal under an action budget"),
     "replay": ("explore", "reproduce and minimize a failure"),
     "benchmark": ("benchmark", "evaluate mobile agents on resettable tasks"),
+    "devicepack": ("devicepack", "score Android and iOS benchmark tasks"),
+    "backend": ("backend", "record and replay a disposable test service"),
+    "repair": ("controls", "rank replacement selectors against a fresh screen"),
+    "regression": ("regression", "isolate a regression across Git revisions"),
+    "locate": ("controls", "trace a control to source and history"),
+    "console": ("console", "inspect a session and transfer control"),
+    "hybrid": ("hybrid", "check native and WebView transitions"),
+    "visual": ("visual", "analyze frame timing and visible changes"),
+    "grid": ("grid", "schedule jobs on compatible device workers"),
 }
 
 

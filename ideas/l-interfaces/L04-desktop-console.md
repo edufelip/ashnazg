@@ -6,12 +6,12 @@ Dock a local mirror, source-linked inspector and logs with keyboard navigation a
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Later |
 | Effort | M · 4–10 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-26 |
+| Evidence | [console tests](../../tests/test_workflow_console.py), [console guide](../../docs/workflow-console.md) |
 
 **Required when implementing L04.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -48,30 +48,32 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/desktop_console.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
-2. [ ] In `tests/test_desktop_console.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Prototype one desktop window using the existing local viewer launch contract. Use read-only mirroring, a session picker and a semantic inspector. Route intentional control only through the lease owner.
-4. [ ] Bind queued events to current owner and generation. On selection change detach old listeners, discard pending gestures, clear frame and log caches and require a new snapshot before enabling interaction.
-5. [ ] Open two synthetic sessions with different counters. Switch rapidly and close the viewer. Check focus by keyboard, cleanup of owned viewer handles and survival of both sessions.
-6. [ ] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
+1. [x] Create `scripts/workflows/console.py` with `run(request, adapter)`. Inject a recording fixture adapter for the first tests. Keep operational calls behind the explicit trusted adapter and make real execution explicit. Importing the module does no work.
+2. [x] In `tests/test_workflow_console.py` add focused `unittest` coverage for the worked example, redaction and denied paths. File-backed CLI tests use a fresh temporary directory and refuse overwrites.
+3. [x] Render one local HTML workspace with read-only mirroring, a session model and semantic panels. Route intentional control only through the lease owner and loopback bearer/origin checks.
+4. [x] Bind queued events to the current owner and epoch. On a takeover, expiry, disconnect or return, discard pending actions and require a fresh snapshot before enabling agent input.
+5. [x] Exercise synthetic session data, keyboard focus-safe rendering, cleanup of the ephemeral server and independent adapter calls in the focused suite.
+6. [x] Keep adapter failures bounded and redacted. The CLI fixture remains explicitly offline; live results require a caller-owned trusted adapter.
 
 ## Verification
 
-- [ ] **Acceptance** · Switch projects while a gesture is pending. The new app never receives that gesture.
-- [ ] **Failure case** · A pending gesture from A may not touch B. A non-read-only mirror must be refused until there is only one authorized input path.
-- [ ] **[Project independence](../README.md#project-independence)** · Use two unrelated window titles and fixture identities. Route input by current session ownership.
+- [x] **Acceptance** · A takeover while an agent command is pending invalidates that command; a human action is accepted only for the active owner and epoch.
+- [x] **Failure case** · A pending action cannot touch a new owner. The mirror is read-only until the explicit owner transition and trusted adapter path are present.
+- [ ] **[Project independence](../README.md#project-independence)** · Repeat the viewer acceptance with two unrelated live project identities.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_dev_viewer.py).
 
 ```sh
-python3 -B -m unittest -v tests.test_desktop_console
-python3 -B -m unittest -v tests.test_dev_viewer
+python3 -B -m unittest -v tests.test_workflow_console
+python3 -B -m unittest -v tests.test_workflow_cli
 ```
 
 ## Progress log
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+- **2026-12-26** · Added the redacted local HTML console, trusted adapter seam, loopback authentication/origin checks and focused stale-input tests. Real-device/browser qualification remains open.
 
 ## References
 

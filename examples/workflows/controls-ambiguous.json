@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "snapshotId": "snap-ambiguous-1",
+  "operation": "assert_visible",
+  "target": {"testId": "saveButton", "role": "button", "label": "Save", "ancestor": "row7"},
+  "nodes": [
+    {"testId": "savePrimary", "role": "button", "text": "Save", "ancestry": ["row7"], "visible": true},
+    {"testId": "saveSecondary", "role": "button", "text": "Save", "ancestry": ["row7"], "visible": true}
+  ]
+}

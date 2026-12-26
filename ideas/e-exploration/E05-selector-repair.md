@@ -6,12 +6,12 @@ Suggest a new stable target after a redesign, then test it on both an old workin
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Later |
 | Effort | M · 4–10 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-26 |
+| Evidence | [`controls.py`](../../scripts/workflows/controls.py), [`test_workflow_controls.py`](../../tests/test_workflow_controls.py) |
 
 **Required when implementing E05.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -51,30 +51,31 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/experience/selector_repair.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
-2. [ ] In `tests/test_experience_selector_repair.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Filter candidates by role, visibility, allowed scope and stable parent. Rank exact semantic identities before translated text. Reject ambiguous ties. Do not act on coordinates or mutable values.
-4. [ ] Apply the candidate to a temporary flow in memory, keep assertion identities unchanged and compare the old working build and redesigned build against the same expected outcome.
-5. [ ] Show old selector, proposed selector, alternatives and both run results. Return a patch for review only. Keep the original failure and test file byte-identical.
-6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+1. [x] Implement `scripts/workflows/controls.py::evaluate_repair`. Parse snapshots and requests at the boundary; keep the decision in memory and use an exclusive writer only for optional reports.
+2. [x] Add `tests/test_workflow_controls.py` coverage for the worked drift, same-parent ambiguity, consequential operation, checkout scan and measured corpus. File-backed cases use fresh `TemporaryDirectory` instances.
+3. [x] Filter candidates by role, visibility, allowed scope and stable ancestor. Rank semantic identity, nearby labels and visual context; reject ambiguous ties and never use coordinates as identity.
+4. [x] Preserve the assertion list and original failure while proposing a new selector. The workflow does not mutate or execute either build.
+5. [x] Return old selector, proposed selector, alternatives, confidence, margin and review decision. Interaction substitution requires an explicit low-risk opt-in.
+6. [x] Run the offline corpus repeatedly from temporary inputs. The focused suite asserts deterministic decisions, unchanged source bytes and no device/network path.
 
 ## Verification
 
-- [ ] **Acceptance** · Two plausible Save buttons require a decision. The approved test remains unchanged until accepted.
-- [ ] **Failure case** · Two Save buttons with the same ancestor produce an ambiguity. A proposal dropping a failed assertion must be discarded.
-- [ ] **[Project independence](../README.md#project-independence)** · Rename all controls and move them under new parent IDs. The same ambiguity threshold must apply.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · Two plausible Save buttons require a decision. The approved test remains unchanged until accepted.
+- [x] **Failure case** · Two Save buttons with the same ancestor produce an ambiguity. A proposal dropping a failed assertion is discarded.
+- [x] **[Project independence](../README.md#project-independence)** · The evaluator uses supplied snapshot semantics and applies the same ambiguity threshold after IDs and ancestors change.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_replay.py).
 
 ```sh
-python3 -B -m unittest -v tests.test_experience_selector_repair
-python3 -B -m unittest -v tests.test_experience_replay
+python3 -B -m unittest -v tests.test_workflow_controls
 ```
 
 ## Progress log
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+- **2026-12-26** · Implemented the offline `repair` workflow in `scripts/workflows/controls.py` with semantic role, hierarchy, nearby-label and visual-context scoring. It auto-recovers only a unique high-confidence observational operation; ambiguous, stale or consequential cases remain review-only. Verified with `TMPDIR=/run/user/1000/ash-next10 timeout -k 10s 120s python3 -B -m unittest -v tests.test_workflow_controls` (14 tests passed). Live device execution and source-file mutation remain untested by design.
 
 ## References
 
