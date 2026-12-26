@@ -102,7 +102,11 @@ class Lab:
 
     def fresh(self):
         # The scoped read clears the cache in every build, so it is correct in the base build as well.
-        return self.c.call("scoped_ui_snapshot", {"package": self.package, "params": {}})
+        try: return self.c.call("scoped_ui_snapshot", {"package": self.package, "params": {}})
+        except RpcFailure:
+            try: self.c.call("scope_foreground", {})  # clears the cache in every build
+            except RpcFailure: pass
+            return self.look()
 
     def row(self, n):
         return {"text": f"Row {n}"} if APP in ("native", "mixed") else {"testId": f"row-{n}"}
@@ -219,6 +223,9 @@ def checked(lab, case, params, before, change, wait=0.15, **more):
     seen = status(result)
     time.sleep(wait)
     after, want = status(lab.fresh()), dict(before, **change)
+    end = time.monotonic() + 3  # an overloaded app may draw the new count late
+    while after != want and time.monotonic() < end: time.sleep(0.2); after = status(lab.fresh())
+    row["late_draw"] = round(time.monotonic() - end + 3, 1)
     row.update(before=before, after=after, want=want, ok=after == want, stale=bool(seen and after == want and seen != want))
     return row, after
 
@@ -258,6 +265,39 @@ def run_scroll(lab):
     rounds("absent", lab, arms, 4, scroll("long list", [("down", 999), ("up", 999)]), "reset=1&rows=60")
 
 
+def run_nested(lab):
+    rounds("nested list", lab, ["base", "scroll"], 10, scroll("nested list", [("down", 22), ("up", 1)]), "reset=1&rows=26&nested=1")
+
+
+def run_pause(lab):
+    """How long does the reply of a tap take when the tap comes some time after the scroll?"""
+    def block(lab, i):
+        for direction, target in (("down", 45), ("up", 1)):
+            for pause in turn([0, 150, 300, 600, 1200], i):
+                other = 1 if target == 45 else 45
+                lab.call("", "ui_act", {"action": "scroll_to", "direction": "up" if other == 1 else "down", "target": lab.row(other)}, keep=False)
+                lab.call("", "ui_act", {"action": "scroll_to", "direction": direction, "target": lab.row(target)}, keep=False)
+                time.sleep(pause / 1000)
+                row, _ = lab.call(f"tap {pause} ms after scroll_to", "ui_act", {"action": "tap", "target": lab.row(target), "trace": True})
+                row["ok"] = row["error"] is None
+    rounds("pause", lab, ["base", "scroll"], 5, block, "reset=1&rows=60")
+
+
+def run_tick(lab):
+    """Waits on a screen that changes all the time."""
+    def block(size):
+        def run(lab, i):
+            for _ in range(2):
+                agent = f"dev.ashnazg.agentx.{lab.arm}"
+                me, app = cpu(lab, agent), cpu(lab, lab.package)
+                row, _ = lab.call(f"{size}, text changes every 50 ms: ui_wait never, 4000 ms", "ui_wait", {"condition": "visible", "target": {"text": "never"}, "timeoutMs": 4000})
+                row["agent_cpu"], row["app_cpu"] = cpu(lab, agent) - me, cpu(lab, lab.package) - app
+                row, value = lab.call(f"{size}, text changes every 50 ms: tap with expect", "ui_act", {"action": "tap", "target": {"testId": "late"}, "expect": {"visible": {"text": "arrived"}, "timeoutMs": 3000}})
+                row["ok"] = value.get("postcondition", {}).get("matched")
+        return run
+    for size, n in (("small", 5), ("500 nodes", 500)): rounds(f"tick {size}", lab, ["base", "fresh", "waits"], 4, block(size), f"reset=1&late=700&rows={n}&tick=50")
+
+
 def run_taps(lab):
     arms = ["base", "scroll"]
     def plain(lab, i):
@@ -290,8 +330,8 @@ def run_proof(lab):
     import importlib.util
     spec = importlib.util.spec_from_file_location("pr_integration", APKS / "integration.py")
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
-    for i in range(3):
-        for arm in turn(["base", "fresh"], i):
+    for i in range(4):
+        for arm in turn(["base", "fresh", "waits"], i):
             lab.use(arm)
             lab.shell("am", "force-stop", lab.package)
             lab.shell("am", "start", "-W", "-n", f"{lab.package}/{lab.activity}"); time.sleep(3)
@@ -299,6 +339,10 @@ def run_proof(lab):
             try: passed = module.verify_compose_late_changes(lab.c)
             except Exception as exc: passed, error = [], f"{type(exc).__name__}: {exc}"
             rows.append({"env": "idle", "app": "compose", "case": "device test of the pull request", "arm": arm, "ms": round((time.perf_counter() - began) * 1000), "error": error, "settled": None, "ok": error is None, "passed": passed})
+            began, error, seen = time.perf_counter(), None, None
+            try: seen = module.verify_change_during_snapshot(lab.c, lab.h)
+            except Exception as exc: error = f"{type(exc).__name__}: {exc}"
+            rows.append({"env": "idle", "app": "native", "case": "device test of #95", "arm": arm, "ms": round((time.perf_counter() - began) * 1000), "error": error, "settled": None, "ok": error is None, "seen": seen})
 
 
 def spin():
@@ -311,8 +355,8 @@ class Supervisor(EmulatorSupervisor):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
         if KIND == "proof": APP, ENV = "compose", "idle"
-        arms = {"cost": ["base", "fresh", "base.dbg", "fresh.dbg"], "scroll": ["base", "scroll", "fresh", "both"], "taps": ["base", "scroll"], "proof": ["base", "fresh"]}[KIND]
-        for name in [f"agent.{a}" for a in arms] + ["compose-pr" if KIND == "proof" else FIXTURES[APP][3]]:
+        arms = {"cost": ["base", "fresh", "base.dbg", "fresh.dbg"], "scroll": ["base", "scroll", "fresh", "both"], "taps": ["base", "scroll"], "proof": ["base", "fresh", "waits"], "nested": ["base", "scroll"], "pause": ["base", "scroll"], "tick": ["base", "fresh", "waits"]}[KIND]
+        for name in [f"agent.{a}" for a in arms] + (["compose-pr", "fixture"] if KIND == "proof" else [FIXTURES[APP][3]]):
             self._run("install", "-r", str(APKS / f"{name}.apk"), timeout=240)
         for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
             self._run("shell", "settings", "put", "global", key, "1" if ENV == "anim" else "0")
@@ -320,7 +364,7 @@ class Supervisor(EmulatorSupervisor):
         lab = Lab(self.serial)
         try:
             for w in workers: w.start()
-            {"cost": run_cost, "scroll": run_scroll, "taps": run_taps, "proof": run_proof}[KIND](lab)
+            {"cost": run_cost, "scroll": run_scroll, "taps": run_taps, "proof": run_proof, "nested": run_nested, "pause": run_pause, "tick": run_tick}[KIND](lab)
         finally:
             for w in workers: w.terminate()
             lab.drop(); lab.h.cleanup()
