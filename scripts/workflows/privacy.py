@@ -13,8 +13,10 @@ _NAMED = re.compile(
         password|passwd|passphrase|passcode|(?:api|private|access)[-_]?key|
         credentials?|otp|mfa)\b["']?(?:\s*[:=]\s*|\s+)\S"""
 )
+# Consume only the scheme. In "Basic: Basic <value>" the first candidate
+# is itself a scheme, so the search must also examine that second occurrence.
 _BASIC = re.compile(
-    r"""(?i)\bbasic\b["']?(?:\s*[:=]\s*|\s+)["']?((?a:[a-z0-9+/=_-]+))"""
+    r"""(?i)\bbasic\b(?=["']?(?:\s*[:=]\s*|\s+)["']?((?a:[a-z0-9+/_-]+={0,2})))"""
 )
 
 
