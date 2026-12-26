@@ -26,6 +26,14 @@ public class NavigationPostconditionTest {
         assertTrue(policy.observe(returned, 500, 5000));
     }
 
+    @Test public void nextSampleIsDueWhenTheCandidateHasBeenStableLongEnough() {
+        NavigationPostcondition policy = new NavigationPostcondition(state(7, "fixture", "Home", List.of(app(7)), 1, true, true));
+        assertEquals(5000, policy.nextSampleAtMs(5000));
+        policy.observe(state(7, "fixture", "Settings", List.of(app(7)), 2, true, true), 10, 5000);
+        assertEquals(510, policy.nextSampleAtMs(5000));
+        assertEquals(400, policy.nextSampleAtMs(400));
+    }
+
     @Test public void semanticRouteChangeWithinSameWindowCanSettle() {
         NavigationPostcondition.State baseline = state(7, "fixture", "Home", List.of(app(7)), 1, true, true);
         NavigationPostcondition policy = new NavigationPostcondition(baseline);

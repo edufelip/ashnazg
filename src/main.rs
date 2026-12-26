@@ -344,6 +344,28 @@ async fn serve_mcp(
     serve_mcp_with_attachment(http, ios_fixture, ios_app, None).await
 }
 
+/// Serves one iOS session until the client leaves. A session without requests
+/// is closed early, so that a forgotten client does not keep a simulator.
+#[cfg(target_os = "macos")]
+async fn serve_ios_session(
+    session: std::sync::Arc<ashnazg::ios_fixture::FixtureSession>,
+) -> anyhow::Result<()> {
+    let serving = ashnazg::mcp::serve_stdio_ios(std::sync::Arc::clone(&session));
+    tokio::pin!(serving);
+    let result = tokio::select! {
+        result = &mut serving => result,
+        () = session.wait_abandoned() => {
+            tracing::warn!("the iOS session had no requests for too long and is closing");
+            // Keep serving, so that a late request gets the reason.
+            let (closed, result) = tokio::join!(session.close(), serving);
+            closed?;
+            return result;
+        }
+    };
+    session.close().await?;
+    result
+}
+
 async fn serve_mcp_with_attachment(
     http: Option<String>,
     ios_fixture: bool,
@@ -368,9 +390,7 @@ async fn serve_mcp_with_attachment(
                 )
                 .await?,
             );
-            let result = ashnazg::mcp::serve_stdio_ios(std::sync::Arc::clone(&session)).await;
-            session.close().await?;
-            result
+            serve_ios_session(session).await
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -389,9 +409,7 @@ async fn serve_mcp_with_attachment(
                 )
                 .await?,
             );
-            let result = ashnazg::mcp::serve_stdio_ios(std::sync::Arc::clone(&session)).await;
-            session.close().await?;
-            result
+            serve_ios_session(session).await
         }
         #[cfg(not(target_os = "macos"))]
         {

@@ -13,6 +13,7 @@ mod host;
 pub mod ios_app;
 #[cfg(target_os = "macos")]
 pub mod ios_fixture;
+pub mod ios_idle;
 #[cfg(target_os = "linux")]
 pub mod linux_ios_mcp;
 pub mod mcp;
