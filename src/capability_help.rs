@@ -343,7 +343,7 @@ fn command_maturity(path: &str) -> Maturity {
         // Top-level commands packaged in the current release, with their subcommands.
         // Anything not listed stays source-only.
         "apk-doctor" | "capabilities" | "capacity" | "explore-step" | "install" | "mcp" | "rpc"
-        | "run" | "session" | "test" | "verify" => Maturity::Released,
+        | "run" | "session" | "test" | "verify" | "workflow" => Maturity::Released,
         "up" | "pool" => Maturity::Experimental,
         _ => Maturity::SourceOnly,
     }
