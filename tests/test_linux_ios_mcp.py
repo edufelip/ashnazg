@@ -114,8 +114,8 @@ class LinuxIosMcpContractTest(unittest.TestCase):
             self.assertEqual(
                 argv,
                 [
-                    ["x86sim", "--root", str(root), "session", "status"],
-                    ["x86sim", "--root", str(root), "session", "tree"],
+                    ["x86sim", "--root", str(root.resolve()), "session", "status"],
+                    ["x86sim", "--root", str(root.resolve()), "session", "tree"],
                 ],
             )
 
@@ -157,7 +157,7 @@ class LinuxIosMcpContractTest(unittest.TestCase):
             )
             self.assertEqual(json.loads(result.stdout)["readiness"], {"state": "degraded"})
             argv = [json.loads(line) for line in (base / "argv.jsonl").read_text().splitlines()]
-            self.assertEqual(argv, [["x86sim", "--root", str(root), "session", "status"]])
+            self.assertEqual(argv, [["x86sim", "--root", str(root.resolve()), "session", "status"]])
 
     def test_read_only_cli_rejects_mismatched_tree_identity_without_mutating_commands(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -203,8 +203,8 @@ class LinuxIosMcpContractTest(unittest.TestCase):
             self.assertEqual(
                 argv,
                 [
-                    ["x86sim", "--root", str(root), "session", "status"],
-                    ["x86sim", "--root", str(root), "session", "tree"],
+                    ["x86sim", "--root", str(root.resolve()), "session", "status"],
+                    ["x86sim", "--root", str(root.resolve()), "session", "tree"],
                 ],
             )
 
