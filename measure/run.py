@@ -1,6 +1,6 @@
 """Compare two agent builds on one CI emulator. Records samples only; it never asserts a timing.
 
-usage: run.py SUITE     (timing | timing-load | moving | moving-load | silent | silent-close | opening)
+usage: run.py SUITE     (timing | timing-load | moving | moving-load | silent | silent-close | opening | cost)
 Environment: SOURCE_ROOT (repository with scripts/), APK_DIR, OUT_DIR, ASHNAZG_BIN.
 """
 import json, multiprocessing, os, random, re, statistics, subprocess, sys, time
@@ -17,8 +17,9 @@ from scripts.integration import RpcClient, RpcFailure
 
 SUITE = sys.argv[1]
 PROBE = "dev.ashnazg.swtprobe"
-ARMS = ("base", "fix")
-PACKAGE = {"base": "dev.ashnazg.swtb", "fix": "dev.ashnazg.swtf"}
+# "watch" is a prototype that keeps sampling after a navigation. It is not part of the pull request.
+ARMS = ("base", "fix", "watch") if SUITE in ("timing", "cost") else ("base", "fix")
+PACKAGE = {"base": "dev.ashnazg.swtb", "fix": "dev.ashnazg.swtf", "watch": "dev.ashnazg.swtw"}
 BUDGET = float(os.environ.get("BUDGET_SECONDS", "1500"))
 STARTED = time.monotonic()
 rows, blocks, problems = [], [], []
@@ -32,7 +33,7 @@ class Harness(DeviceHarness):
     def connect(self, arm):
         self.package = PACKAGE[arm]
         for _ in range(60):
-            if not self.shell("ps -A -o NAME | grep dev.ashnazg.swt[bf] || true").strip():
+            if not self.shell("ps -A -o NAME | grep dev.ashnazg.swt[bfw]$ || true").strip():
                 break
             time.sleep(0.3)
         else:
@@ -209,6 +210,45 @@ def close_block(harness, client, arm, cycles, rng):
     """The hardest silent case: the target comes back only just before the tap is asked for."""
     for _ in range(cycles):
         scenario(harness, client, arm, "away and back just before the tap", f"away=2500&ret={rng.randint(3800, 4350)}", 4.3)
+        # Here the navigation check itself is still watching, so its samples can earn exposure.
+        away = rng.randint(100, 900)
+        scenario(harness, client, arm, "away and back during deep_link, tap at once",
+                 f"away={away}&ret={away + rng.randint(150, 400)}", 0)
+        scenario(harness, client, arm, "away for 20 to 90 ms during deep_link, tap at once",
+                 f"away={away}&ret={away + rng.randint(20, 90)}", 0)
+
+
+def ticks(harness, package):
+    """CPU time of a process in 10 ms ticks."""
+    fields = harness.shell(f"cat /proc/$(pidof {package})/stat").rsplit(")", 1)[1].split()
+    return int(fields[11]) + int(fields[12])
+
+
+def cost_block(harness, client, arm, cycles):
+    """What sampling after a navigation costs: CPU in the agent and app, and the wait of the next request."""
+    for size in (30, 400):
+        for _ in range(cycles):
+            harness.open(f"reset=1&rows={size}")
+            act(client, arm, "", keep=False, action="deep_link", text=link("depth=5"))
+            act(client, arm, "", keep=False, action="back")
+            before = [ticks(harness, p) for p in (harness.package, PROBE)]
+            time.sleep(2.2)
+            after = [ticks(harness, p) for p in (harness.package, PROBE)]
+            for name, a, b in zip(("agent", "app"), before, after):
+                rows.append({"arm": arm, "case": f"CPU ms in the {name}, 2.2 s idle after back, {size} rows",
+                             "ms": (b - a) * 10, "settled": None, "error": None, "phases": {}})
+            for wait in (0.3, 0.5):
+                act(client, arm, "", keep=False, action="deep_link", text=link("depth=5"))
+                act(client, arm, "", keep=False, action="back")
+                time.sleep(wait)
+                began = time.perf_counter()
+                client.call("ui_snapshot", {})
+                rows.append({"arm": arm, "case": f"snapshot soon after back, {size} rows", "settled": None, "error": None,
+                             "ms": round((time.perf_counter() - began) * 1000, 2), "phases": {}})
+            act(client, arm, "", keep=False, action="deep_link", text=link("depth=5"))
+            act(client, arm, "", keep=False, action="back")
+            time.sleep(3)
+            act(client, arm, f"tap 3 s after back, {size} rows", action="tap", target={"text": "Go"})
 
 
 def opening_block(harness, client, arm, cycles):
@@ -242,6 +282,8 @@ def one_block(harness_args, arm, index):
                 moving_block(harness, client, arm, 4, rng)
             elif SUITE == "silent-close":
                 close_block(harness, client, arm, 8, rng)
+            elif SUITE == "cost":
+                cost_block(harness, client, arm, 2)
             elif SUITE == "opening":
                 opening_block(harness, client, arm, 8)
             else:
@@ -305,7 +347,7 @@ class Supervisor(EmulatorSupervisor):
     def run_checks(self):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
-        for name in ("base", "fix", "probe"):
+        for name in ARMS + ("probe",):
             self._run("install", "-r", str(APKS / f"{name}.apk"), timeout=180)
         scales = {k: self._run("shell", "settings", "get", "global", k).stdout.strip() for k in
                   ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")}
@@ -321,7 +363,8 @@ class Supervisor(EmulatorSupervisor):
                 if pair_began - STARTED + longest > BUDGET:
                     problems.append({"error": f"time budget: stopped before pair {index}"})
                     break
-                for arm in (ARMS if index % 2 == 0 else ARMS[::-1]):
+                turn = index // 2 % len(ARMS)  # rotate and reverse, so no arm keeps one place in the order
+                for arm in (ARMS[turn:] + ARMS[:turn])[::1 if index % 2 == 0 else -1]:
                     one_block(self.serial, arm, index)
                 if not rows:
                     break  # neither arm produced a sample, so more pairs would not either
