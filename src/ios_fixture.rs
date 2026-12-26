@@ -34,6 +34,8 @@ use tokio_util::{
     sync::CancellationToken,
 };
 
+use crate::ios_idle::{BRIDGE_GRACE, IDLE_LIMIT, IdleClock};
+
 /// Covers the cold first run: simulator boot, fixture build, and install.
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(900);
 /// One live bridge operation must answer well within this deadline.
@@ -172,6 +174,9 @@ pub struct FixtureSession {
     child: Mutex<Child>,
     io: Mutex<Option<BridgeIo>>,
     launch: SessionLaunch,
+    idle: IdleClock,
+    /// Set under the `io` lock once the session ended for lack of requests.
+    abandoned: AtomicBool,
 }
 
 struct BridgeIo {
@@ -289,6 +294,8 @@ impl FixtureSession {
             child: Mutex::new(child),
             io: Mutex::new(Some(io)),
             launch,
+            idle: IdleClock::new(IDLE_LIMIT),
+            abandoned: AtomicBool::new(false),
         })
     }
 
@@ -380,6 +387,21 @@ impl FixtureSession {
         Ok((png, sequence, counter))
     }
 
+    /// Returns once the session had no request for the idle limit. Later
+    /// requests are refused, so the caller can close the session while the
+    /// server still answers.
+    pub async fn wait_abandoned(&self) {
+        loop {
+            self.idle.expired().await;
+            let _io = self.io.lock().await;
+            // A request may have started before the lock was taken.
+            if self.idle.remaining().is_zero() {
+                self.abandoned.store(true, Ordering::Relaxed);
+                return;
+            }
+        }
+    }
+
     /// Closes the bridge, waits for the owned child to exit, and awaits and
     /// verifies deletion of the owned simulator. The work directory is kept
     /// whenever anything failed, with its path in the error chain.
@@ -416,7 +438,14 @@ impl FixtureSession {
         command: &Value,
         cancel: &CancellationToken,
     ) -> Result<(Value, u64), BridgeError> {
+        let _running = self.idle.start();
         let mut guard = self.io.lock().await;
+        if self.abandoned.load(Ordering::Relaxed) {
+            return Err(BridgeError::Host(anyhow::anyhow!(
+                "the session had no request for {} seconds, so it was closed and its simulator released; restart the MCP server for a new one",
+                self.idle.limit().as_secs()
+            )));
+        }
         let Some(io) = guard.as_mut() else {
             return Err(BridgeError::Host(anyhow::anyhow!(
                 "bridge session is closed"
@@ -543,6 +572,10 @@ impl FixtureSession {
             .args(&arguments)
             .env("TEST_RUNNER_ASHNAZG_PROBE_BRIDGE", port.to_string())
             .env("TEST_RUNNER_ASHNAZG_PROBE_TOKEN", token)
+            .env(
+                "TEST_RUNNER_ASHNAZG_PROBE_IDLE_SECONDS",
+                (IDLE_LIMIT + BRIDGE_GRACE).as_secs().to_string(),
+            )
             // External-mode selection keys are cleared first so a fixture
             // launch can never inherit them from this process's ambient
             // environment; an app launch re-applies its own values below.
