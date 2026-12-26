@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "baseline_cost": 1000,
+  "qualification": {
+    "schema": 1,
+    "outcome": "passed",
+    "qualified": true,
+    "decisions": [
+      {
+        "qualified": true,
+        "eligible_backends": ["android-vm"]
+      }
+    ]
+  },
+  "candidates": [
+    {
+      "backend_id": "android-vm",
+      "cost_ms": 400,
+      "trusted": true,
+      "shadow": {
+        "reference": {
+          "backend_id": "android-vm",
+          "comparison_id": "route-example-1",
+          "controls_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": "passed",
+          "assertions": {"ready": "passed"},
+          "semantics_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "pixel_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "recorded_effects": ["ready:home"],
+          "cleanup": "verified"
+        },
+        "candidate": {
+          "backend_id": "android-vm",
+          "comparison_id": "route-example-1",
+          "controls_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": "passed",
+          "assertions": {"ready": "passed"},
+          "semantics_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "pixel_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "recorded_effects": ["ready:home"],
+          "cleanup": "verified"
+        }
+      },
+      "reset_verified": true
+    },
+    {
+      "backend_id": "untrusted-fast",
+      "cost_ms": 200,
+      "trusted": true,
+      "shadow": {
+        "reference": {
+          "backend_id": "untrusted-fast",
+          "comparison_id": "route-example-2",
+          "controls_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": "failed",
+          "assertions": {"ready": "failed"},
+          "semantics_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "pixel_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "recorded_effects": ["ready:home"],
+          "cleanup": "verified"
+        },
+        "candidate": {
+          "backend_id": "untrusted-fast",
+          "comparison_id": "route-example-2",
+          "controls_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": "passed",
+          "assertions": {"ready": "passed"},
+          "semantics_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "pixel_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "recorded_effects": ["ready:home"],
+          "cleanup": "verified"
+        }
+      },
+      "reset_verified": true
+    }
+  ]
+}
