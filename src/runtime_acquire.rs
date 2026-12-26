@@ -514,6 +514,12 @@ fn populate_stage(
     let extraction =
         runtime_extract::extract_runtime(&guest_path, &assets_path, catalog, deadline, cancel)?;
     validate_extraction(&extraction, catalog)?;
+    // A published entry must survive a power loss: later starts do not hash all of it.
+    for name in ASSET_NAMES {
+        checkpoint(deadline, cancel)?;
+        File::open(assets_path.join(name))?.sync_all()?;
+    }
+    File::open(&assets_path)?.sync_all()?;
     checkpoint(deadline, cancel)?;
     fs::remove_file(&guest_path)?;
     let members = extraction
