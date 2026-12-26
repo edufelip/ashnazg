@@ -13,8 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: app-20, mode: actions, rounds: 20, arms: '', size: '20' }
-          - { name: app-200, mode: actions, rounds: 20, arms: '', size: '200' }
+          - { name: app-200a, mode: actions, rounds: 20, arms: '', size: '200' }
+          - { name: app-200b, mode: actions, rounds: 20, arms: '', size: '200' }
           - { name: app-1000, mode: actions, rounds: 20, arms: '', size: '1000' }
     name: ${{ matrix.name }}
     runs-on: macos-26
