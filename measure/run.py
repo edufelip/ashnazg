@@ -163,7 +163,8 @@ def quantile(values, part):
 
 # ---------------------------------------------------------------- the ways to read a child
 
-ARMS = {"base": 0, "depth": 1, "depth whole": 2, "hybrid whole": 3, "breadth whole": 4, "depth whole + siblings": 5, "candidate": 6}  # candidate: depth whole, plain read after null
+ARMS = {"base": 0, "depth": 1, "depth whole": 2, "hybrid whole": 3, "breadth whole": 4, "depth whole + siblings": 5, "depth whole, root first": 6}
+FEW = ("base", "depth whole", "depth whole, root first")
 COMPOSE, NATIVE_RN = "com.ashnazg.fixture.compose", "com.ashnazg.fixture.reactnative"
 
 
@@ -235,7 +236,7 @@ def sample_arms(agent, case, arms, count, tree=None, host=None, also=()):
             row = {"case": f"{case}: new screen", "arm": arm, "via": "rpc", "ms": took, "bytes": len(line), "phases": agent.bench()}
             if tree: row["phases"]["app nodes built (count)"] = tree.send("tick 0")
             rows.append(row)
-            if host and arm in ("base", "candidate"):
+            if host and arm in ("base", "depth whole", "depth whole, root first"):
                 agent.rpc.call("bench_clear"); agent.bench()
                 took, _, size = host.tool("ui_snapshot", {})
                 rows.append({"case": f"{case}: new screen", "arm": arm, "via": "mcp", "ms": took, "bytes": size, "phases": agent.bench()})
@@ -268,7 +269,7 @@ SCREENS = {
 
 def screens_suite():
     agent = Agent(MEASURE); host = Mcp("ashnazg-base", agent.port, agent.token)
-    arms = ["base", "depth", "depth whole", "depth whole + siblings", "candidate"]
+    arms = ["base", "depth", "depth whole", "depth whole + siblings", "depth whole, root first"]
     def one(case, least):
         try:
             nodes = still(agent, least)["visited"]
@@ -294,7 +295,7 @@ def change_suite():
             tree.send(f"build {mode} {size}"); time.sleep(1); nodes = still(agent)["visited"]
             for every in (16, 100):
                 for i in range(30):
-                    for arm in (("base", "candidate") if i % 2 else ("candidate", "base")):
+                    for arm in (FEW if i % 2 else FEW[::-1]):
                         agent.bench(strategy=ARMS[arm]); tree.send(f"storm {every} 100000")
                         time.sleep(0.05)
                         took, result, size_ = agent.rpc.full("ui_snapshot", {"includeInvisible": True})
@@ -312,14 +313,14 @@ def change_suite():
                                      "rows missing": size - len(set(items)), "repeated paths": len(paths) - len(set(paths)), "stale after calm (0 or 1)": int(warm != fresh)}})
                         if warm != fresh: facts.setdefault("stale examples", {}).setdefault(arm, []).append(differences(fresh, warm))
         for key in ("torn (0 or 1)", "rows seen twice", "rows missing", "repeated paths", "stale after calm (0 or 1)"):
-            facts.setdefault("snapshots with", {})[key] = {arm: f"{sum(r['phases'][key] > 0 for r in rows if r['arm'] == arm)} of {sum(r['arm'] == arm for r in rows)}" for arm in ("base", "candidate")}
+            facts.setdefault("snapshots with", {})[key] = {arm: f"{sum(r['phases'][key] > 0 for r in rows if r['arm'] == arm)} of {sum(r['arm'] == arm for r in rows)}" for arm in FEW}
         # A batch travels in one binder message, which has a size limit.
         for chars in (600, 2000, 4000, 6000, 10000, 60000):
             count = 60
             tree.send(f"text {count} {chars}"); time.sleep(3)
             agent.bench(strategy=0); expected = agent.rpc.call("bench_dump")
             for i in range(4):
-                for arm in ("base", "depth whole", "candidate"):
+                for arm in FEW:
                     if left() < 90: break
                     agent.rpc.call("bench_clear"); agent.bench(strategy=ARMS[arm])
                     took, line = agent.rpc.raw("bench_dump")
@@ -342,7 +343,7 @@ def flow_suite():
             tree.send(f"build cards {cards}"); time.sleep(1); nodes = still(agent)["visited"]
             for i in range(21):
                 if left() < 60: problems.append(f"time budget: stopped {cards} at {i}"); break
-                for arm in (("base", "candidate") if i % 2 else ("candidate", "base")):
+                for arm in (FEW if i % 2 else FEW[::-1]):
                     agent.bench(strategy=ARMS[arm]); total, walks, reads = 0, 0, 0
                     for name, tool, arguments in steps:
                         took, reply, size = host.tool(tool, arguments)

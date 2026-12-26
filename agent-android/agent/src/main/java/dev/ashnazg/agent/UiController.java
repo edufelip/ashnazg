@@ -501,8 +501,8 @@ final class UiController {
             ActionScope.Foreground foreground = foregroundRoot(root);
             ActionScope.requireForeground(expectedPackage, foreground);
             snap.windowId = foreground.windowId;
-            batchOff = false;
             long w0 = Bench.now();
+            endRootPrefetch(root);
             walk(root, 0, snap, includeInvisible, 0, "0", expectedPackage, foreground.windowId);
             Bench.add("walk", w0);
             snap.json = toJson(snap, maxBytes, keyed);
@@ -523,25 +523,33 @@ final class UiController {
     private boolean batchOff;
 
     /** Bench.strategy: 0 as shipped, 1 depth first, 2 depth first uninterruptible, 3 hybrid uninterruptible,
-     *  4 breadth first uninterruptible, 5 as 2 plus siblings for a first child, 6 as 2 with a plain read after null. */
+     *  4 breadth first uninterruptible, 5 as 2 plus siblings for a first child, 6 as 2 after the root's own prefetch has ended. */
     private AccessibilityNodeInfo childOf(AccessibilityNodeInfo node, int i) {
-        int strategy = Bench.strategy;
-        if (strategy == 0 || batchOff) return node.getChild(i);
-        int whole = AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE, depth = AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_DEPTH_FIRST;
-        switch (strategy) {
-            case 1: return node.getChild(i, depth);
-            case 3: return node.getChild(i, whole | AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID);
-            case 4: return node.getChild(i, whole | AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_BREADTH_FIRST);
-            case 5: return node.getChild(i, whole | depth | (i == 0 && node.getChildCount() > 1 ? AccessibilityNodeInfo.FLAG_PREFETCH_SIBLINGS : 0));
-            case 6: {
-                long began = SystemClock.elapsedRealtime();
-                AccessibilityNodeInfo child = node.getChild(i, whole | depth);
-                if (child != null) return child;
-                if (SystemClock.elapsedRealtime() - began > 1000) { batchOff = true; Bench.addNanos("batch timeouts", 1000000L); }
-                return node.getChild(i);
-            }
-            default: return node.getChild(i, whole | depth);
+        int depth = AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_DEPTH_FIRST, flags;
+        if (Bench.strategy == 0 || batchOff) return node.getChild(i);
+        if (Bench.strategy == 1) return node.getChild(i, depth);
+        switch (Bench.strategy) {
+            case 3: flags = AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID; break;
+            case 4: flags = AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_BREADTH_FIRST; break;
+            case 5: flags = depth | (i == 0 && node.getChildCount() > 1 ? AccessibilityNodeInfo.FLAG_PREFETCH_SIBLINGS : 0); break;
+            default: flags = depth;
         }
+        long began = SystemClock.elapsedRealtime();
+        AccessibilityNodeInfo child = null;
+        // An earlier interruptible prefetch can answer this request through the single-node callback. The batch is
+        // then null (user builds) or the platform's own check throws (debuggable builds). Neither means "no child".
+        try { child = node.getChild(i, flags | AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE); }
+        catch (NullPointerException lost) { Bench.addNanos("batch lost, threw", 1000000L); }
+        if (child != null) return child;
+        Bench.addNanos("batch read again", 1000000L);
+        if (SystemClock.elapsedRealtime() - began > 1000) { batchOff = true; Bench.addNanos("batch timeouts", 1000000L); }
+        return node.getChild(i, 0);
+    }
+
+    /** A read of the root without prefetch returns only after the app has ended the prefetch that came with the root. */
+    private void endRootPrefetch(AccessibilityNodeInfo root) {
+        batchOff = false;
+        if (Bench.strategy == 6) { long b = Bench.now(); root.refresh(); Bench.add("root refresh", b); }
     }
 
     /** Everything the walk keeps for each node, hidden nodes included, for comparing two ways of reading. */
@@ -566,7 +574,7 @@ final class UiController {
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) throw new NoActiveWindowException();
         Bench.add("root", b0); b0 = Bench.now();
-        batchOff = false;
+        endRootPrefetch(root);
         walk(root, 0, snap, includeInvisible, 0, "0", null, -1);
         root.recycle();
         Bench.add("walk", b0); Bench.addNanos("walk.getChild", snap.childNanos); Bench.addNanos("walk.getChild over 0.2 ms", snap.slowNanos); Bench.addNanos("count over 0.2 ms", snap.slowCount * 1000000L); Bench.addNanos("visited", snap.visited * 1000000L); b0 = Bench.now();
@@ -1165,8 +1173,8 @@ final class UiController {
         int rootWindowId = root.getWindowId();
         CharSequence rawPackage = root.getPackageName();
         String packageName = rawPackage == null ? null : rawPackage.toString();
-        batchOff = false;
         long f0 = Bench.now();
+        endRootPrefetch(root);
         String fingerprint = semanticFingerprint(root);
         Bench.add("navigation walk", f0);
         root.recycle();
