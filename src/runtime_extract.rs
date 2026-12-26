@@ -632,7 +632,8 @@ mod tests {
         }
         let cancel = CancellationToken::new();
         let (_temp, _, file) = new_file();
-        let mut input = (&data(3 * MEMBER_CHUNK)[..]).chain(Broken);
+        let start = data(3 * MEMBER_CHUNK);
+        let mut input = (&start[..]).chain(Broken);
         let error = copy(&mut input, &file, u64::MAX, &cancel).unwrap_err();
         assert_eq!(error.to_string(), "broken archive");
 
