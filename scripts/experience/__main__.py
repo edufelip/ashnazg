@@ -293,6 +293,21 @@ def _parser() -> argparse.ArgumentParser:
     command.add_argument("request", type=Path)
     command.add_argument("--out", type=Path, help="write normalized sidecar outside any native bundle")
 
+    command = sub.add_parser("project-profile", help="propose app IDs, launch and build values from a checkout without running it")
+    command.add_argument("root", type=Path)
+    command.add_argument("--variant", help="exact variant, flavor or build type name")
+    command.add_argument("--module", help="Gradle module path such as :app")
+    command.add_argument("--out", type=Path, help="save the selected profile to a new file")
+
+    command = sub.add_parser("import-flow", help="translate a literal Maestro or agent-device flow, or list what would be lost")
+    command.add_argument("source", type=Path)
+    command.add_argument("--from", dest="source_format", choices=("maestro-yaml", "agent-device-ad"), required=True)
+    command.add_argument("--source-version", required=True)
+    command.add_argument("--case-id", required=True)
+    command.add_argument("--accept", action="append", default=[], choices=("absence_is_weaker",))
+    command.add_argument("--text", action="store_true", help="print a readable preview instead of JSON")
+    command.add_argument("--out", type=Path, help="save the imported flow to a new file")
+
     command = sub.add_parser("explain", help="explain a verified or imported run in plain text or JSON")
     command.add_argument("request", type=Path)
     command.add_argument("--text", action="store_true", help="render terminal-safe plain text instead of JSON")
@@ -546,6 +561,24 @@ def main(argv: list[str] | None = None) -> int:
             if args.out is not None:
                 write_sidecar(args.out, report)
             _json_output(report)
+            return 0 if report["outcome"] == "passed" else 1
+        elif args.command == "project-profile":
+            from .project_profile import evaluate, load_request, save_profile
+            report = evaluate(load_request(args.root, variant=args.variant, module=args.module))
+            if args.out is not None and report["profile"] is not None:
+                save_profile(args.out, report)
+            _json_output(report)
+            return 0 if report["outcome"] == "passed" else 1
+        elif args.command == "import-flow":
+            from .flow_import import evaluate, load_request, render_text, save_flow
+            report = evaluate(load_request(args.source, source_format=args.source_format, version=args.source_version,
+                                           case_id=args.case_id, accept=args.accept))
+            if args.out is not None and report["runnable"]:
+                save_flow(args.out, report)
+            if args.text:
+                print(render_text(report), end="")
+            else:
+                _json_output(report)
             return 0 if report["outcome"] == "passed" else 1
         elif args.command == "explain":
             from scripts.suite_io import decode, read

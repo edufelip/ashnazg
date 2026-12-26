@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "root": ".",
+  "reviewed": true,
+  "commands": {
+    "test": {
+      "argv": ["python3", "-c", "print('developer fixture test passed')"],
+      "timeout_seconds": 10
+    }
+  },
+  "watch": {}
+}

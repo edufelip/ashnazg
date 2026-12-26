@@ -1,10 +1,27 @@
 plugins { id 'com.android.application' }
 
+// The native accessibility audit is opt-in because its libraries need AndroidX:
+//   ./gradlew -Pandroid.useAndroidX=true :fixture:assembleDebug :fixture:assembleDebugAndroidTest
+// Every audit library stays in the separate test APK. The fixture APK never contains one.
+def nativeAudit = providers.gradleProperty('android.useAndroidX').orNull == 'true'
+
 android {
     namespace 'dev.ashnazg.fixture'
     compileSdk 35
     defaultConfig { applicationId 'dev.ashnazg.fixture'; minSdk 34; targetSdk 35 }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    if (nativeAudit) {
+        defaultConfig { testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
+    }
 }
 
-dependencies { testImplementation 'junit:junit:4.13.2' }
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    if (nativeAudit) {
+        androidTestImplementation 'androidx.test:runner:1.7.0'
+        androidTestImplementation 'androidx.test.ext:junit:1.3.0'
+        androidTestImplementation 'com.google.android.apps.common.testing.accessibility.framework:accessibility-test-framework:4.1.1'
+        // ATF returns Guava types but publishes Guava as a runtime-only dependency.
+        androidTestImplementation 'com.google.guava:guava:31.0.1-android'
+    }
+}

@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "manifest": {
+    "source_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "source_map": {
+    "source_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "mappings": {
+      "bundle.js:10": {
+        "source": "src/screens/Save.tsx",
+        "line": 44,
+        "column": 7,
+        "function": "saveItem"
+      }
+    }
+  },
+  "events": [
+    {
+      "index": 0,
+      "kind": "log",
+      "message": "uncaught exception",
+      "stack": ["at saveItem (bundle.js:10:2)"]
+    }
+  ]
+}

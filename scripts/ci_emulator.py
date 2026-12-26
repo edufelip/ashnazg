@@ -379,14 +379,20 @@ class EmulatorSupervisor:
     def run_checks(self) -> None:
         checks = [
             [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
-            [sys.executable, "scripts/integration.py", "--framework-fixtures", "--output",
+            [sys.executable, "scripts/integration.py", "--framework-fixtures", "--native-audit", "--output",
              "artifacts/integration.json", "--artifacts", "artifacts/integration"],
             [sys.executable, "scripts/benchmark.py", "--iterations", "10", "--output",
              "artifacts/benchmark.json"],
         ]
         env = os.environ.copy()
         env["ANDROID_SERIAL"] = self.serial
-        timeouts = (300, 1200, 1200)
+        timeouts = [300, 1200, 1200]
+        # Use only the disposable emulator started by this supervisor. Exercise
+        # the installed CLI path with a healthy detour and a dropped filter.
+        if env.get("ASHNAZG_BIN"):
+            checks.append([env["ASHNAZG_BIN"], "workflow", "test", "examples/workflows/ci-android.json",
+                           "--execute", "--receipt", str(self.output_dir / "workflow-test.json")])
+            timeouts.append(360)
         for command, timeout in zip(checks, timeouts):
             self.tests_started = True
             subprocess.run(command, check=True, env=env, timeout=timeout)
