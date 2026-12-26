@@ -80,8 +80,9 @@ final class RpcServer implements Closeable {
                 if (line == null) break;
                 JSONObject response = dispatch(line);
                 if (response != null) {
-                    byte[] bytes = ImageResponse.line(response, MAX_MESSAGE);
-                    if (bytes == null) bytes = (error(response.opt("id"), -32000, "response exceeds 8 MiB").toString() + "\n").getBytes(StandardCharsets.UTF_8);
+                    byte[] bytes = ImageResponse.isIn(response) ? ImageResponse.line(response, MAX_MESSAGE)
+                            : (response.toString() + "\n").getBytes(StandardCharsets.UTF_8);
+                    if (bytes == null || bytes.length > MAX_MESSAGE) bytes = (error(response.opt("id"), -32000, "response exceeds 8 MiB").toString() + "\n").getBytes(StandardCharsets.UTF_8);
                     connection.getOutputStream().write(bytes);
                     connection.getOutputStream().flush();
                 }
