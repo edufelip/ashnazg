@@ -51,7 +51,7 @@ final class UiController {
     private final Object logLock = new Object();
     private final Object accessibilityEventMonitor = new Object();
     private final AtomicLong lastAccessibilityEventAtMs = new AtomicLong();
-    private final AtomicLong accessibilityEventGeneration = new AtomicLong();
+    private final EventWake accessibilityEvents = new EventWake(SystemClock::elapsedRealtime);
     private final AtomicLong windowEventGeneration = new AtomicLong();
     private final AtomicLong nextFrameId = new AtomicLong();
     private final LinkedHashMap<Integer, SnapshotState> history = new LinkedHashMap<Integer, SnapshotState>() {
@@ -81,7 +81,7 @@ final class UiController {
         this.secretToken = secretToken;
         automation.setOnAccessibilityEventListener(event -> {
             lastAccessibilityEventAtMs.set(SystemClock.elapsedRealtime());
-            accessibilityEventGeneration.incrementAndGet();
+            accessibilityEvents.signal();
             int type = event.getEventType();
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
                 windowEventGeneration.incrementAndGet();
@@ -352,7 +352,8 @@ final class UiController {
         Snapshot freshSnapshot;
         JSONObject postcondition = null;
         if (expectation != null) {
-            ExpectationResult result = awaitExpectation(expectation, capture(false));
+            long eventMark = accessibilityEvents.mark();
+            ExpectationResult result = awaitExpectation(expectation, capture(false), eventMark);
             freshSnapshot = result.snapshot;
             postcondition = result.json;
         } else {
@@ -1168,7 +1169,7 @@ final class UiController {
         return trace == null ? () -> {} : trace.begin(name);
     }
 
-    private ExpectationResult awaitExpectation(UiExpectation expectation, Snapshot initial) throws JSONException {
+    private ExpectationResult awaitExpectation(UiExpectation expectation, Snapshot initial, long eventMark) throws JSONException {
         long started = SystemClock.elapsedRealtime();
         long deadline = started + expectation.timeoutMs;
         Snapshot sample = initial;
@@ -1181,15 +1182,10 @@ final class UiController {
             }
             long now = SystemClock.elapsedRealtime();
             if (now >= deadline) break;
-            long generation = accessibilityEventGeneration.get();
-            synchronized (accessibilityEventMonitor) {
-                if (accessibilityEventGeneration.get() != generation) continue;
-                long remaining = deadline - SystemClock.elapsedRealtime();
-                if (remaining > 0) {
-                    try { accessibilityEventMonitor.wait(remaining); }
-                    catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
-                }
-            }
+            try { accessibilityEvents.awaitAfter(eventMark, deadline); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            // Read before the sample, so a change that lands while it is being taken causes another one.
+            eventMark = accessibilityEvents.mark();
             if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
         }
         // Always take one final semantic sample after the deadline. The event is
@@ -1227,6 +1223,7 @@ final class UiController {
         if (timeoutMs < 0 || timeoutMs > UiWaitCondition.MAX_TIMEOUT_MS) throw new IllegalArgumentException("timeoutMs must be between 0 and 5000");
         long started = SystemClock.elapsedRealtime();
         long deadline = started + timeoutMs;
+        long eventMark = accessibilityEvents.mark();
         Snapshot sample = target.id != null && current != null && target.snapshotId != null
                 && target.snapshotId == current.id ? current : capture(false);
         while (true) {
@@ -1235,15 +1232,10 @@ final class UiController {
             if (result.matched) return new JSONObject().put("matched", true).put("reason", "matched")
                     .put("elapsedMs", Math.max(0, SystemClock.elapsedRealtime() - started)).put("snapshot", sample.json);
             if (SystemClock.elapsedRealtime() >= deadline) break;
-            long generation = accessibilityEventGeneration.get();
-            synchronized (accessibilityEventMonitor) {
-                if (accessibilityEventGeneration.get() != generation) continue;
-                long remaining = deadline - SystemClock.elapsedRealtime();
-                if (remaining > 0) {
-                    try { accessibilityEventMonitor.wait(remaining); }
-                    catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
-                }
-            }
+            try { accessibilityEvents.awaitAfter(eventMark, deadline); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            // Read before the sample, so a change that lands while it is being taken causes another one.
+            eventMark = accessibilityEvents.mark();
             if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
         }
         Snapshot finalSample = target.id != null ? sample : capture(false);
