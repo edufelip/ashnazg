@@ -38,7 +38,7 @@ public class TapPointTest {
 
     @Test public void takesTheLargestPart() {
         check(800, 150, new Bounds(0, 100, 1000, 200), List.of(),
-                List.of(new Bounds(0, 0, 400, 300), new Bounds(600, 0, 1080, 300)));
+                List.of(new Bounds(0, 0, 300, 300), new Bounds(600, 0, 1080, 300)));
     }
 
     @Test public void doesNotMoveWithoutAPartToTouch() {

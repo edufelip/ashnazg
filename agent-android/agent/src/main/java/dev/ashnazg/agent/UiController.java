@@ -839,15 +839,22 @@ final class UiController {
             parent.node.getBoundsInScreen(clip);
             clips.add(geometry(clip));
         }
-        for (android.view.accessibility.AccessibilityWindowInfo window : automation.getWindows()) {
+        List<android.view.accessibility.AccessibilityWindowInfo> windows = automation.getWindows();
+        Region open = new Region();
+        int layer = Integer.MAX_VALUE;
+        for (android.view.accessibility.AccessibilityWindowInfo window : windows)
             if (window.getId() == record.node.getWindowId()) {
-                Region region = new Region();
-                window.getRegionInScreen(region);
-                RegionIterator parts = new RegionIterator(region);
-                for (Rect part = new Rect(); parts.next(part); ) touchable.add(geometry(part));
+                window.getRegionInScreen(open);
+                layer = window.getLayer();
             }
+        for (android.view.accessibility.AccessibilityWindowInfo window : windows) {
+            Region above = new Region();
+            window.getRegionInScreen(above);
+            if (window.getLayer() > layer) open.op(above, Region.Op.DIFFERENCE);
             window.recycle();
         }
+        RegionIterator parts = new RegionIterator(open);
+        for (Rect part = new Rect(); parts.next(part); ) touchable.add(geometry(part));
         return TapPoint.choose(geometry(bounds), clips, touchable);
     }
 
