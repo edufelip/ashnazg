@@ -13,7 +13,9 @@ _NAMED = re.compile(
         password|passwd|passphrase|passcode|(?:api|private|access)[-_]?key|
         credentials?|otp|mfa)\b["']?(?:\s*[:=]\s*|\s+)\S"""
 )
-_BASIC = re.compile(r"(?i)\bbasic\s+([a-z0-9+/=_-]+)")
+_BASIC = re.compile(
+    r"""(?i)\bbasic\b["']?(?:\s*[:=]\s*|\s+)["']?((?a:[a-z0-9+/=_-]+))"""
+)
 
 
 def credential_key(name: str) -> bool:
@@ -37,7 +39,7 @@ def credential_text(text: str) -> bool:
             return True
         try:
             decoded = base64.b64decode(value + "=" * (-len(value) % 4), validate=True)
-        except binascii.Error:
+        except (binascii.Error, ValueError):
             continue
         if b":" in decoded:
             return True
