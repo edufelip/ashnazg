@@ -258,11 +258,8 @@ final class McpBridgeTests: XCTestCase {
         let count = app.staticTexts["fixture-count"]
         let before = count.label
         element.tap()
-        let settled = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label != %@", before),
-            object: count
-        )
-        guard XCTWaiter().wait(for: [settled], timeout: 10) == .completed else {
+        let changed = NSPredicate(format: "label != %@", before)
+        guard FastCheck.wait(for: changed, on: count, timeout: 10) else {
             return ["ok": false, "error": "fixture state did not settle after the tap"]
         }
         return snapshotResponse(app: app, includeSystemPrompts: external)
@@ -355,23 +352,17 @@ final class McpBridgeTests: XCTestCase {
         // genuine native mask observation only — every character a mask
         // bullet, exactly one more than before — without reading or echoing
         // content.
-        let prefixSettled: XCTNSPredicateExpectation
+        let prefixSettled: NSPredicate
         if element.elementType == .secureTextField {
-            prefixSettled = XCTNSPredicateExpectation(
-                predicate: NSPredicate(
-                    format: "value MATCHES %@ AND value.length == %d",
-                    "^[•●*]+$",
-                    existing.count + 1
-                ),
-                object: element
+            prefixSettled = NSPredicate(
+                format: "value MATCHES %@ AND value.length == %d",
+                "^[•●*]+$",
+                existing.count + 1
             )
         } else {
-            prefixSettled = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "value == %@", existing + prefix),
-                object: element
-            )
+            prefixSettled = NSPredicate(format: "value == %@", existing + prefix)
         }
-        guard XCTWaiter().wait(for: [prefixSettled], timeout: 10) == .completed else {
+        guard FastCheck.wait(for: prefixSettled, on: element, timeout: 10) else {
             // A rejected mutation is never replayed. The error classifies
             // the unconfirmed prefix with the observed new-character count
             // only; typed content is never echoed, matching the existing
@@ -404,23 +395,17 @@ final class McpBridgeTests: XCTestCase {
         // observation only — every character a mask bullet, exactly the
         // typed length, mirroring the Android password mask comparison
         // without reading or echoing content.
-        let settled: XCTNSPredicateExpectation
+        let settled: NSPredicate
         if element.elementType == .secureTextField {
-            settled = XCTNSPredicateExpectation(
-                predicate: NSPredicate(
-                    format: "value MATCHES %@ AND value.length == %d",
-                    "^[•●*]+$",
-                    value.count
-                ),
-                object: element
+            settled = NSPredicate(
+                format: "value MATCHES %@ AND value.length == %d",
+                "^[•●*]+$",
+                value.count
             )
         } else {
-            settled = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "value == %@", expected),
-                object: element
-            )
+            settled = NSPredicate(format: "value == %@", expected)
         }
-        guard XCTWaiter().wait(for: [settled], timeout: 10) == .completed else {
+        guard FastCheck.wait(for: settled, on: element, timeout: 10) else {
             return ["ok": false, "error": "fixture text did not settle after typing"]
         }
         typingSelector = selector
@@ -447,11 +432,8 @@ final class McpBridgeTests: XCTestCase {
         if hasKeyboardFocus(element) {
             return true
         }
-        let direct = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "hasKeyboardFocus == true"),
-            object: element
-        )
-        if XCTWaiter().wait(for: [direct], timeout: timeout) == .completed {
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        if FastCheck.wait(for: focused, on: element, timeout: timeout) {
             return true
         }
         return element.descendants(matching: .any)
@@ -501,11 +483,8 @@ final class McpBridgeTests: XCTestCase {
         }
         // Direction down moves content upward: one bounded swipe, no retry.
         container.swipeUp()
-        let revealed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "hittable == true AND enabled == true"),
-            object: element
-        )
-        guard XCTWaiter().wait(for: [revealed], timeout: 10) == .completed,
+        let revealed = NSPredicate(format: "hittable == true AND enabled == true")
+        guard FastCheck.wait(for: revealed, on: element, timeout: 10),
               query.count == 1 else {
             return [
                 "ok": false,
@@ -532,8 +511,15 @@ final class McpBridgeTests: XCTestCase {
     }
 
     /// Bounded observation of the app owning the foreground.
+    ///
+    /// Deliberately not a `FastCheck`. After an `--ios-app` tap or deep link
+    /// the app is usually in the foreground already, so this condition says
+    /// nothing about the effect. The second that `XCTWaiter` takes before its
+    /// first look is what lets the screen update: with an update 0.4 seconds
+    /// after the tap, the returned snapshot had it in 42 of 42 taps, and in 0
+    /// of 42 with a check that looks at once.
     @MainActor
-    private static func waitAppForeground(_ app: XCUIApplication) -> Bool {
+    static func waitAppForeground(_ app: XCUIApplication) -> Bool {
         let foreground = XCTNSPredicateExpectation(
             predicate: NSPredicate(
                 format: "state == %d",
