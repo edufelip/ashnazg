@@ -1,0 +1,18 @@
+{
+  "allow_live_execution": false,
+  "cli": "/absolute/path/to/x86sim",
+  "upstream": "/absolute/path/to/x86sim-upstream",
+  "root": "/tmp/owned-ios-root",
+  "count": 1,
+  "count_two": 0,
+  "expected_version": "0.13.1",
+  "host_reserve": {
+    "admitted": false,
+    "available_bytes": 0,
+    "required_bytes": 6442450944
+  },
+  "reliability": {
+    "attempts": 0,
+    "successful": 0
+  }
+}

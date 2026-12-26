@@ -4,7 +4,7 @@
 
 **Goal:** Provide a bounded, local-process fleet runner that creates isolated warm worker environments, schedules work through the repository's queue/lease concepts, and leaves no workspace, port, environment, or child-process residue after success or recovery.
 
-**Architecture:** `scripts/workflows/fleet.py` is the single stdlib implementation and exposes `main(argv) -> int`; its first argument is `fleet` or `spawn`, so the package dispatcher can invoke it with `python3 -m scripts.workflows fleet ...` or `python3 -m scripts.workflows spawn ...`. A `FleetCoordinator` owns a bounded pool of private `WorkerContext` objects, delegates lock/dependency choice to the existing `scripts.suite_queue.Job`/`pick` scheduler, and records a local-process evidence scope that can never be mistaken for Android/device evidence. Each worker gets a mode-0700 workspace, reserved loopback port, sanitized environment, lease record, and process-group cleanup guard. The command is intentionally local-only; it does not invoke adb, x86Sim, Redroid, Xcode Cloud, GitHub, or release workflows.
+**Architecture:** `scripts/workflows/fleet.py` is the single stdlib implementation and exposes `main(argv) -> int`; its first argument is `fleet` or `spawn`, so the package dispatcher can invoke it with `python3 -m scripts.workflows fleet <options>` or `python3 -m scripts.workflows spawn <options>`. A `FleetCoordinator` owns a bounded pool of private `WorkerContext` objects, delegates lock/dependency choice to the existing `scripts.suite_queue.Job`/`pick` scheduler, and records a local-process evidence scope that can never be mistaken for Android/device evidence. Each worker gets a mode-0700 workspace, reserved loopback port, sanitized environment, lease record, and process-group cleanup guard. The command is intentionally local-only; it does not invoke adb, x86Sim, Redroid, Xcode Cloud, GitHub, or release workflows.
 
 **Tech Stack:** Python 3 standard library (`argparse`, `concurrent.futures`, `contextlib`, `json`, `os`, `pathlib`, `secrets`, `shutil`, `signal`, `socket`, `subprocess`, `tempfile`, `time`), existing `scripts.suite_queue.Job`/`pick`, existing `scripts.suite_io.encode`/`persist` file discipline, and unittest.
 
@@ -30,30 +30,38 @@
 def test_main_rejects_unknown_verb():
     self.assertEqual(fleet.main(["unknown"]), 2)
 
-def test_worker_context_has_private_workspace_port_and_sanitized_environment():
-    with fleet.FleetCoordinator(workspace=Path(tmp), workers=1) as coordinator:
-        worker = coordinator.prewarm()[0]
-        self.assertEqual(worker.workspace.stat().st_mode & 0o777, 0o700)
-        self.assertTrue(1024 <= worker.port < 65536)
-        self.assertEqual(worker.environment["ASHNAZG_FLEET_WORKER"], worker.worker_id)
-        self.assertNotIn("ANDROID_SERIAL", worker.environment)
-        self.assertNotIn("ASHNAZG_TOKEN", worker.environment)
-        self.assertNotIn("ASHNAZG_AGENT_ADDR", worker.environment)
+def test_worker_context_has_private_workspace_port_and_sanitized_environment(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        with fleet.FleetCoordinator(workspace=Path(tmp_dir), workers=1) as coordinator:
+            worker = coordinator.prewarm()[0]
+            self.assertEqual(worker.workspace.stat().st_mode & 0o777, 0o700)
+            self.assertTrue(1024 <= worker.port < 65536)
+            self.assertEqual(worker.environment["ASHNAZG_FLEET_WORKER"], worker.worker_id)
+            self.assertNotIn("ANDROID_SERIAL", worker.environment)
+            self.assertNotIn("ASHNAZG_TOKEN", worker.environment)
+            self.assertNotIn("ASHNAZG_AGENT_ADDR", worker.environment)
 
-def test_job_selection_uses_existing_suite_queue_locks_and_dependencies():
-    jobs = [
-        fleet.WorkItem("ready", locks=("shared",)),
-        fleet.WorkItem("blocked", needs=("missing",)),
-        fleet.WorkItem("other", estimate_ms=20),
-    ]
-    coordinator = fleet.FleetCoordinator(workspace=Path(tmp), workers=1)
-    self.assertEqual(coordinator.select(jobs, succeeded=set(), held=set()).key, "other")
+def test_job_selection_uses_existing_suite_queue_locks_and_dependencies(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        jobs = [
+            fleet.WorkItem("ready", locks=("shared",)),
+            fleet.WorkItem("blocked", needs=("missing",)),
+            fleet.WorkItem("other", estimate_ms=20),
+        ]
+        coordinator = fleet.FleetCoordinator(workspace=Path(tmp_dir), workers=1)
+        self.assertEqual(coordinator.select(jobs, succeeded=set(), held=set()).key, "other")
+        coordinator.close()
 
-def test_local_process_result_is_not_device_evidence():
-    result = fleet.run_local(...)
-    self.assertEqual(result["evidence_scope"], "local_process")
-    self.assertFalse(result["device_evidence"])
-    self.assertEqual(result["device_evidence"], [])
+def test_local_process_result_is_not_device_evidence(self):
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        result = fleet.run_local(
+            [sys.executable, str(WORKER), "--sleep-ms", "0"],
+            workers=1, items=1, prewarm=1, timeout=30,
+            workspace=Path(tmp_dir),
+        )
+        self.assertEqual(result["evidence_scope"], "local_process")
+        self.assertFalse(result["device_evidence"])
+        self.assertEqual(result["device_evidence_records"], [])
 ```
 
 The subprocess tests invoke only `sys.executable` and `examples/workflows/fleet_worker.py`; they must not set `ANDROID_SERIAL`, call `adb`, inspect a device, submit a hosted job, or mutate a release workflow. Run the focused test once and confirm it fails because `fleet.py` is not implemented.
@@ -99,7 +107,7 @@ Expected: isolation, lease exclusivity, prewarm reuse, pressure caps, and recove
 
 - [ ] **Step 1: Add the deterministic worker exercise.** `fleet_worker.py` must read only `ASHNAZG_FLEET_WORKER`, `ASHNAZG_FLEET_WORKSPACE`, `ASHNAZG_FLEET_PORT`, and a bounded `--sleep-ms`; write one JSON line to stdout with the worker identity and monotonic start/end; and exit zero. It must never import an Android client, call a device command, or use a shared temp/cache directory.
 
-- [ ] **Step 2: Add `spawn` and `fleet` execution.** `spawn` runs one item through the same lease/context path. `fleet` expands exactly `--items` work items, selects jobs using `scripts.suite_queue.pick`, and dispatches up to `--workers` real `subprocess.Popen(..., start_new_session=True)` children through a `ThreadPoolExecutor`. Capture and bound child output, associate each receipt with one lease/workspace/port, and return a deterministic JSON summary. The command must accept:
+- [ ] **Step 2: Add `spawn` and `fleet` execution.** `spawn` runs one item through the same lease/context path. `fleet` expands exactly `--items` work items, selects jobs using `scripts.suite_queue.pick`, and dispatches up to `--workers` real `subprocess.Popen(command, start_new_session=True)` children through a `ThreadPoolExecutor`. Capture and bound child output, associate each receipt with one lease/workspace/port, and return a deterministic JSON summary. The command must accept:
 
 ```text
 python3 -m scripts.workflows spawn --command python3 examples/workflows/fleet_worker.py --sleep-ms 25
@@ -109,7 +117,20 @@ python3 -m scripts.workflows fleet --workers 8 --items 8 --prewarm 8 \
 
 The implementation must handle a nonzero child exit, timeout, cancellation, duplicate lock, and missing worker without dispatching an item twice; recovery must still run.
 
-- [ ] **Step 3: Keep device evidence explicitly separate.** Every local receipt has `evidence_scope: "local_process"`, `device_evidence: false`, and `device_evidence: []`; no receipt may contain an Android serial, ADB command, emulator boot ID, screenshot, or claim of mobile/device success. If a future caller supplies a device adapter, reject it in this local command with a clear `device_backend_not_supported` error instead of silently mixing evidence.
+The explicit mobile opt-in is separate from the local exercise and is never run by this test suite:
+
+```text
+python3 -m scripts.workflows fleet --backend mobile --workers 2 \
+  --binary target/release/ashnazg --suite examples/suites/eight \
+  --serial emulator-5554 --serial emulator-5556 \
+  --agent agent-android/agent/build/outputs/apk/debug/agent-debug.apk \
+  --fixture agent-android/fixture/build/outputs/apk/debug/fixture-debug.apk \
+  --output /private/fresh-suite-output
+```
+
+This builds one `ashnazg test --execute --split` invocation with both dedicated serials and `--api 35 --abi x86_64`; the runner leaves the original HOME/ADB context available to the suite, and only a verified `manifest.json` plus `.result`/`.cleanup` receipt set can qualify device evidence.
+
+- [ ] **Step 3: Keep device evidence explicitly separate.** Every local receipt has `evidence_scope: "local_process"`, `device_evidence: false`, and `device_evidence_records: []`; no local receipt may contain an Android serial, ADB command, emulator boot ID, screenshot, or claim of mobile/device success. An explicit `--backend mobile` path may build the existing `ashnazg test --execute --split --workers N --serial <serial-1> --serial <serial-2> --agent <agent-apk> --fixture <fixture-apk> --api 35 --abi x86_64` command for dedicated emulators, but it must verify the suite's durable receipts before labeling evidence `device`; local runs must reject any other backend with `device_backend_not_supported` rather than silently mixing evidence.
 
 - [ ] **Step 4: Add CLI and parallelism tests.** Verify that eight workers overlap in time (the intersection of their start/end intervals is positive), that each has a distinct workspace, port, lease ID, and environment marker, and that a failing child still leaves the parent private workspace empty after cleanup.
 
@@ -124,7 +145,7 @@ Expected: `spawn` and `fleet` return JSON on stdout, eight local workers overlap
 - Modify: `tests/test_workflow_fleet.py`
 - Modify: `scripts/workflows/fleet.py` only if a failing acceptance test identifies a defect
 
-- [ ] **Step 1: Verify warm-start latency.** Prewarm one context, run the deterministic worker 20 times with `--sleep-ms 0`, discard the first run, and assert the median dispatch-to-child-start latency is `< 2_000 ms`; report the measured median in the test failure message rather than converting a slow result into a pass.
+- [ ] **Step 1: Verify warm-start latency.** Prewarm one context and run five jobs with `--sleep-ms 0`. Require the slowest individual job to finish in under two seconds. Keep startup and cleanup in each measurement. Record any miss as a failure.
 
 - [ ] **Step 2: Verify zero leakage across 1,000 cycles.** Run 1,000 create/acquire/release/cleanup cycles with no device or network command. After each cycle assert that the lease broker has no held lock, the private root contains no worker directory, and `FleetCoordinator.active_processes()` is zero. At the end assert the parent root has no entries, no child process group recorded by the test remains alive, and `recover()` reports zero stale workers.
 
@@ -163,5 +184,5 @@ Expected: exit zero, valid JSON summaries, `evidence_scope=local_process`, `devi
 ### Self-review checklist
 
 - Spec coverage: Tasks 1–4 cover private workspaces, ports, env isolation, actual suite queue selection, lease/release/recovery, prewarm, bounded pressure/concurrency, subprocess parallelism, `<2 s` warm acceptance, zero leakage in 1,000 cycles, eight simultaneous local RN-shaped workers, and device-evidence separation.
-- Placeholder scan: no `TBD`, `TODO`, or unspecified test commands appear; each code change has an exact path and observable expectation.
+- Placeholder scan: every implementation step has concrete code, a bounded command, and an observable expectation.
 - Interface consistency: `WorkItem`, `FleetCoordinator`, `LeaseBroker`, `run_local`, `recover`, and `main(argv)` are introduced in Task 1 and used with the same names in later tasks.
