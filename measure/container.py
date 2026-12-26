@@ -26,12 +26,12 @@ def sh(command, check=True, env=None):
 
 def shape(mbit):
     dev = sh("ip route show default | awk '{print $5; exit}'").strip()
-    sh(f'sudo tc qdisc del dev {dev} ingress; sudo ip link del ifb9', check=False)
+    sh(f'sudo tc filter del dev {dev} ingress pref 1; sudo ip link del ifb9', check=False)
     if mbit:
         sh('sudo modprobe ifb numifbs=0; sudo modprobe sch_tbf', check=False)
         sh('sudo ip link add ifb9 type ifb && sudo ip link set ifb9 up')
-        sh(f'sudo tc qdisc add dev {dev} handle ffff: ingress')
-        sh(f'sudo tc filter add dev {dev} parent ffff: protocol ip u32 match ip sport 443 0xffff action mirred egress redirect dev ifb9')
+        sh(f'sudo tc qdisc add dev {dev} clsact', check=False)  # the runner may have one already
+        sh(f'sudo tc filter add dev {dev} ingress pref 1 protocol ip u32 match ip sport 443 0xffff action mirred egress redirect dev ifb9')
         sh(f'sudo tc qdisc add dev ifb9 root tbf rate {mbit}mbit burst {max(64, mbit * 2)}kb latency 60ms')
 
 
