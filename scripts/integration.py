@@ -22,7 +22,6 @@ from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.harness import DeviceHarness, HarnessError, artifact_apks
 from scripts.android_bundle_check import check_bundle
-from scripts.native_cli_acceptance import AcceptanceError, decode_png
 
 MAX_MESSAGE = 8 * 1024 * 1024
 FIXTURE_LOG_TAG = "AshnazgFixture"
@@ -710,6 +709,8 @@ def verify_mcp(binary: str, harness: DeviceHarness, artifact_dir: Path, fixture_
                 [p["name"] for p in meta["trace"]["phases"]] != ["screenshot.capture", "screenshot.encode"]):
             raise IntegrationFailure("MCP screenshot crop, frame identity or trace mismatch")
         (artifact_dir / "mcp-crop.png").write_bytes(image)
+        # Imported here because the packaged suite carries this file without the PNG reader.
+        from scripts.native_cli_acceptance import AcceptanceError, decode_png
         try:
             decode_png(image)  # strict: every checksum, the exact pixel count, and nothing after the end
         except AcceptanceError as exc:
