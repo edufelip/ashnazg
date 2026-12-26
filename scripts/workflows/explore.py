@@ -25,12 +25,13 @@ from scripts.experience.checkpoints import (
     branch_from_seed,
     digest_manifest,
 )
-from scripts.experience.contracts import identifier, is_relative_path, read_json, write_json_atomic
+from scripts.experience.contracts import identifier, is_relative_path, read_json
 from scripts.experience.exploration_fixture import ExplorationFixture
-from scripts.experience.minimize import minimize_case, predicate_for_failure
+from scripts.experience.minimize import failure_contract, minimize_case, predicate_for_failure
 from scripts.experience.replay import contains_credential_literal
 from scripts.frontier import MAX_BUDGET, validate_policy
 from scripts.suite_io import decode, encode, persist, read, sha
+from scripts.workflows.output import require_new_path, write_json_new
 
 
 MAX_JSON_BYTES = 8 * 1024 * 1024
@@ -84,6 +85,7 @@ def _validate_output_file(path: str | Path) -> Path:
     _reject_symlink_ancestors(destination, "output")
     if destination.is_symlink() or destination.is_dir():
         raise ValueError("output must be a regular file path")
+    require_new_path(destination)
     return destination
 
 
@@ -394,11 +396,11 @@ def explore_live_plan(plan_source: str | Path, *, goal: str, budget: int, ashnaz
         owner_id=owner_id, proof_file=Path(proof_file),
     )
     report = android_explore(payload, budget, _host_step(namespace), goal=goal)
-    nodes = report.get("graph", {}).get("nodes", []) if isinstance(report.get("graph"), Mapping) else []
-    goal_reached = report.get("goal_reached") is True or goal in report.get("path", []) or any(
-        isinstance(node, Mapping) and f"tap:{goal}" in node.get("actions", [])
-        for node in nodes
-    )
+    # The Android explorer has already classified the goal as a screen or an
+    # approved control ID.  Do not infer a screen goal from a path or a tap
+    # alias with the same name.  That would turn an initial Home observation
+    # into a false success when the goal screen was never observed.
+    goal_reached = report.get("goal_reached") is True
     report.update({"operation": "explore", "workflow_backend": "android-owner-fenced",
                    "seed": seed, "goal": goal, "goal_reached": goal_reached,
                    "goal_kind": goal_spec[0],
@@ -435,15 +437,42 @@ def replay_failure(source: str | Path, *, max_runs: int = 64) -> dict[str, Any]:
         raise ValueError("failure case seed does not match expected seed")
     if contains_credential_literal(case):
         raise ValueError("credential-like value is not allowed in a replay case")
-    predicate = predicate_for_failure(case)
-    stable = _stable_boolean(predicate, case)
-    contract = None
-    try:
-        from scripts.experience.minimize import failure_contract
+    declared_failure = case.get("failure")
+    if not isinstance(declared_failure, Mapping) or declared_failure.get("observed") is not True:
+        raise ValueError("replay requires an observed failure declaration")
+    contract = failure_contract(case)
+    if contract["category"] != "assertion" or not contract.get("screen"):
+        raise ValueError("replay requires a named failure screen and visibility assertion")
+    matches_failure = predicate_for_failure(case)
+    fixture = case.get("fixture")
+    ExplorationFixture(fixture)  # Validate once before minimizing any steps.
 
-        contract = failure_contract(case)
-    except ValueError:
-        raise
+    def predicate(candidate):
+        if not matches_failure(candidate):
+            return False
+        app = ExplorationFixture(fixture)
+        steps = candidate["flow"]["steps"]
+        for index, step in enumerate(steps):
+            if not isinstance(step, dict) or not isinstance(step.get("target"), dict):
+                return False
+            target = step["target"].get("testId")
+            if not isinstance(target, str) or not target:
+                return False
+            state = app.observe()
+            visible = any(node["testId"] == target and node["visible"] for node in state["nodes"])
+            if index == len(steps) - 1:
+                return (step.get("op") == "assert_visible" and state["screen"] == contract["screen"]
+                        and not visible)
+            if step.get("op") == "tap":
+                try:
+                    app.tap(target)
+                except ValueError:
+                    return False
+            elif step.get("op") != "assert_visible" or not visible:
+                return False
+        return False
+
+    stable = _stable_boolean(predicate, case)
     if stable is None:
         return {"schema": 1, "operation": "replay", "status": "inconclusive",
                 "command_status": "inconclusive", "execution_kind": "deterministic_mock_replay",
@@ -458,7 +487,11 @@ def replay_failure(source: str | Path, *, max_runs: int = 64) -> dict[str, Any]:
                 "live_backend": False, "network_calls": 0, "external_calls": 0,
                 "reproductions": 0, "false_positive": True, "runs": 2,
                 "failure": contract, "reason": "failure did not reproduce"}
-    minimized = minimize_case(case, predicate=predicate, max_runs=max_runs)
+    if max_runs < 4:
+        minimized = dict(case, minimization={"runs": 2, "seed": case["seed"], "failure": contract})
+    else:
+        minimized = minimize_case(case, predicate=predicate, max_runs=max_runs - 2)
+        minimized["minimization"]["runs"] += 2
     minimized["status"] = "failed"
     minimized["operation"] = "replay"
     minimized["command_status"] = "passed"
@@ -470,7 +503,7 @@ def replay_failure(source: str | Path, *, max_runs: int = 64) -> dict[str, Any]:
     minimized["external_calls"] = 0
     minimized["reproductions"] = 2
     minimized["false_positive"] = False
-    minimized["failure"] = contract
+    minimized["failure"] = dict(contract, observed=True)
     minimized["case_sha256"] = sha(encode(case))
     return minimized
 
@@ -523,7 +556,7 @@ def _print_result(result: Mapping[str, Any], output: Path | None = None) -> None
         raise ValueError("workflow result exceeds its size limit")
     if output is not None:
         _validate_output_file(output)
-        write_json_atomic(output, result)
+        write_json_new(output, result)
     sys.stdout.write(encoded.decode())
 
 

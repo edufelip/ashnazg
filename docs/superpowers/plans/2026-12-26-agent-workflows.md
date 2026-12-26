@@ -28,8 +28,8 @@ Each link specifies the files, algorithms, tests and operational acceptance crit
 - [x] Exercise unknown and missing commands and every help path. Unknown commands must exit 2 without importing an arbitrary module.
 - [x] Map fixed command names to seven handlers. Preserve handler exit codes and keep command arguments opaque to the Rust wrapper.
 - [x] Add `workflow` alongside `test` and `run`. Use an explicit embedded source list, private directory and isolated Python.
-- [ ] In a clean directory with a fake `scripts` package, run the production bootstrap for each verb. Check for unexpected imports and missing dependencies.
-- [ ] Run a non-help fixture from the release binary outside the checkout and compare its verdict with the source command. Document hardware and model evidence separately.
+- [x] In a clean directory with a fake `scripts` package, run the production bootstrap for each verb. Check for unexpected imports and missing dependencies.
+- [x] Run a non-help fixture from the release binary outside the checkout and compare its verdict with the source command. Document hardware and model evidence separately.
 
 ```sh
 python3 -B -m unittest discover -s tests -p 'test_workflow*.py'

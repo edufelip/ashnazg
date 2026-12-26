@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from scripts.workflows import fleet
 
@@ -84,6 +85,65 @@ class FleetContractTests(unittest.TestCase):
             elapsed = max(durations)
             coordinator.close()
             self.assertLess(elapsed, 2.0, f"warm reuse took {elapsed:.3f}s")
+
+    def test_reuse_resets_home_temp_cache_and_state(self):
+        program = """
+import os
+from pathlib import Path
+for key in ("HOME", "TMPDIR", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
+    marker = Path(os.environ[key]) / "previous-job"
+    marker.touch(exist_ok=False)
+"""
+        report = fleet.run_local([sys.executable, "-c", program], workers=1, items=2, prewarm=1)
+        self.assertEqual(report["status"], "passed")
+        self.assertTrue(report["cleanup"])
+
+    def test_failed_release_blocks_dependent_work(self):
+        with mock.patch.object(fleet.LeaseBroker, "release", return_value=False):
+            jobs = [fleet.WorkItem("first"), fleet.WorkItem("next", needs=("first",))]
+            report = fleet.run_local([sys.executable, "-c", "pass"], work_items=jobs)
+        self.assertEqual(report["status"], "failed")
+        self.assertFalse(report["cleanup"])
+        self.assertEqual([r["status"] for r in report["results"]], ["infrastructure_error", "blocked"])
+
+    def test_mobile_verification_pins_cli_identity_and_refuses_failed_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / "suite-command"
+            binary.write_text("#!/usr/bin/env python3\nprint(" + repr(json.dumps(
+                {"status": "passed", "run_id": "run-a", "manifest_sha256": "a"*64})) + ")\n")
+            binary.chmod(0o700)
+            with mock.patch("scripts.suite_evidence.verify", return_value={"status": "passed", "expected": 1}) as verify, \
+                    mock.patch.object(fleet.FleetCoordinator, "close", return_value=False):
+                with tempfile.TemporaryDirectory() as workspace:
+                    report = fleet.run_mobile(binary, root, ["emulator-5554"], binary, binary,
+                                              root / "output", workspace=Path(workspace))
+            verify.assert_called_once_with(root.resolve() / "output", "run-a", "a"*64)
+            self.assertEqual(report["status"], "failed")
+            self.assertFalse(report["verified"])
+            self.assertEqual(report["device_evidence_records"], [])
+
+    def test_mobile_admission_and_only_assigned_workers_are_reported(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(
+                os.environ, {"ASHNAZG_KEEP_INTERACTIVE": "1", "CI": "1"}):
+            root = Path(tmp)
+            binary = root / "suite-command"
+            binary.write_text("""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+assert os.environ["ASHNAZG_KEEP_INTERACTIVE"] == os.environ["CI"] == "1"
+out = Path(sys.argv[sys.argv.index("--output")+1])
+out.mkdir()
+identity = {"run_id": "run-a", "manifest_sha256": "b" * 64}
+(out / "0.assigned").write_text(json.dumps(dict(identity, worker_id="w1")))
+print(json.dumps(dict(identity, status="passed")))
+""")
+            binary.chmod(0o700)
+            with mock.patch("scripts.suite_evidence.verify", return_value={"status": "passed", "expected": 1}):
+                report = fleet.run_mobile(binary, root, ["emulator-5554", "emulator-5556"],
+                                          binary, binary, root / "output")
+            self.assertEqual(report["status"], "passed", report)
+            self.assertEqual(report["device_evidence_records"], [{"serial": "emulator-5556"}])
 
     def test_failed_child_still_cleans_workspace_and_lease(self):
         with tempfile.TemporaryDirectory() as tmp:

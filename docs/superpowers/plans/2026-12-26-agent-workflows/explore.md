@@ -149,7 +149,7 @@ python3 -m scripts.workflows fork /tmp/ashnazg-explore-checkpoint \
   --output /tmp/ashnazg-explore-branch --name demo --seed 7
 python3 -m scripts.workflows explore examples/workflows/explore-fixture.json \
   --goal Results --budget 8
-python3 -m scripts.workflows replay tests/fixtures/experience/failing-case.json \
+python3 -m scripts.workflows replay examples/workflows/replay-failure.json \
   --max-runs 32
 ```
 

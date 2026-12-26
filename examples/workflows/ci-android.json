@@ -2,6 +2,7 @@
   "schema": 1,
   "root": ".",
   "reviewed": true,
+  "watch": {},
   "commands": {
     "test": {
       "argv": ["python3", "-B", "-m", "scripts.android_notes", "--live", "--check", "detour", "--output", "artifacts/emulator/workflow-detour"],

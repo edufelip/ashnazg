@@ -142,6 +142,10 @@ def paired_shadow_check(reference: Mapping[str, Any], candidate: Mapping[str, An
     for key in set(reference_assertions) & set(candidate_assertions):
         if reference_assertions[key] != candidate_assertions[key]:
             divergences.add("assertion_mismatch")
+        if reference_assertions[key] != "passed" or candidate_assertions[key] != "passed":
+            # Equal failures are still failures.  Matching an inconclusive or
+            # blocked assertion cannot establish a runtime is safe to route.
+            divergences.add("non_passing_assertion")
     if reference_status != "passed" or candidate_status != "passed":
         divergences.add("non_passing_arm")
 
@@ -318,21 +322,28 @@ def select_runtime(
         except RoutingError as exc:
             raise RoutingError(str(exc)) from exc
         reasons: list[str] = []
+        if qualification_error:
+            # A malformed workload-wide gate cannot be repaired by supplying
+            # a narrower candidate-level claim.
+            reasons.append(qualification_error)
         if item.get("trusted") is not True:
             reasons.append("untrusted")
         if item.get("reset_verified") is not True:
             reasons.append("reset_unverified")
 
         row_qualification = item.get("qualification")
-        if row_qualification is None and top_qualification is not None:
+        # A candidate-level claim is an additional restriction.  It must not
+        # replace the workload-wide intersection, since doing so lets a
+        # candidate smuggle in a qualification for only one claim.
+        if top_qualification is not None:
             qualification_ok = top_qualified and backend_id in top_eligible
             if not qualification_ok:
                 reasons.extend(top_reasons or ["backend_not_qualified"])
-        elif isinstance(row_qualification, Mapping):
+        if isinstance(row_qualification, Mapping):
             row_qualified, row_eligible, row_reasons = _qualification_result(row_qualification)
             if not row_qualified or backend_id not in row_eligible:
                 reasons.extend(row_reasons or ["backend_not_qualified"])
-        else:
+        elif row_qualification is not None:
             reasons.append("missing_backend_qualification")
 
         shadow_ok, shadow, shadow_reasons = _precomputed_shadow(item.get("shadow"), backend_id)

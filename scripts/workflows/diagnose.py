@@ -301,6 +301,22 @@ def _normalize_rows(request: Mapping[str, Any]) -> tuple[list[dict[str, Any]], l
         except (TypeError, ValueError) as exc:
             problems.append(f"receipt contract: {type(exc).__name__}")
         rows.extend(_receipt_rows(receipt, max([r["sequence"] for r in rows], default=-1) + 1))
+        # A runner outcome is evidence even when it could not emit an
+        # assertion. Preserve that outcome as a first-class row so a failed,
+        # blocked, canceled, or unsupported run can never become a pass merely
+        # because its assertion list is empty.
+        record_status = receipt.get("status")
+        if record_status in {"failed", "blocked", "inconclusive", "unsupported", "canceled",
+                             "infrastructure_error", "failed_to_record"}:
+            rows.append({
+                "sequence": max([r["sequence"] for r in rows], default=-1) + 1,
+                "kind": "outcome", "status": record_status, "step_id": "recording",
+                "reference": "receipt.json#status", "request_id": None, "status_code": None,
+                "message": _text(receipt.get("failure_code") or record_status),
+                "stack": None, "flow_sha256": None, "source_sha256": None, "raw": receipt,
+            })
+        if not receipt.get("assertions") and not raw_events:
+            problems.append("recording receipt contains no assertions or events")
         if receipt.get("status") in {"failed_to_record", "infrastructure_error"}:
             rows.append({
                 "sequence": max([r["sequence"] for r in rows], default=-1) + 1,
@@ -332,7 +348,8 @@ def _normalize_rows(request: Mapping[str, Any]) -> tuple[list[dict[str, Any]], l
 
 
 def _is_bad(row: Mapping[str, Any]) -> bool:
-    return row.get("status") in {"failed", "blocked", "inconclusive", "incomplete", "missing", "changed"}
+    return row.get("status") in {"failed", "blocked", "inconclusive", "unsupported", "canceled",
+                                  "infrastructure_error", "failed_to_record", "incomplete", "missing", "changed"}
 
 
 def _is_visual(row: Mapping[str, Any]) -> bool:
@@ -393,7 +410,14 @@ def _map_frame(frame: Mapping[str, Any], source_map: Any, expected_sha: str | No
         return {"status": "rejected", "reason": "source_map_hash_mismatch"}
     filename = frame.get("file")
     line = frame.get("line")
-    keys = [str(frame.get("frame", "")), f"{filename}:{line}" if filename and line else str(filename or "")]
+    keys = []
+    if filename and line:
+        keys.append(f"{filename}:{line}" + (f":{frame['column']}" if frame.get("column") else ""))
+        keys.append(f"{filename}:{line}")
+    elif filename:
+        keys.append(str(filename))
+    if frame.get("frame"):
+        keys.append(str(frame["frame"]))
     mappings = source_map.get("mappings")
     if isinstance(mappings, dict):
         for key in keys:
@@ -407,8 +431,38 @@ def _map_frame(frame: Mapping[str, Any], source_map: Any, expected_sha: str | No
         for value in mapping_rows:
             if not isinstance(value, dict):
                 continue
-            if (value.get("generated") in keys or value.get("file") == filename
-                    or (filename and str(value.get("generated", "")).startswith(filename))):
+            generated = value.get("generated")
+            generated_file = generated_line = generated_column = None
+            if isinstance(generated, str):
+                location = STACK_LOCATION_RE.search(generated)
+                if location:
+                    generated_file = location.group("file")
+                    generated_line = int(location.group("line")) if location.group("line") else None
+                    generated_column = int(location.group("column")) if location.group("column") else None
+            value_file = value.get("file") or generated_file
+            value_line = value.get("generated_line")
+            if type(value_line) is not int:
+                value_line = generated_line
+            if type(value_line) is not int and generated is None and value.get("file"):
+                # In the compact frame-list form, `file` and `line` identify
+                # the generated location. The richer form uses `generated`
+                # or `generated_line` and leaves `line` for the source target.
+                value_line = value.get("line") if type(value.get("line")) is int else None
+            value_column = value.get("generated_column")
+            if type(value_column) is not int:
+                value_column = generated_column
+            if filename and value_file != filename:
+                continue
+            # A generated line is part of the key. A source-map row that only
+            # names the bundle file is ambiguous once the stack has a line.
+            if line is not None and value_line != line:
+                continue
+            if line is None and value_line is not None:
+                continue
+            if frame.get("column") is not None and value_column not in {None, frame["column"]}:
+                continue
+            if generated in keys or (filename and (value_file == filename) and
+                                     ((line is None and value_line is None) or value_line == line)):
                 return {"status": "trusted" if trusted else "unverified", "source": _text(value.get("source")),
                         "line": value.get("line"), "column": value.get("column"),
                         "function": _text(value.get("function")) if value.get("function") else None}
@@ -649,6 +703,8 @@ def analyze(request: Mapping[str, Any], *, repo: str | Path | None = None, bisec
     if request.get("schema", SCHEMA_VERSION) != SCHEMA_VERSION:
         raise DiagnoseError("diagnostic schema must be 1")
     rows, problems = _normalize_rows(request)
+    if not rows and not problems:
+        problems.append("recording contains no observable evidence")
     divergence = first_divergence(rows, problems)
     if divergence is None:
         identity = _identity_signals(request, rows)
@@ -663,8 +719,10 @@ def analyze(request: Mapping[str, Any], *, repo: str | Path | None = None, bisec
     repro = minimal_reproduction(request, enabled=minimize, max_runs=max_repro_runs)
     report: dict[str, Any] = {
         "schema": SCHEMA_VERSION,
-        "status": "failed" if divergence and divergence.get("status") in {"failed", "blocked", "changed"} else (
-            "inconclusive" if divergence else "passed"),
+        "status": (divergence.get("status") if divergence and divergence.get("status") in {
+            "failed", "blocked", "inconclusive", "unsupported", "canceled",
+            "infrastructure_error", "failed_to_record", "changed"
+        } else ("inconclusive" if divergence else "passed")),
         "first_divergence": divergence,
         "causal_attribution": attribution,
         "root_cause": attribution.get("primary_cause"),
