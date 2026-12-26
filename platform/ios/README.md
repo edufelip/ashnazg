@@ -59,6 +59,12 @@ sequence all prove they describe the same tapped state. A failed open or
 close preserves the work directory as evidence; a successful close awaits and
 verifies deletion of the owned simulator.
 
+A session in use has no maximum age. After 15 minutes without a request the
+host closes it and deletes its simulator; the server keeps answering and tells
+later requests why the session ended. Restart the server for a new session. The
+bridge test has its own limit two minutes later, for a host that is stuck. The
+same rules apply to `--ios-app`.
+
 ```sh
 cargo build --locked
 fixture_evidence=$(mktemp -d)

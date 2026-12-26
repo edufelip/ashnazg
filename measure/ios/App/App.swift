@@ -62,6 +62,14 @@ final class MainScreen: UIViewController {
         button("Open details", "push", #selector(push))
         let field = UITextField(); field.borderStyle = .roundedRect; field.placeholder = "Name"
         field.autocorrectionType = .no; field.spellCheckingType = .no; add(field, "field")
+        // Fields whose own text, or a label, changes a moment after the last edit.
+        for id in ["fmt-100", "fmt-300", "fmt-800", "caps-100", "echo-100", "echo-300", "echo-800"] {
+            let f = UITextField(); f.borderStyle = .roundedRect; f.placeholder = "Late"
+            f.autocorrectionType = .no; f.spellCheckingType = .no; f.autocapitalizationType = .none
+            f.addTarget(self, action: #selector(edited(_:)), for: .editingChanged)
+            add(f, id, 30)
+        }
+        let echo = UILabel(); echo.text = "Echo:"; add(echo, "echo", 30)
         button("Ask permission", "ask", #selector(ask))
         // One swipe reveals this target; it starts below the fold.
         let below = y + 620
@@ -87,6 +95,22 @@ final class MainScreen: UIViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             self.late += 1; self.label("late")?.text = "Late: \(self.late)"
         }
+    }
+    private var pending: DispatchWorkItem?
+    @objc private func edited(_ field: UITextField) {
+        pending?.cancel()
+        let parts = (field.accessibilityIdentifier ?? "").split(separator: "-")
+        guard parts.count == 2, let ms = Int(parts[1]) else { return }
+        let work = DispatchWorkItem { [weak self, weak field] in
+            guard let self, let field, let text = field.text else { return }
+            switch parts[0] {
+            case "fmt": if text == "hello" { field.text = "he-llo" }
+            case "caps": field.text = text.uppercased()
+            default: self.label("echo")?.text = "Echo: \(text)"
+            }
+        }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms), execute: work)
     }
     @objc private func ask() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }

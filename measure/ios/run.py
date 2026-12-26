@@ -405,6 +405,41 @@ def app_manifest(out):
     return path
 
 
+def hold(out, rounds):
+    """Text that changes just after typing. Arms alternate per call in one session."""
+    env = {"ASHNAZG_IOS_FIXTURE_SOURCE": str(ROOT / "platform/ios")}
+    s = Session(os.environ["HOST"], ["--ios-app", str(app_manifest(out))], env)
+    link = {"action": "deep_link", "text": "ashmeasure://n/200"}
+    holds = os.environ["HOLDS"].split(",")
+    late = ["base", "exists"] + [f"snap,hold={h}" for h in holds]
+    plan = [("field", ["base", "exists", "snap"] + late[2:])] + [
+        (f, late) for f in ["fmt-100", "fmt-300", "fmt-800", "caps-100", "echo-100", "echo-300", "echo-800"]]
+    rows = []
+    s.start()
+    began = time.time()
+    try:
+        for r in range(rounds):
+            for field, arms in plan:
+                shift = r % len(arms)
+                for arm in arms[shift:] + arms[:shift]:
+                    if time.time() - began > 75 * 60:
+                        return
+                    x, _ = s.call("ui_act", link, "exists")
+                    time.sleep(0.6)
+                    row, result = s.call("ui_act", {"action": "type", "target": {"testId": field}, "text": "hello"}, arm)
+                    time.sleep(1.5)
+                    _, later = s.call("ui_snapshot", {}, "exists")
+                    seen = lambda q: [n.get("value") or n.get("text") for n in nodes_of(q) if n.get("testId") in (field, "echo")]
+                    row.update(label=field, round=r, reset=x["ok"], final=seen(later), final_digest=digest(nodes_of(later)))
+                    if row["ok"]:
+                        row.update(reply=seen(result), digest=digest(nodes_of(result)))
+                    rows.append(row)
+                    print(r, field, arm, round(row["ms"]), row.get("reply"), row["final"], (row["error"] or "")[-90:], flush=True)
+                    (out / "hold.json").write_text(json.dumps(rows, indent=1))
+    finally:
+        s.close()
+
+
 def opens(out):
     """Open and close a real --ios-app session with unmodified base and fix binaries."""
     rows = []
@@ -480,6 +515,8 @@ if __name__ == "__main__":
     out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
     if a.mode == "final":
         final(out, os.environ["KIND"], a.rounds)
+    elif a.mode == "hold":
+        hold(out, a.rounds)
     elif a.mode == "opens":
         opens(out)
     elif a.mode == "idle":
