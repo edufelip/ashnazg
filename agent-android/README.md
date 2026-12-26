@@ -6,6 +6,9 @@ Build and check the agent APK and native fixture with Java 17 and Android SDK 35
 ./gradlew test lint assembleDebug
 ```
 
+The agent APK is not debuggable, because ART runs debuggable apps slower. To
+attach a debugger, add `-PashnazgDebuggableAgent=true` to the build command.
+
 The APKs are written to `agent/build/outputs/apk/debug/agent-debug.apk` and
 `fixture/build/outputs/apk/debug/fixture-debug.apk`. Install both on an API 34+
 device or emulator, start the fixture, then forward the guest loopback port:
