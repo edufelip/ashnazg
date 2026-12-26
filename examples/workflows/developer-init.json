@@ -1,0 +1,205 @@
+{
+  "commands": {},
+  "discovery": {
+    "package_manager": null,
+    "package_scripts": [],
+    "runners": []
+  },
+  "project_profile": {
+    "application_ids": [
+      "com.example.parcels",
+      "com.example.parcels.debug",
+      "com.example.parcels.trial",
+      "com.example.parcels.trial.debug",
+      "org.example.southparcels",
+      "org.example.southparcels.debug",
+      "org.example.southparcels.trial",
+      "org.example.southparcels.trial.debug"
+    ],
+    "candidates": [
+      {
+        "application_id": "com.example.parcels.debug",
+        "build": ".",
+        "build_args": [
+          "./gradlew",
+          ":mobile:assembleNorthLiveDebug"
+        ],
+        "module": ":mobile",
+        "review": [],
+        "status": "resolved",
+        "test_args": [
+          "./gradlew",
+          ":mobile:testNorthLiveDebugUnitTest"
+        ],
+        "variant": "northLiveDebug"
+      },
+      {
+        "application_id": "com.example.parcels",
+        "build": ".",
+        "build_args": [
+          "./gradlew",
+          ":mobile:assembleNorthLiveRelease"
+        ],
+        "module": ":mobile",
+        "review": [],
+        "status": "resolved",
+        "test_args": null,
+        "variant": "northLiveRelease"
+      },
+      {
+        "application_id": "com.example.parcels.trial.debug",
+        "build": ".",
+        "build_args": [
+          "./gradlew",
+          ":mobile:assembleNorthTrialDebug"
+        ],
+        "module": ":mobile",
+        "review": [],
+        "status": "resolved",
+        "test_args": [
+          "./gradlew",
+          ":mobile:testNorthTrialDebugUnitTest"
+        ],
+        "variant": "northTrialDebug"
+      },
+      {
+        "application_id": "com.example.parcels.trial",
+        "build": ".",
+        "build_args": [
+          "./gradlew",
+          ":mobile:assembleNorthTrialRelease"
+        ],
+        "module": ":mobile",
+        "review": [],
+        "status": "resolved",
+        "test_args": null,
+        "variant": "northTrialRelease"
+      },
+      {
+        "application_id": "org.example.southparcels.debug",
+        "build": ".",
+        "build_args": [
+          "./gradlew",
+          ":mobile:assembleSouthLiveDebug"
+        ],
+        "module": ":mobile",
+        "review": [],
+        "status": "resolved",
+        "test_args": [
+          "./gradlew",
+          ":mobile:testSouthLiveDebugUnitTest"
+        ],
+        "variant": "southLiveDebug"
+      },
+      {
+        "application_id": "org.example.southparcels",
+        "build": ".",
+        "build_args": [
+          "./gradlew",
+          ":mobile:assembleSouthLiveRelease"
+        ],
+        "module": ":mobile",
+        "review": [],
+        "status": "resolved",
+        "test_args": null,
+        "variant": "southLiveRelease"
+      },
+      {
+        "application_id": "org.example.southparcels.trial.debug",
+        "build": ".",
+        "build_args": [
+          "./gradlew",
+          ":mobile:assembleSouthTrialDebug"
+        ],
+        "module": ":mobile",
+        "review": [],
+        "status": "resolved",
+        "test_args": [
+          "./gradlew",
+          ":mobile:testSouthTrialDebugUnitTest"
+        ],
+        "variant": "southTrialDebug"
+      },
+      {
+        "application_id": "org.example.southparcels.trial",
+        "build": ".",
+        "build_args": [
+          "./gradlew",
+          ":mobile:assembleSouthTrialRelease"
+        ],
+        "module": ":mobile",
+        "review": [],
+        "status": "resolved",
+        "test_args": null,
+        "variant": "southTrialRelease"
+      }
+    ],
+    "live_execution": "not_performed",
+    "outcome": "passed",
+    "profile": {
+      "activities": [
+        {
+          "alias_of": "com.example.parcels.rounds.RoundsActivity",
+          "name": "com.example.parcels.ui.Rounds"
+        }
+      ],
+      "application_id": "com.example.parcels.trial.debug",
+      "build": ".",
+      "build_args": [
+        "./gradlew",
+        ":mobile:assembleNorthTrialDebug"
+      ],
+      "build_type": "debug",
+      "cwd": ".",
+      "flavors": [
+        "north",
+        "trial"
+      ],
+      "inputs": {
+        "build.gradle.kts": "51851b6a3012c6c63106faae65eec17904ba075d0df44e53114fd373716c47f9",
+        "clients/handheld/build.gradle.kts": "12b1198ee28bafda65445d1f86b5b2878cf4705a0c85b1681392cebe5b40a165",
+        "clients/handheld/src/main/AndroidManifest.xml": "dd4763483d2ce437f7165beb03c041b93cc184196a1d9d2117943ccf3b691c8c",
+        "routing/build.gradle.kts": "1641deaf78f3a9dbb98fa9e3fc7f6189eed2081f3ead5650bafbfba4acb732ce",
+        "settings.gradle.kts": "a89d1ca366f727cdc6d73c8e18beabb74bfbb831f120325421b68c06f335711d"
+      },
+      "launch_component": "com.example.parcels.trial.debug/com.example.parcels.ui.Rounds",
+      "live_execution": "not_performed",
+      "module": ":mobile",
+      "namespace": "com.example.parcels.ui",
+      "review": [],
+      "schema": 1,
+      "test_args": [
+        "./gradlew",
+        ":mobile:testNorthTrialDebugUnitTest"
+      ],
+      "variant": "northTrialDebug"
+    },
+    "review": [],
+    "selection": {
+      "matches": [
+        {
+          "build": ".",
+          "module": ":mobile",
+          "variant": "northTrialDebug"
+        }
+      ],
+      "module": null,
+      "status": "selected",
+      "variant": "northTrialDebug"
+    }
+  },
+  "reviewed": false,
+  "root": "examples/adoption/project-profile-gradle",
+  "runtime_suggestions": [
+    {
+      "argv": [
+        "./gradlew",
+        ":mobile:testNorthTrialDebugUnitTest"
+      ],
+      "kind": "project_test",
+      "requires_review": true
+    }
+  ],
+  "schema": 1,
+  "watch": {}
+}

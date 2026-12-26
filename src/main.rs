@@ -10,6 +10,7 @@ mod linux_sim;
 mod microvm;
 mod route;
 mod suite;
+mod workflow;
 mod x86sim;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,6 +73,12 @@ enum CommandLine {
     Capacity(ashnazg::admission::AdmissionArgs),
     /// Plan or execute a directory of mobile test flows.
     Test(suite::TestArgs),
+    /// Run developer, fleet, routing, debugging and benchmark workflows.
+    #[command(disable_help_flag = true)]
+    Workflow {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Capture one bounded live exploration observation or perform one tap.
     ExploreStep(ashnazg::explore::ExploreStepArgs),
     /// Verify an existing suite against its original run ID and manifest digest.
@@ -223,6 +230,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         Some(CommandLine::Run(args)) => route::run(args),
         Some(CommandLine::Capacity(args)) => ashnazg::admission::run(args),
         Some(CommandLine::Test(args)) => suite::run(args),
+        Some(CommandLine::Workflow { args }) => workflow::run(args),
         Some(CommandLine::ExploreStep(args)) => ashnazg::explore::run(args).await,
         Some(CommandLine::Verify(args)) => suite::verify(args),
         Some(CommandLine::ApkDoctor { apk, json }) => {
