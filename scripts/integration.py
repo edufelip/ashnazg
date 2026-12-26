@@ -953,6 +953,15 @@ def verify_compose_in_native_screen(client: RpcClient, harness: DeviceHarness) -
         if f"Changed text {number}" not in after:
             raise IntegrationFailure("ui_snapshot returned old text of a Compose view in a native screen")
     return ["compose_added_to_native_screen"]
+def verify_taps_at_the_edge(client: RpcClient, harness: DeviceHarness) -> list[str]:
+    """The middle of a target can be hidden by the end of its list or by the navigation bar. The visible part must be hit."""
+    harness.launch_fixture("com.ashnazg.fixture.compose", ".EdgeActivity")
+    for target, done in (("edge-row-3", "Row 3 was tapped"), ("edge-bottom", "Bottom was tapped")):
+        reply = act(client, {"action": "tap", "target": {"testId": target}})
+        texts = [node.get("text") for node in reply["nodes"]]
+        if done not in texts:
+            raise IntegrationFailure(f"a tap on the partly hidden {target} missed it: {texts}")
+    return ["tap_partly_hidden_targets"]
 
 
 def prepare_native_fixture(client: RpcClient, harness: DeviceHarness) -> None:
@@ -1249,6 +1258,7 @@ def main() -> int:
                     "compose-button", "Compose count: 0", "Compose count: 1", artifact_dir))
                 rpc_passed.extend(verify_compose_late_changes(client))
                 rpc_passed.extend(verify_compose_in_native_screen(client, harness))
+                rpc_passed.extend(verify_taps_at_the_edge(client, harness))
                 rpc_passed.extend(verify_framework_fixture(
                     client, harness, "com.ashnazg.fixture.reactnative", "com.ashnazg.fixture.reactnative.MainActivity",
                     "rn-button", "React Native count: 0", "React Native count: 1", artifact_dir))
