@@ -40,8 +40,10 @@ pub const OPEN_TIMEOUT: Duration = Duration::from_secs(900);
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(180);
 /// The bridge test must finish and exit xcodebuild within this grace.
 pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(300);
-/// Bounded wait for `simctl bootstatus -b` on the owned device.
-const BOOT_TIMEOUT: Duration = Duration::from_secs(240);
+/// Bounded wait for `simctl bootstatus -b` on the owned device. The first boot
+/// of a new simulator took up to 409 seconds, install included, on hosted
+/// macOS runners.
+const BOOT_TIMEOUT: Duration = Duration::from_secs(600);
 /// Bounded wait for installing the pinned staged copy on the owned device.
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(300);
 /// One bridge response line (base64 PNG of an app screenshot fits easily).
