@@ -412,8 +412,8 @@ def hold(out, rounds):
     link = {"action": "deep_link", "text": "ashmeasure://n/200"}
     holds = os.environ["HOLDS"].split(",")
     late = ["base", "exists"] + [f"snap,hold={h}" for h in holds]
-    plan = [("field", ["base", "exists", "snap"] + late[2:])] + [
-        (f, late) for f in ["fmt-100", "fmt-300", "fmt-800", "caps-100", "echo-100", "echo-300", "echo-800"]]
+    plan = [("field", late)] + [
+        (f, late) for f in [*os.environ["FIELDS"].split(",")]]
     rows = []
     s.start()
     began = time.time()
@@ -427,7 +427,7 @@ def hold(out, rounds):
                     x, _ = s.call("ui_act", link, "exists")
                     time.sleep(0.6)
                     row, result = s.call("ui_act", {"action": "type", "target": {"testId": field}, "text": "hello"}, arm)
-                    time.sleep(1.5)
+                    time.sleep(2.2)
                     _, later = s.call("ui_snapshot", {}, "exists")
                     seen = lambda q: [n.get("value") or n.get("text") for n in nodes_of(q) if n.get("testId") in (field, "echo")]
                     row.update(label=field, round=r, reset=x["ok"], final=seen(later), final_digest=digest(nodes_of(later)))
