@@ -1,0 +1,25 @@
+{
+  "environment": "disposable-mock",
+  "seed": 23,
+  "failure": {"id": "original-failure", "category": "assertion", "observed": true, "screen": "Results"},
+  "fixture": {
+    "schema": 1, "start": "Login", "changed_screens": ["Results"], "allow_back": false,
+    "screens": {
+      "Login": [{"testId": "login-guest-cta", "to": "Form"}],
+      "Form": [{"testId": "submit", "to": "Results"}, {"testId": "optional-a", "to": "Form"}],
+      "Results": [{"testId": "optional-b", "to": "Results"}, {"testId": "broken", "to": "Results", "visible": false}]
+    },
+    "allowed": {"Login": ["login-guest-cta"], "Form": ["submit"], "Results": []}
+  },
+  "flow": {
+    "schema": 1,
+    "case_id": "guest.home",
+    "steps": [
+      {"id": "enter", "op": "tap", "target": {"testId": "login-guest-cta"}},
+      {"id": "irrelevant-a", "op": "assert_visible", "target": {"testId": "optional-a"}},
+      {"id": "submit", "op": "tap", "target": {"testId": "submit"}},
+      {"id": "irrelevant-b", "op": "assert_visible", "target": {"testId": "optional-b"}},
+      {"id": "original-failure", "op": "assert_visible", "target": {"testId": "broken"}}
+    ]
+  }
+}

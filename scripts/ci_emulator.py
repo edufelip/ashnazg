@@ -376,7 +376,24 @@ class EmulatorSupervisor:
         path.write_text(json.dumps(output, indent=2) + "\n", encoding="utf-8")
         return path
 
+    def run_agent_device_tests(self) -> None:
+        """Run the agent's instrumentation tests, before anything else owns UiAutomation."""
+        outputs = Path("agent-android/agent/build/outputs/apk")
+        for apk in ("debug/agent-debug.apk", "androidTest/debug/agent-debug-androidTest.apk"):
+            self._run("install", "-r", str(outputs / apk), timeout=120)
+        try:
+            output = self._run("shell", "am", "instrument", "-w",
+                               "dev.ashnazg.agent.test/android.test.InstrumentationTestRunner", timeout=300).stdout
+            print(output, flush=True)
+            # `am instrument` exits with 0 even when tests fail or the process dies.
+            if not re.search(r"^OK \([1-9]\d* tests?\)$", output, re.MULTILINE):
+                raise EmulatorFailure("agent device tests did not pass")
+        finally:
+            self._run("uninstall", "dev.ashnazg.agent.test", check=False)
+
     def run_checks(self) -> None:
+        self.tests_started = True
+        self.run_agent_device_tests()
         checks = [
             [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
             [sys.executable, "scripts/integration.py", "--framework-fixtures", "--native-audit", "--output",
@@ -386,7 +403,13 @@ class EmulatorSupervisor:
         ]
         env = os.environ.copy()
         env["ANDROID_SERIAL"] = self.serial
-        timeouts = (300, 1200, 1200)
+        timeouts = [300, 1200, 1200]
+        # Use only the disposable emulator started by this supervisor. Exercise
+        # the installed CLI path with a healthy detour and a dropped filter.
+        if env.get("ASHNAZG_BIN"):
+            checks.append([env["ASHNAZG_BIN"], "workflow", "test", "examples/workflows/ci-android.json",
+                           "--execute", "--receipt", str(self.output_dir / "workflow-test.json")])
+            timeouts.append(360)
         for command, timeout in zip(checks, timeouts):
             self.tests_started = True
             subprocess.run(command, check=True, env=env, timeout=timeout)
