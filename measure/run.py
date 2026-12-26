@@ -242,7 +242,7 @@ def shim():
 def mac_delay(ms):
     sh('sudo pfctl -d; sudo dnctl -q flush', check=False)
     if ms:
-        sh(f'sudo dnctl pipe 1 config delay {ms} queue 1000')
+        sh(f'sudo dnctl pipe 1 config delay {ms} queue 100')
         sh("(cat /etc/pf.conf; echo 'dummynet in proto tcp from any port 443 to any pipe 1') | sudo pfctl -f - ; sudo pfctl -e", check=False)
 
 
@@ -302,6 +302,118 @@ def cut_final():
     shape(None)
 
 
+def assets_of(root):
+    return next(pathlib.Path(root).rglob('assets/rootfs.ext4')).parent
+
+
+def sha(path):
+    import hashlib
+    with open(path, 'rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def intact(root):
+    """Does every published file match the manifest and the receipt that the acquisition wrote?"""
+    entries = [p for p in (pathlib.Path(root) / 'r/entries').glob('*')] if (pathlib.Path(root) / 'r/entries').exists() else []
+    if not entries:
+        return 'no entry'
+    try:
+        receipt = json.loads((entries[0] / 'integrity.json').read_text())
+        bad = [m['name'] for m in receipt['members']
+               if not (entries[0] / 'assets' / m['name']).exists() or sha(entries[0] / 'assets' / m['name']) != m['sha256']]
+        return 'intact' if not bad else 'damaged: ' + ' '.join(bad)
+    except Exception as error:
+        return f'damaged: {type(error).__name__}'
+
+
+def extract_final():
+    arms = ['base', 'nosync', 'extract']
+    for arm in rotate(arms, int(os.environ.get('COUNT', 10))):
+        acquire(arm, arm)
+
+
+def same_final():
+    """Byte identity, and every hole of the new file against the bytes the old code wrote."""
+    roots = {}
+    for arm in ('base', 'extract'):
+        roots[arm] = pathlib.Path(tempfile.mkdtemp(dir=WORK)); acquire(arm, arm, root=roots[arm], keep=True)
+    old, new = assets_of(roots['base']), assets_of(roots['extract'])
+    names = sorted(p.name for p in old.iterdir())
+    assert names == sorted(p.name for p in new.iterdir()) and len(names) == 11, names
+    for name in names:
+        same = subprocess.run(['cmp', str(old / name), str(new / name)]).returncode == 0
+        size, holes, at, nonzero = (new / name).stat().st_size, 0, 0, 0
+        with open(new / name, 'rb') as a, open(old / name, 'rb') as b:
+            while at < size:
+                hole = os.lseek(a.fileno(), at, os.SEEK_HOLE)
+                if hole >= size:
+                    break
+                try: data = os.lseek(a.fileno(), hole, os.SEEK_DATA)
+                except OSError: data = size
+                b.seek(hole); left = data - hole; holes += left
+                while left:
+                    part = b.read(min(left, 1 << 22)); left -= len(part); nonzero += len(part) - part.count(0)
+                at = data
+        note({'suite': SUITE, 'arm': 'identity', 'case': name, 'code': 0 if same and not nonzero else 1, 'same': same, 'size': size,
+              'hole_bytes': holes, 'nonzero_in_holes': nonzero, 'phases': {},
+              'allocated_mib': [(old / name).stat().st_blocks * 512 >> 20, (new / name).stat().st_blocks * 512 >> 20]})
+
+
+def disk_final():
+    for mib in (150, 700, 1000, 1500, 4300, 4700):
+        for arm in ('base', 'extract'):
+            image, mount = WORK / 'disk.img', WORK / 'mnt'; mount.mkdir(exist_ok=True)
+            sh(f'truncate -s {mib}M {image} && mkfs.ext4 -q -m 0 -O ^has_journal {image} && sudo mount -o loop {image} {mount} && sudo chown $(id -u) {mount}')
+            root = mount / 'x'; root.mkdir()
+            row = acquire(arm, arm, root=root, disk_mib=mib, keep=True)
+            print('left behind:', row['left_in_cache'] if row['code'] else 'entry', intact(root))
+            sh(f'sudo umount {mount}; rm -f {image}')
+
+
+def kill_final():
+    """kill -9 at one moment after another, then a normal start in the same cache."""
+    for arm in ('extract', 'base'):
+        for at in (0.5, 2, 4, 6, 8, 10, 12, 14, 16) if arm == 'extract' else (4, 12):
+            root = pathlib.Path(tempfile.mkdtemp(dir=WORK)); (root / 'r').mkdir(mode=0o700)
+            process = subprocess.Popen([str(BIN / f'acquire-{arm}'), str(root / 'r'), '0', '900'], stderr=subprocess.DEVNULL)
+            time.sleep(at); done = process.poll(); process.kill(); process.wait()
+            after = intact(root)
+            left = sorted(str(p.relative_to(root / 'r')) for p in (root / 'r').rglob('*') if p.is_file())
+            row = acquire(arm, arm, root=root, keep=True, case='after kill -9')
+            note({'suite': SUITE, 'arm': arm, 'case': f'kill at {at}s', 'code': 0, 'phases': {}, 'had_finished': done is not None,
+                  'visible_after_kill': after, 'files_left': left[-6:], 'next_start': row['code'], 'final': intact(root)})
+            shutil.rmtree(root)
+
+
+def power_final():
+    """The disk stops accepting writes N seconds after the acquisition reported success. Then remount and look."""
+    image, mount = WORK / 'power.img', WORK / 'power'; mount.mkdir()
+    sh(f'truncate -s 9G {image}'); loop = sh(f'sudo losetup -f --show {image}').strip()
+    size = sh(f'sudo blockdev --getsz {loop}').strip()
+    def table(kind, load='load'):
+        line = f'0 {size} linear {loop} 0' if kind == 'linear' else f'0 {size} error'
+        sh(f"echo '{line}' | sudo dmsetup {load} power")
+    table('linear', 'create')
+    for index in range(3):
+        for after in (0, 8):
+            for arm in rotate(['base', 'nosync', 'extract'], 1):
+                sh('sudo mkfs.ext4 -q -F -m 0 /dev/mapper/power')
+                sh(f'sudo mount /dev/mapper/power {mount} && sudo chown $(id -u) {mount}')
+                root = mount / 'x'; root.mkdir()
+                row = acquire(arm, arm, root=root, keep=True, case='before the power loss')
+                time.sleep(after)
+                sh('sudo dmsetup suspend --noflush --nolockfs power'); table('error'); sh('sudo dmsetup resume power')
+                sh(f'sudo umount {mount} || sudo umount -l {mount}')
+                sh('sudo dmsetup suspend --noflush --nolockfs power'); table('linear'); sh('sudo dmsetup resume power')
+                sh('sync; echo 3 | sudo tee /proc/sys/vm/drop_caches')
+                sh(f'sudo mount /dev/mapper/power {mount}')
+                state = intact(root)
+                again = acquire(arm, arm, root=root, keep=True, case='start after the power loss')
+                note({'suite': SUITE, 'arm': arm, 'case': f'power lost {after}s after success', 'code': 0, 'phases': {},
+                      'state': state, 'next_start': again['code'], 'errors': again['errors'], 'after_next_start': intact(root)})
+                sh(f'sudo umount {mount}')
+
+
 def summary():
     groups = {}
     for row in ROWS:
@@ -332,6 +444,7 @@ try:
         natural_suite(int(SUITE[8:]))
     else:
         {'extract': extract_suite, 'parts': parts_suite, 'window': window_suite, 'stale': stale_suite,
-         'faults': faults_suite, 'cut': cut_suite, 'stale-final': stale_final, 'cut-final': cut_final}[SUITE]()
+         'faults': faults_suite, 'cut': cut_suite, 'stale-final': stale_final, 'cut-final': cut_final, 'x-time': extract_final, 'x-same': same_final,
+         'x-disk': disk_final, 'x-kill': kill_final, 'x-power': power_final}[SUITE]()
 finally:
     summary()

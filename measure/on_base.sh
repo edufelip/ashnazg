@@ -1,9 +1,27 @@
 #!/usr/bin/env bash
-# The new tests of a branch must fail once only the old behaviour is put back.
+# Each branch's new tests, as they are, and again with only the old behaviour put back.
 set -u
-git worktree add --detach "$RUNNER_TEMP/old" origin/10wh/download-window
-cd "$RUNNER_TEMP/old"
-cargo test --locked --lib runtime_download:: 2>&1 | tail -40
-sed -i '/http2_initial_stream_window_size/d; /http2_initial_connection_window_size/d; /pool_idle_timeout/d' src/runtime_download.rs
-git diff
-cargo test --locked --lib runtime_download:: 2>&1 | tail -60
+rm -rf "$RUNNER_TEMP/old"; git worktree prune
+case "$1" in
+extract)
+  git worktree add --detach "$RUNNER_TEMP/old" origin/10wh/runtime-extract && cd "$RUNNER_TEMP/old"
+  cargo test --locked --lib runtime_ 2>&1 | tail -60
+  sed -i 's/if \*block == ZEROS\[..block.len()\]/if false/' src/runtime_extract.rs; git diff
+  cargo test --locked --lib runtime_extract:: 2>&1 | grep -E "^test |panicked|allocated" ;;
+template)
+  git worktree add --detach "$RUNNER_TEMP/old" origin/10wh/template-hash && cd "$RUNNER_TEMP/old"
+  swift test --package-path platform/macos 2>&1 | tail -30
+  echo "== hash the template on every start again"
+  sed -i '' 's/^        try requireHash(kernel, .*/&; try requireHash(rootfs, file: manifest.files["rootfs.ext4"]!)/' platform/macos/Sources/AshnazgVM/Assets.swift; git diff
+  swift test --package-path platform/macos 2>&1 | grep -E "error:|Executed"
+  git checkout -q .
+  echo "== never check the template"
+  sed -i '' '/try Self.requireHash(rootfs/d' platform/macos/Sources/AshnazgVM/Assets.swift; git diff
+  swift test --package-path platform/macos 2>&1 | grep -E "error:|Executed" ;;
+offline)
+  git worktree add --detach "$RUNNER_TEMP/old" origin/10wh/offline-start && cd "$RUNNER_TEMP/old"
+  python3 -m unittest tests.test_redroid 2>&1 | tail -15
+  git checkout -q origin/main -- scripts/redroid.py
+  python3 -m unittest tests.test_redroid.LocalImageTests 2>&1 | tail -40 ;;
+esac
+exit 0
