@@ -352,7 +352,7 @@ def select_runtime(
             row_qualified, row_eligible, row_reasons = _qualification_result(row_qualification)
             if not row_qualified or backend_id not in row_eligible:
                 reasons.extend(row_reasons or ["backend_not_qualified"])
-        elif row_qualification is not None:
+        elif row_qualification is not None or top_qualification is None:
             reasons.append("missing_backend_qualification")
 
         shadow_ok, shadow, shadow_reasons = _precomputed_shadow(item.get("shadow"), backend_id)
@@ -589,53 +589,42 @@ def _qualification_scope(config: Mapping[str, Any]) -> tuple[str, list[str]]:
     return "invalid", ["qualification_not_verified"]
 
 
-def _read_cgroup_available_bytes() -> tuple[bool, int | None]:
-    """Return ``(supported, available)`` for the effective cgroup tree.
-
-    Every ancestor limit constrains the process.  A malformed or contradictory
-    cgroup file is treated as invalid evidence instead of being ignored.
-    """
-
-    mount = Path("/sys/fs/cgroup")
+def _read_cgroup_available_bytes(
+    mount: Path = Path("/sys/fs/cgroup"), membership: Path = Path("/proc/self/cgroup"),
+) -> tuple[bool, int | None]:
+    """Return the smallest finite cgroup v2 headroom, or fail closed on incomplete readings."""
     try:
-        (mount / "memory.max").read_text(encoding="utf-8")
-        (mount / "memory.current").read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return False, None
-    except (OSError, UnicodeError):
-        return True, None
-    try:
-        relative = "/"
-        for row in Path("/proc/self/cgroup").read_text(encoding="utf-8").splitlines():
-            fields = row.split(":", 2)
-            if len(fields) == 3 and fields[0] == "0":
-                relative = fields[2] or "/"
-                break
-        parts = [part for part in relative.split("/") if part not in ("", ".")]
-        if any(part == ".." for part in parts):
+        rows = membership.read_text(encoding="utf-8").splitlines()
+        unified = [row[3:] for row in rows if row.startswith("0::")]
+        if not unified:
+            return False, None
+        if len(unified) != 1 or not unified[0].startswith("/"):
             return True, None
-        paths = [mount]
-        current = mount
-        for part in parts:
-            current = current / part
-            paths.append(current)
-        availabilities: list[int] = []
-        for path in paths:
+        parts = Path(unified[0]).parts[1:]
+        if ".." in parts:
+            return True, None
+
+        # On native Linux the hierarchy root normally has no memory.max.
+        # A container namespace can expose a finite limit at its own root.
+        limits = []
+        path = mount
+        for depth in range(len(parts) + 1):
+            if depth:
+                path /= parts[depth - 1]
             try:
-                maximum_raw = (path / "memory.max").read_text(encoding="utf-8").strip()
-                current_raw = (path / "memory.current").read_text(encoding="utf-8").strip()
+                maximum = (path / "memory.max").read_text(encoding="utf-8").strip()
             except FileNotFoundError:
-                continue
-            maximum = None if maximum_raw == "max" else int(maximum_raw)
-            used = int(current_raw)
-            if used < 0 or (maximum is not None and maximum < 0):
+                if depth == 0:
+                    continue
                 return True, None
-            if maximum is not None:
-                availabilities.append(max(0, maximum - used))
-        # An unlimited cgroup is valid but contributes no finite ceiling.  In
-        # that case the host MemAvailable reading remains the live signal.
-        return (True, min(availabilities)) if availabilities else (False, None)
-    except (OSError, UnicodeError, ValueError, IndexError):
+            if maximum == "max":
+                continue
+            current = (path / "memory.current").read_text(encoding="utf-8").strip()
+            if not maximum.isdecimal() or not current.isdecimal():
+                return True, None
+            limits.append(max(0, int(maximum) - int(current)))
+        return (True, min(limits)) if limits else (False, None)
+    except (OSError, UnicodeError, ValueError):
         return True, None
 
 

@@ -170,8 +170,15 @@ class DiagnoseWorkflowTests(unittest.TestCase):
             "failure": {"id": "assert-total", "category": "assertion"},
         }
         result = diagnose.minimal_reproduction({"schema": 1, "reproduction": fixture}, max_runs=16)
+        self.assertEqual(result["status"], "inconclusive")
+        case = json.loads((ROOT / "examples/workflows/replay-failure.json").read_text())
+        result = diagnose.minimal_reproduction({"reproduction": case}, max_runs=16)
         self.assertEqual(result["status"], "failed")
-        self.assertLess(len(result["fixture"]["flow"]["steps"]), 3)
+        self.assertEqual([step["id"] for step in result["fixture"]["flow"]["steps"]],
+                         ["enter", "submit", "original-failure"])
+        case["fixture"]["screens"]["Results"][1]["visible"] = True
+        repaired = diagnose.minimal_reproduction({"reproduction": case})
+        self.assertEqual(repaired["status"], "inconclusive")
         live = diagnose.minimal_reproduction({"schema": 1, "reproduction": {"environment": "device"}})
         self.assertEqual(live["status"], "not_attempted")
 

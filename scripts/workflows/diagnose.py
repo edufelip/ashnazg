@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 from scripts.experience.contracts import is_relative_path, validate_record
 from scripts.experience.discrepancy import sanitize_terminal_text
 from scripts.experience.flight_recorder import redact
-from scripts.experience.minimize import minimize_case, predicate_for_failure
+from scripts.workflows.explore import replay_case
 
 
 SCHEMA_VERSION = 1
@@ -683,7 +683,9 @@ def minimal_reproduction(request: Mapping[str, Any], *, enabled: bool = True, ma
     if type(max_runs) is not int or max_runs < 2 or max_runs > 256:
         return {"status": "inconclusive", "reason": "invalid_run_budget"}
     try:
-        reduced = minimize_case(fixture, predicate=predicate_for_failure(fixture), max_runs=max_runs)
+        reduced = replay_case(fixture, max_runs=max_runs)
+        if reduced.get("command_status") != "passed":
+            return {"status": "inconclusive", "reason": "failure_not_reproduced"}
     except (TypeError, ValueError, KeyError, RecursionError) as exc:
         return {"status": "inconclusive", "reason": _safe_id(type(exc).__name__, "minimizer_error")}
     safe = redact(reduced)

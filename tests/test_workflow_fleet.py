@@ -98,6 +98,22 @@ for key in ("HOME", "TMPDIR", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HO
         self.assertEqual(report["status"], "passed")
         self.assertTrue(report["cleanup"])
 
+    def test_unverified_stop_preserves_running_marker_and_lease(self):
+        with fleet.FleetCoordinator(workers=2) as coordinator:
+            worker = coordinator.prewarm(2)[0]
+            with mock.patch.object(worker, "_finish_process", return_value=False):
+                result = worker.run(fleet.WorkItem("first", locks=("shared",)),
+                                    [sys.executable, "-c", "pass"], timeout=5)
+                self.assertFalse(result["cleanup"])
+                self.assertIn("shared", coordinator.broker.held_locks)
+                marker = json.loads((worker.workspace / fleet.MARKER_NAME).read_text())
+                self.assertEqual(marker["state"], "running")
+                rows = coordinator.run([fleet.WorkItem("second", locks=("shared",))],
+                                       [sys.executable, "-c", "pass"])
+                self.assertEqual(rows[0]["status"], "blocked")
+            self.assertTrue(worker.close())
+            self.assertFalse(coordinator.broker.held_locks)
+
     def test_failed_release_blocks_dependent_work(self):
         with mock.patch.object(fleet.LeaseBroker, "release", return_value=False):
             jobs = [fleet.WorkItem("first"), fleet.WorkItem("next", needs=("first",))]

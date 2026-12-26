@@ -422,12 +422,15 @@ class WorkerContext:
         finally:
             finished_ns = time.monotonic_ns()
             stopped = self._finish_process()
-            cleanup = self._release() and stopped
+            # Leave both the lease and running marker intact if a process
+            # survives. Only close() may retry termination and then unlock.
+            cleanup = stopped and self._release()
             if not cleanup:
                 status = "infrastructure_error"
-            with contextlib.suppress(Exception):
-                self._marker(process_pid=None, process_start=None, state="ready")
-            self._release_claim()
+            if stopped:
+                with contextlib.suppress(Exception):
+                    self._marker(process_pid=None, process_start=None, state="ready")
+                self._release_claim()
         row = {
             "schema": 1,
             "run_id": self.coordinator.run_id,
@@ -675,8 +678,12 @@ class FleetCoordinator:
                     )
                     if selected is None:
                         break
+                    try:
+                        context = self._available_context()
+                    except FleetError:
+                        # Remaining slots are busy or still own an unreaped group.
+                        break
                     pending.pop(selected.key)
-                    context = self._available_context()
                     context.claim()
                     reserved_locks.update(selected.locks)
                     selected_command = command[selected.key] if isinstance(command, dict) else command

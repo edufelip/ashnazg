@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 
+from scripts.workflows import routing
 from scripts.workflows.routing import (
     X86SimTools,
     main,
@@ -233,6 +234,11 @@ class WorkflowRoutingTests(unittest.TestCase):
         self.assertIsNone(malformed["selected_backend"])
         self.assertIn("invalid_qualified_backends", malformed["candidates"][0]["reasons"])
 
+    def test_missing_both_qualification_sources_blocks_automatic_routing(self):
+        result = select_runtime([_candidate("runtime-a", 1)], baseline_cost=10)
+        self.assertFalse(result["automatic"])
+        self.assertIn("missing_backend_qualification", str(result["evidence_limits"]))
+
     def test_candidate_qualification_cannot_override_workload_intersection(self):
         result = select_runtime(
             [_candidate("runtime-a", 1, qualification={
@@ -415,20 +421,27 @@ class WorkflowRoutingTests(unittest.TestCase):
         self.assertEqual(tools.calls, [])
 
     def test_cgroup_memory_is_effective_across_ancestors_and_fails_closed(self):
-        with patch(
-            "scripts.workflows.routing._read_cgroup_available_bytes",
-            return_value=(True, 2 * 1024**3),
-        ):
-            from scripts.workflows import routing
-            self.assertLessEqual(routing._read_live_available_bytes(), 2 * 1024**3)
-        with patch(
-            "scripts.workflows.routing._read_cgroup_available_bytes",
-            return_value=(True, None),
-        ):
-            self.assertIsNone(
-                __import__("scripts.workflows.routing", fromlist=["_read_live_available_bytes"])
-                ._read_live_available_bytes()
-            )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            membership = root / "membership"
+            membership.write_text("0::/parent/leaf\n")
+            parent = root / "parent"
+            leaf = parent / "leaf"
+            leaf.mkdir(parents=True)
+            # Native cgroup v2 omits memory.max at the hierarchy root.
+            (parent / "memory.max").write_text("4096")
+            (parent / "memory.current").write_text("4000")
+            (leaf / "memory.max").write_text("max")
+            read = routing._read_cgroup_available_bytes
+            self.assertEqual(read(root, membership), (True, 96))
+            (leaf / "memory.max").write_text("2048")
+            self.assertEqual(read(root, membership), (True, None))
+            (leaf / "memory.current").write_text("2049")
+            self.assertEqual(read(root, membership), (True, 0))
+            (leaf / "memory.current").write_text("bad")
+            self.assertEqual(read(root, membership), (True, None))
+        with patch.object(routing, "_read_cgroup_available_bytes", return_value=(True, None)):
+            self.assertIsNone(routing._read_live_available_bytes())
 
     def test_x86sim_adapter_reuses_help_attested_run_probe_signature(self):
         with tempfile.TemporaryDirectory() as tmp:
