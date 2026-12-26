@@ -91,8 +91,28 @@ public final class MainActivity extends Activity {
         storm.run();
     }
 
+    @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); Probe.mark("main.focus." + has); }
+    private boolean routed;
+    @Override public void onBackPressed() {
+        if (!routed) { super.onBackPressed(); return; }
+        routed = false; build("cards", cards); Probe.mark("route.back");
+    }
+
     private void command(String[] p) {
         switch (p[0]) {
+            case "plan": Probe.changeAt = Integer.parseInt(p[1]); Probe.backAfter = Integer.parseInt(p[2]); Probe.loadAt = Integer.parseInt(p[3]); break;
+            case "log": break;
+            case "route": routed = true; setContentView(Cards.screen(this, "Route header", cards, null)); break;
+            case "dialog": {
+                android.app.AlertDialog d = new android.app.AlertDialog.Builder(this).setTitle("Dialog header").setMessage("Words").setPositiveButton("Fine", null).create();
+                d.setOnDismissListener(x -> Probe.mark("dialog.gone")); d.show(); break;
+            }
+            case "ime": {
+                android.widget.EditText e = new android.widget.EditText(this); e.setHint("Write here");
+                LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(0, 150, 0, 0);
+                box.addView(e); box.addView(Cards.screen(this, "Input header", cards, null)); setContentView(box);
+                e.requestFocus(); e.post(() -> getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(e, 0)); break;
+            }
             case "build": build(p[1], Integer.parseInt(p[2])); break;
             case "text": text(Integer.parseInt(p[1]), Integer.parseInt(p[2])); break;
             case "storm": storm(Integer.parseInt(p[1]), Integer.parseInt(p[2])); break;
@@ -115,7 +135,7 @@ public final class MainActivity extends Activity {
                         getWindow().getDecorView().post(done::countDown);
                     });
                     done.await();
-                    s.getOutputStream().write(("ok " + Cards.built.getAndSet(0) + "\n").getBytes()); s.getOutputStream().flush();
+                    s.getOutputStream().write(("ok " + (p[0].equals("log") ? Probe.drain() : Cards.built.getAndSet(0)) + "\n").getBytes()); s.getOutputStream().flush();
                 }
             }
         } catch (Exception e) { android.util.Log.w("Bigtree", e); }

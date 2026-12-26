@@ -1,14 +1,14 @@
-name: Measure tree reads
+name: Measure navigation reads
 
 on:
   push:
-    branches: [10wh/measure-tree]
+    branches: [10wh/measure-nav]
 
 permissions:
   contents: read
 
 concurrency:
-  group: measure-tree
+  group: measure-nav
   cancel-in-progress: true
 
 
@@ -87,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [screens, change, change-load, flow, flow-load, flow-debuggable, flow-api34, flow-load-api34]
+        suite: [nav, nav-load, navbig-load, nav-api34, nav-load-api34, navbig-load-api34, truth, truth-load, kinds, kinds-load]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:

@@ -19,7 +19,7 @@ public final class MainActivity extends ReactActivity {
                 DefaultNewArchitectureEntryPoint.getFabricEnabled()) {
             @Override protected android.os.Bundle getLaunchOptions() {
                 android.os.Bundle options = new android.os.Bundle();
-                options.putInt("cards", getIntent().getIntExtra("cards", 0));
+                options.putInt("cards", getIntent().getData() != null ? Integer.parseInt(getIntent().getData().getHost()) : getIntent().getIntExtra("cards", 0));
                 return options;
             }
         };

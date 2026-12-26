@@ -11,6 +11,14 @@ final class Bench {
     static volatile String enc = "base";
     static volatile boolean cropFirst, splice;
     static final Map<String, long[]> phases = new LinkedHashMap<>();
+    /** Navigation switches: stop a walk whose window generation changed; check the window before the walk; rest after slow walks; full reads only at both ends. */
+    static final int ABORT = 16, PRE = 32, PACE = 64, ENDS = 128;
+    /** Diagnosis only: no reads for 400 ms after the dispatch, to see if our reads slow the app down. */
+    static final int HOLD = 256;
+    private static org.json.JSONArray nav = new org.json.JSONArray();
+    /** [what, began, ended] on SystemClock.elapsedRealtime, the clock that the test app uses too. */
+    static void nav(String what, long began) { synchronized (phases) { nav.put(new org.json.JSONArray().put(what).put(began).put(android.os.SystemClock.elapsedRealtime())); } }
+    static org.json.JSONArray drainNav() { synchronized (phases) { org.json.JSONArray out = nav; nav = new org.json.JSONArray(); return out; } }
     static boolean on(int bit) { return (flags & bit) != 0; }
     static long now() { return System.nanoTime(); }
     static void add(String name, long since) {

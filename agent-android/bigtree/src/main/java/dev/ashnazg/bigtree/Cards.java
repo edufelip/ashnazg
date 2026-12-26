@@ -20,7 +20,7 @@ final class Cards {
 
     static View screen(Activity a, String header, int cards, Runnable open) {
         LinearLayout list = new LinearLayout(a); list.setOrientation(LinearLayout.VERTICAL); list.setId(R.id.list);
-        TextView head = new TextView(a); head.setText(header); head.setId(R.id.title); list.addView(head);
+        TextView head = new TextView(a); head.setText(header); head.setId(R.id.title); list.addView(head); list.addView(Probe.silentView(a));
         for (int i = 0; i < cards; i++) list.addView(card(a, i, open));
         ScrollView s = new ScrollView(a); s.setPadding(0, 150, 0, 0); s.addView(list);
         return s;

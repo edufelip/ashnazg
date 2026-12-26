@@ -171,6 +171,7 @@ final class RpcServer implements Closeable {
                 }
                 return new JSONObject().put("checked", lines.length()).put("different", different);
             }
+            case "bench_nav": return new JSONObject().put("nav", Bench.drainNav());
             case "bench_dump": return ui.benchDump(params.optBoolean("clear", true));
             case "bench_clear": ui.benchClear(); return new JSONObject();
             case "scope_foreground": return ui.scopeForeground(params);
