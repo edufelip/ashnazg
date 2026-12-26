@@ -19,7 +19,8 @@ extensions.configure(com.facebook.react.ReactSettingsExtension) { extension ->
 }
 
 rootProject.name = "ashnazg-framework-fixtures"
-include(":compose", ":reactnative")
+include(":compose", ":reactnative", ":lateui")
+project(":lateui").projectDir = file("../measure/late/lateui")
 if (providers.gradleProperty("ashnazgHermesFixture").orNull == "true") {
     include(":hermes")
 }

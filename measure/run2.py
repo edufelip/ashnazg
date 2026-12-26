@@ -21,6 +21,9 @@ FIXTURES = {"native": ("dev.ashnazg.actprobe", "dev.ashnazg.actprobe.ProbeActivi
             "compose": ("com.ashnazg.fixture.compose", "com.ashnazg.fixture.compose.MainActivity", "actcompose", "compose"),
             "rn": ("com.ashnazg.fixture.reactnative", "com.ashnazg.fixture.reactnative.MainActivity", "actrn", "reactnative")}
 FIXTURES["mixed"] = FIXTURES["compose"]
+if KIND == "late":
+    FIXTURES[APP] = ("com.ashnazg.fixture.reactnative", "com.ashnazg.fixture.reactnative.MainActivity", "", "reactnative") if APP == "rn" else (
+        "dev.ashnazg.lateapp", "dev.ashnazg.lateapp.MainActivity", "", f"late-{APP}")
 STATUS = re.compile(r"p=(-?\d+) s=(-?\d+) d=(-?\d+) l=(-?\d+) row=(-?\d+) rt=(-?\d+) depth=(-?\d+)")
 NAMES = ("plain", "single", "double", "long", "row", "taps", "depth")
 rows, problems, sections = [], [], []
@@ -212,8 +215,8 @@ def cheap(size):
 def run_cost(lab):
     more = "&mixed=1" if APP == "mixed" else ""
     for size, query in (("small", f"reset=1&late=700&rows=5&eager=1{more}"), ("500 nodes", f"reset=1&late=700&rows=500&eager=1{more}")):
-        rounds(f"cost {size}", lab, ["base", "fresh"], 6, cost(size), query)
-        rounds(f"debuggable {size}", lab, ["base.dbg", "fresh.dbg"], 4, cheap(size), query)
+        rounds(f"cost {size}", lab, ["base", "limited"] if ENV == "load" else ["base", "fresh", "limited"], 6, cost(size), query)
+        rounds(f"debuggable {size}", lab, ["base.dbg", "limited.dbg"], 4, cheap(size), query)
 
 
 # ---- scroll-to -----------------------------------------------------------------------------------------------------
@@ -305,7 +308,7 @@ def run_tick(lab):
                 row, value = lab.call(f"{size}, text changes every 50 ms: tap with expect", "ui_act", {"action": "tap", "target": {"testId": "late"}, "expect": {"visible": {"text": "arrived"}, "timeoutMs": 3000}})
                 row["ok"] = value.get("postcondition", {}).get("matched")
         return run
-    for size, n in (("small", 5), ("500 nodes", 500)): rounds(f"tick {size}", lab, ["base", "fresh", "waits"], 4, block(size), f"reset=1&late=700&rows={n}&tick=50")
+    for size, n in (("small", 5), ("500 nodes", 500)): rounds(f"tick {size}", lab, ["base", "limited"], 6, block(size), f"reset=1&late=700&rows={n}&tick=50")
 
 
 def run_taps(lab):
@@ -341,7 +344,7 @@ def run_proof(lab):
     spec = importlib.util.spec_from_file_location("pr_integration", APKS / "integration.py")
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
     for i in range(4):
-        for arm in turn(["base", "fresh", "waits"], i):
+        for arm in turn(["base", "limited"], i):
             lab.use(arm)
             lab.shell("am", "force-stop", lab.package)
             lab.shell("am", "start", "-W", "-n", f"{lab.package}/{lab.activity}"); time.sleep(3)
@@ -349,11 +352,69 @@ def run_proof(lab):
             try: passed = module.verify_compose_late_changes(lab.c)
             except Exception as exc: passed, error = [], f"{type(exc).__name__}: {exc}"
             rows.append({"env": "idle", "app": "compose", "case": "device test of the pull request", "arm": arm, "ms": round((time.perf_counter() - began) * 1000), "error": error, "settled": None, "ok": error is None, "passed": passed})
+            began, error = time.perf_counter(), None
+            lab.shell("am", "force-stop", lab.package)
+            try: module.verify_compose_in_native_screen(lab.c, lab.h)
+            except Exception as exc: error = f"{type(exc).__name__}: {exc}"
+            rows.append({"env": "idle", "app": "compose", "case": "device test: Compose in a native screen", "arm": arm, "ms": round((time.perf_counter() - began) * 1000), "error": error, "settled": None, "ok": error is None})
+            if not hasattr(module, "verify_change_during_snapshot"): continue
             began, error, seen = time.perf_counter(), None, None
             lab.shell("am", "force-stop", "dev.ashnazg.fixture")
             try: seen = module.verify_change_during_snapshot(lab.c, lab.h)
             except Exception as exc: error = f"{type(exc).__name__}: {exc}"
             rows.append({"env": "idle", "app": "native", "case": "device test of #95", "arm": arm, "ms": round((time.perf_counter() - began) * 1000), "error": error, "settled": None, "ok": error is None, "seen": seen})
+
+
+CASES = ["control", "empty", "emptybare", "wrap", "added", "gone", "swap", "list", "listscroll", "dialog", "popup", "composedialog", "replace", "interop", "custom", "webview"]
+signals = {}
+
+
+def run_late(lab):
+    """Compose (or another silent provider) that turns up on a plain screen: "first" 1.5 s after a tap, "second" after 3 s."""
+    def words(value): return [n.get("text") for n in value["nodes"]]
+    def start(case):
+        lab.shell("am", "force-stop", lab.package)
+        lab.shell("am", "start", "-W", "-n", f"{lab.package}/{lab.activity}", "--es", "case", case)
+        end = time.monotonic() + 40
+        while "Go" not in words(lab.look()):
+            if time.monotonic() > end: raise RuntimeError("test screen did not appear")
+            time.sleep(0.3)
+        time.sleep(2.5 if APP == "rn" else 0.7); lab.look(); lab.look()
+        reply = lab.c.call("ui_act", {"action": "tap", "target": {"text": "Go"}})
+        return time.monotonic(), "first" in words(reply["snapshot"])
+    def waits(case):
+        _, early = start(case)
+        for word in ("first", "second"):
+            row, value = lab.call(f"{case}: ui_wait {word}", "ui_wait", {"condition": "visible", "target": {"text": word}, "timeoutMs": 4000})
+            row.update(ok=bool(value.get("matched")), early=early)
+    def reads(case):
+        at, early = start(case)
+        lab.look()
+        for word, when in (("first", 2.2), ("second", 3.7)):
+            time.sleep(max(0, at + when - time.monotonic()))
+            row, value = lab.call(f"{case}: ui_snapshot {word}", "ui_snapshot", {})
+            seen = words(value) if value else []
+            row.update(ok=word in seen and not (word == "second" and "first" in seen), early=early, seen=[w for w in seen if w in ("first", "second")])
+    lab.shell("settings", "put", "global", "hide_error_dialogs", "1")
+    for i in range(3):
+        for case in CASES:
+            for arm in turn(["base", "limited"], i):
+                if left() < 90: problems.append(f"time budget: stopped in round {i} at {case}"); return
+                for mode in (waits, reads):
+                    try: lab.use(arm); mode(case)
+                    except Exception as exc: problems.append(f"{case} {arm} {mode.__name__}: {type(exc).__name__}: {str(exc)[:200]}")
+        if i: continue
+        lab.use("sig")
+        for case in CASES:
+            try:
+                lab.h.adb_cmd("logcat", "-c"); start(case); time.sleep(1.2); lab.look(); time.sleep(1.5); lab.look()
+                seen = {}
+                for line in lab.h.adb_cmd("logcat", "-d", "-v", "raw", "-s", "SILENT:I").stdout.splitlines():
+                    if "|" in line: seen[line] = seen.get(line, 0) + 1
+                signals[case] = seen
+            except Exception as exc: problems.append(f"signals {case}: {type(exc).__name__}: {str(exc)[:200]}")
+        crash = lab.h.adb_cmd("logcat", "-b", "crash", "-d", "-v", "raw", check=False).stdout
+        if crash.strip(): problems.append(f"crash log: {crash[:2500]}")
 
 
 def spin():
@@ -366,7 +427,7 @@ class Supervisor(EmulatorSupervisor):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
         if KIND == "proof": APP, ENV = "compose", "idle"
-        arms = {"cost": ["base", "fresh", "base.dbg", "fresh.dbg"], "scroll": ["base", "scroll", "both"], "taps": ["base", "scroll"], "proof": ["base", "fresh", "waits"], "nested": ["base", "scroll"], "race": ["base", "scroll", "old"], "pause": ["base", "scroll"], "tick": ["base", "fresh", "waits"]}[KIND]
+        arms = {"cost": ["base", "fresh", "limited", "base.dbg", "limited.dbg"], "late": ["base", "limited", "sig"], "scroll": ["base", "scroll", "both"], "taps": ["base", "scroll"], "proof": ["base", "limited"], "nested": ["base", "scroll"], "race": ["base", "scroll", "old"], "pause": ["base", "scroll"], "tick": ["base", "limited"]}[KIND]
         for name in [f"agent.{a}" for a in arms] + (["compose-pr", "fixture"] if KIND == "proof" else [FIXTURES[APP][3]]):
             self._run("install", "-r", str(APKS / f"{name}.apk"), timeout=240)
         for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
@@ -375,13 +436,13 @@ class Supervisor(EmulatorSupervisor):
         lab = Lab(self.serial)
         try:
             for w in workers: w.start()
-            {"cost": run_cost, "scroll": run_scroll, "taps": run_taps, "proof": run_proof, "nested": run_nested, "race": run_race, "pause": run_pause, "tick": run_tick}[KIND](lab)
+            {"cost": run_cost, "late": run_late, "scroll": run_scroll, "taps": run_taps, "proof": run_proof, "nested": run_nested, "race": run_race, "pause": run_pause, "tick": run_tick}[KIND](lab)
         finally:
             for w in workers: w.terminate()
             lab.drop(); lab.h.cleanup()
             anr = self._run("shell", "dumpsys", "activity", "lastanr", check=False).stdout
             OUT.mkdir(parents=True, exist_ok=True)
-            (OUT / f"{SUITE}.json").write_text(json.dumps({"suite": SUITE, "cpus": os.cpu_count(), "anr_recorded": "ANR time" in anr, "problems": problems, "sections": sections,
+            (OUT / f"{SUITE}.json").write_text(json.dumps({"suite": SUITE, "cpus": os.cpu_count(), "anr_recorded": "ANR time" in anr, "problems": problems, "sections": sections, "signals": signals,
                                                            "build": json.loads((APKS / "build.json").read_text()), "rows": rows}) + "\n")
             text = report(); (OUT / f"{SUITE}.md").write_text(text); print(text)
 
