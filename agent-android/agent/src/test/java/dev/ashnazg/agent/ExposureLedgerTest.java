@@ -20,49 +20,59 @@ public class ExposureLedgerTest {
 
     private final ExposureLedger ledger = new ExposureLedger();
 
-    @Test public void aTargetSeenHalfASecondAgoNeedsOnlyTheSteadyInterval() {
-        see(1000, 3, HERE);
-        assertReadyAfter(120, 1500, 3, HERE);
+    @Test public void aTargetWatchedForHalfASecondNeedsOnlyTheSteadyInterval() {
+        watch(1000, 1500, HERE);
+        assertReadyAfter(120, 1550, HERE);
     }
 
     @Test public void aRecentlySeenTargetWaitsForTheRestOfTheHalfSecond() {
-        see(1000, 3, HERE);
-        assertReadyAfter(300, 1200, 3, HERE);
+        watch(1000, 1150, HERE);
+        assertReadyAfter(300, 1200, HERE);
     }
 
     @Test public void withoutAnEarlierObservationTheFullIntervalApplies() {
-        // First use after agent start: no event has been seen, which proves nothing.
-        assertReadyAfter(500, 90000, 0, HERE);
+        assertReadyAfter(500, 90000, HERE);
     }
 
-    @Test public void silenceIsNotEvidenceWhenTheTargetMoved() {
-        // Animations can move a view without any accessibility event.
-        see(1000, 3, HERE);
-        assertReadyAfter(500, 5000, 3, MOVED);
+    @Test public void aTargetThatMovedSinceTheLastSampleRestartsTheFullInterval() {
+        watch(1000, 1600, HERE);
+        assertReadyAfter(500, 1650, MOVED);
     }
 
-    @Test public void anyEventBetweenDistantSamplesDropsTheCredit() {
-        see(1000, 3, HERE);
-        assertReadyAfter(500, 5000, 4, HERE);
+    @Test public void aGapBeforeTheTapEarnsNothingEvenWithoutAnyEvent() {
+        // The target may have moved away and back unseen, without any accessibility event.
+        watch(1000, 1600, HERE);
+        assertReadyAfter(120, 1700, HERE);
+        assertReadyAfter(500, 1701, HERE);
+        assertReadyAfter(500, 5000, HERE);
     }
 
-    @Test public void eventsAreAllowedBetweenContinuousSamples() {
-        for (int i = 0; i <= 10; i++) see(1000 + i * 50, 3 + i, HERE);
-        assertReadyAfter(120, 1550, 99, HERE);
+    @Test public void aGapBetweenSamplesRestartsTheExposure() {
+        watch(1000, 1500, HERE);
+        watch(1601, 1701, HERE);
+        assertReadyAfter(400, 1701, HERE);
+    }
+
+    @Test public void theGapIsMeasuredFromReadToReadNotFromStartToStart() {
+        // The samples start 90 ms apart, but their reads of the target can be 130 ms apart.
+        ledger.recordFresh(scene(5, APP_ONLY), 1000, 1010, nodes(HERE));
+        ledger.recordFresh(scene(5, APP_ONLY), 1090, 1130, nodes(HERE));
+        assertReadyAfter(490, 1140, HERE);
+        assertEquals(0, ledger.exposedMs(scene(5, APP_ONLY), 1140, 1191, "0/1", node(1, HERE)));
     }
 
     @Test public void movementBetweenSamplesRestartsTheExposure() {
-        see(1000, 3, HERE);
-        see(1050, 3, MOVED);
-        see(1100, 3, HERE);
-        assertReadyAfter(400, 1200, 3, HERE);
+        see(1000, HERE);
+        see(1050, MOVED);
+        see(1100, HERE);
+        assertReadyAfter(400, 1200, HERE);
     }
 
     @Test public void aWindowThatOpenedBeforeItsEventArrivedDropsTheCredit() {
         // The keyboard is already listed, but its window event is still queued: generations match.
-        see(1000, 3, HERE);
+        see(1000, HERE);
         List<ExposureLedger.Window> withIme = List.of(APP, IME);
-        assertEquals(0, ledger.exposedMs(scene(5, withIme), 3, 5000, "0/1", node(1, HERE)));
+        assertEquals(0, ledger.exposedMs(scene(5, withIme), 1050, 1050, "0/1", node(1, HERE)));
     }
 
     @Test public void aWindowThatOpensWhileStabilizingRestartsTheFullInterval() {
@@ -91,63 +101,61 @@ public class ExposureLedgerTest {
     }
 
     @Test public void aNewWindowGenerationOrAnotherViewAtTheSamePlaceEarnsNoCredit() {
-        see(1000, 3, HERE);
-        assertEquals(0, ledger.exposedMs(scene(6, APP_ONLY), 3, 5000, "0/1", node(1, HERE)));
-        assertEquals(0, ledger.exposedMs(scene(5, APP_ONLY), 3, 5000, "0/1", node(2, HERE)));
-        assertEquals(0, ledger.exposedMs(scene(5, APP_ONLY), 3, 5000, "0/2", node(1, HERE)));
-        assertEquals(4000, ledger.exposedMs(scene(5, APP_ONLY), 3, 5000, "0/1", node(1, HERE)));
+        see(1000, HERE);
+        assertEquals(0, ledger.exposedMs(scene(6, APP_ONLY), 1080, 1080, "0/1", node(1, HERE)));
+        assertEquals(0, ledger.exposedMs(scene(5, APP_ONLY), 1080, 1080, "0/1", node(2, HERE)));
+        assertEquals(0, ledger.exposedMs(scene(5, APP_ONLY), 1080, 1080, "0/2", node(1, HERE)));
+        assertEquals(80, ledger.exposedMs(scene(5, APP_ONLY), 1080, 1080, "0/1", node(1, HERE)));
         ledger.clear();
-        assertEquals(0, ledger.exposedMs(scene(5, APP_ONLY), 3, 5000, "0/1", node(1, HERE)));
+        assertEquals(0, ledger.exposedMs(scene(5, APP_ONLY), 1080, 1080, "0/1", node(1, HERE)));
     }
 
     @Test public void anUnknownWindowListEarnsNoCredit() {
-        ledger.recordFresh(scene(5, List.of()), 3, 1000, 1010, nodes(HERE));
-        assertEquals(0, ledger.exposedMs(scene(5, List.of()), 3, 5000, "0/1", node(1, HERE)));
+        ledger.recordFresh(scene(5, List.of()), 1000, 1010, nodes(HERE));
+        assertEquals(0, ledger.exposedMs(scene(5, List.of()), 1050, 1050, "0/1", node(1, HERE)));
     }
 
     @Test public void aCachedReadNeverAddsCredit() {
         // First tap after ordinary snapshots only: nothing fresh was read, so the full interval applies.
         ledger.retainMatching(nodes(HERE));
         ledger.retainMatching(nodes(HERE));
-        assertReadyAfter(500, 5000, 3, HERE);
+        assertReadyAfter(500, 5000, HERE);
     }
 
-    @Test public void aCachedReadDoesNotExtendOrRefreshAnEarlierSample() {
-        see(1000, 3, HERE);
+    @Test public void aCachedReadDoesNotBridgeAGapBetweenSamples() {
+        watch(1000, 1500, HERE);
         ledger.retainMatching(nodes(HERE));
-        // Still counted from the fresh sample at 1000, and the gap is still measured from it.
-        assertReadyAfter(300, 1200, 3, HERE);
-        assertReadyAfter(500, 1200, 4, HERE);
+        // The gap is still measured from the fresh sample at 1500.
+        assertReadyAfter(120, 1600, HERE);
+        assertReadyAfter(500, 1601, HERE);
     }
 
     @Test public void aCachedReadThatShowsMovementDropsTheCredit() {
-        see(1000, 3, HERE);
+        watch(1000, 1500, HERE);
         ledger.retainMatching(nodes(MOVED));
         ledger.retainMatching(nodes(HERE));
-        assertReadyAfter(500, 5000, 3, HERE);
+        assertReadyAfter(500, 1550, HERE);
     }
 
     @Test public void aNodeMissingFromACachedReadLosesItsCredit() {
-        see(1000, 3, HERE);
+        watch(1000, 1500, HERE);
         ledger.retainMatching(new HashMap<>());
-        assertReadyAfter(500, 5000, 3, HERE);
-    }
-
-    @Test public void aFreshReadOfAMovedTargetRestartsTheExposureAfterItReturns() {
-        see(1000, 3, HERE);
-        see(2000, 3, MOVED);
-        see(3000, 3, HERE);
-        assertReadyAfter(400, 3100, 3, HERE);
+        assertReadyAfter(500, 1550, HERE);
     }
 
     /** One earlier fresh sample: a navigation check or a scoped snapshot. */
-    private void see(long startedMs, long events, WindowGeometryStability.Bounds at) {
-        ledger.recordFresh(scene(5, APP_ONLY), events, startedMs, startedMs, nodes(at));
+    private void see(long atMs, WindowGeometryStability.Bounds at) {
+        ledger.recordFresh(scene(5, APP_ONLY), atMs, atMs, nodes(at));
+    }
+
+    /** Fresh samples every 50 ms, like a navigation check. */
+    private void watch(long fromMs, long toMs, WindowGeometryStability.Bounds at) {
+        for (long atMs = fromMs; atMs <= toMs; atMs += 50) see(atMs, at);
     }
 
     /** A tap on a window with no earlier ready observation becomes ready exactly after expectedMs. */
-    private void assertReadyAfter(long expectedMs, long tapAtMs, long events, WindowGeometryStability.Bounds at) {
-        long exposed = ledger.exposedMs(scene(5, APP_ONLY), events, tapAtMs, "0/1", node(1, at));
+    private void assertReadyAfter(long expectedMs, long tapAtMs, WindowGeometryStability.Bounds at) {
+        long exposed = ledger.exposedMs(scene(5, APP_ONLY), tapAtMs, tapAtMs, "0/1", node(1, at));
         StableTargetObservation policy = new StableTargetObservation(2000);
         assertEquals(WAIT, tap(policy, at, 0, exposed, APP_ONLY));
         assertEquals(WAIT, tap(policy, at, expectedMs - 1, 0, APP_ONLY));

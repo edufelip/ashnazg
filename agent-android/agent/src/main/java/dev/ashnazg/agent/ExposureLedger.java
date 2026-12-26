@@ -10,12 +10,15 @@ import java.util.Map;
  * A tap may count that time toward the required exposure, so it does not observe it a second time.
  * Any doubt drops the credit; the caller then observes the full interval itself.
  *
+ * Exposure must be seen, never inferred: it grows only while reads of the node are at most
+ * MAX_GAP_MS apart. A view can move away and back without any accessibility event.
+ *
  * Only a sample that cleared the accessibility cache first may add credit. A cached read can return
  * where a node used to be, so it says nothing about where the node was when the read happened.
  */
 final class ExposureLedger {
-    /** Samples this close together count as continuous observation, like the navigation sampler. */
-    static final long CONTINUOUS_SAMPLE_MS = 100;
+    /** The longest time between two reads of a node that still counts as watching it. */
+    static final long MAX_GAP_MS = 100;
 
     /** Everything on screen that must be identical for two samples to describe the same situation. */
     static final class Scene {
@@ -64,22 +67,21 @@ final class ExposureLedger {
     }
 
     private Scene scene;
-    private long eventGeneration, sampledAtMs;
+    private long sampledAtMs;
     private Map<String, Node> nodes = Collections.emptyMap();
 
     /**
      * Adds one sample whose nodes were read after clearing the accessibility cache.
-     * eventGeneration must be read before the sample starts, so an event during it breaks a later gap.
+     * Every node was read at some moment between startedMs and finishedMs.
      */
-    void recordFresh(Scene sampled, long eventGeneration, long startedMs, long finishedMs, Map<String, Node> sampledNodes) {
-        boolean connected = connected(sampled, eventGeneration, startedMs);
+    void recordFresh(Scene sampled, long startedMs, long finishedMs, Map<String, Node> sampledNodes) {
+        boolean connected = connected(sampled, finishedMs);
         for (Map.Entry<String, Node> entry : sampledNodes.entrySet()) {
             Node node = entry.getValue();
             Node prior = connected ? nodes.get(entry.getKey()) : null;
             node.since = node.sameAs(prior) ? prior.since : finishedMs;
         }
         scene = sampled;
-        this.eventGeneration = eventGeneration;
         sampledAtMs = startedMs;
         nodes = sampledNodes;
     }
@@ -95,9 +97,9 @@ final class ExposureLedger {
         nodes = retained;
     }
 
-    /** How long this node is known to have shown these bounds before a sample that started at startedMs. */
-    long exposedMs(Scene sampled, long eventGeneration, long startedMs, String path, Node node) {
-        if (!connected(sampled, eventGeneration, startedMs)) return 0;
+    /** How long this node was seen at these bounds before a sample that ran from startedMs to finishedMs. */
+    long exposedMs(Scene sampled, long startedMs, long finishedMs, String path, Node node) {
+        if (!connected(sampled, finishedMs)) return 0;
         Node prior = nodes.get(path);
         return node.sameAs(prior) ? Math.max(0, startedMs - prior.since) : 0;
     }
@@ -107,10 +109,9 @@ final class ExposureLedger {
         nodes = Collections.emptyMap();
     }
 
-    private boolean connected(Scene sampled, long eventGeneration, long startedMs) {
-        long gap = startedMs - sampledAtMs;
-        // Between distant samples, any accessibility event at all means something may have moved unseen.
-        return sampled != null && sampled.sameAs(scene) && gap >= 0
-                && (gap <= CONTINUOUS_SAMPLE_MS || eventGeneration == this.eventGeneration);
+    private boolean connected(Scene sampled, long finishedMs) {
+        // From the start of the last sample to the end of this one: the longest the reads can be apart.
+        long gap = finishedMs - sampledAtMs;
+        return sampled != null && sampled.sameAs(scene) && gap >= 0 && gap <= MAX_GAP_MS;
     }
 }
