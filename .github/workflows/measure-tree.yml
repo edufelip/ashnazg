@@ -80,6 +80,8 @@ jobs:
   measure:
     name: ${{ matrix.suite }}
     needs: build
+    env:
+      API: ${{ endsWith(matrix.suite, 'api34') && '34' || '35' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -96,7 +98,7 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
-          packages: 'platform-tools emulator build-tools;35.0.0 system-images;android-${{ endsWith(matrix.suite, 'api34') && '34' || '35' }};default;x86_64'
+          packages: 'platform-tools emulator build-tools;35.0.0 system-images;android-${{ env.API }};default;x86_64'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: measure-build
@@ -109,7 +111,6 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Measure
         env:
-          API: ${{ endsWith(matrix.suite, 'api34') && '34' || '35' }}
           SOURCE_ROOT: ${{ github.workspace }}
           APK_DIR: ${{ github.workspace }}/out
           OUT_DIR: ${{ github.workspace }}/results
