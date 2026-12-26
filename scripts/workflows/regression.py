@@ -741,7 +741,8 @@ def _adapter_method(adapter: Any, *names: str):
     raise RegressionWorkflowError(f"adapter is missing {names[0]}")
 
 
-def _provenance_mismatch(values: Sequence[Mapping[str, Any]], revision: str, expected: Mapping[str, Any], observed_fixture: str | None) -> str | None:
+def _provenance_mismatch(values: Sequence[Mapping[str, Any]], revision: str, expected: Mapping[str, Any],
+                         observed_fixture: str | None, *, require_fixture_digest: bool = False) -> str | None:
     for key in ("fixture_digest", "capability", "assertion", "seed"):
         observed = {str(result[key]) for result in values if result.get(key) is not None}
         if len(observed) > 1:
@@ -757,6 +758,10 @@ def _provenance_mismatch(values: Sequence[Mapping[str, Any]], revision: str, exp
                 if str(result.get(key)) != str(wanted):
                     return f"{key}_mismatch"
         digest = result.get("fixture_digest")
+        if require_fixture_digest and digest is None:
+            return "fixture_digest_missing"
+        if require_fixture_digest and (not isinstance(digest, str) or not _SHA256.fullmatch(digest)):
+            return "fixture_digest_invalid"
         if observed_fixture is not None:
             if digest is None:
                 return "fixture_digest_missing"
@@ -804,7 +809,12 @@ def _evaluate_revision(adapter: Any, config: dict[str, Any], revision: str, inde
                           if item.get("fixture_digest") is not None]
         if observed_fixture is None and fixture_values:
             observed_fixture = fixture_values[0]
-        mismatch = _provenance_mismatch([build_result, *checks], revision, expected_provenance, observed_fixture)
+        fixture = config.get("fixture")
+        require_fixture_digest = isinstance(fixture, Mapping) and bool(fixture.get("path"))
+        mismatch = _provenance_mismatch(
+            [build_result, *checks], revision, expected_provenance, observed_fixture,
+            require_fixture_digest=require_fixture_digest,
+        )
         if mismatch:
             evidence["reason"] = mismatch
             return evidence, observed_fixture

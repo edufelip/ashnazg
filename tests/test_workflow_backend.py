@@ -249,19 +249,33 @@ class WorkflowBackendTests(unittest.TestCase):
     def test_credential_shaped_response_text_is_rejected_before_receipt(self):
         from scripts.workflows import backend
 
-        class CredentialAdapter:
-            offline_only = True
-            network_calls = 0
+        for body in ({"message": "Bearer CANARY123"},
+                     {"message": "Basic CANARY123"},
+                     {"message": "token=CANARY123"},
+                     {"Bearer CANARY123": "opaque"}):
+            with self.subTest(body=body):
+                credential_body = body
 
-            def request(self, method, path, *, headers, body, timeout):
-                return backend.HTTPResult(200, {}, {"message": "Bearer CANARY123"})
+                class CredentialAdapter:
+                    offline_only = True
+                    network_calls = 0
 
-        report = backend.run(_record_request(requests=[
-            {"method": "GET", "path": "/v1/state"},
-        ]), CredentialAdapter())
-        self.assertEqual(report["status"], "failed")
-        self.assertEqual(report["reason"], "adapter_error")
-        self.assertNotIn("CANARY123", json.dumps(report, sort_keys=True))
+                    def request(self, method, path, *, headers, body, timeout):
+                        return backend.HTTPResult(200, {}, credential_body)
+
+                report = backend.run(_record_request(requests=[
+                    {"method": "GET", "path": "/v1/state"},
+                ]), CredentialAdapter())
+                self.assertEqual(report["status"], "failed")
+                self.assertEqual(report["reason"], "adapter_error")
+                self.assertNotIn("CANARY123", json.dumps(report, sort_keys=True))
+
+        for body in ("token=CANARY123", {"token=CANARY123": "opaque"}):
+            with self.subTest(request_body=body):
+                with self.assertRaises(ValueError):
+                    backend.run(_record_request(requests=[
+                        {"method": "POST", "path": "/v1/write", "body": body},
+                    ]))
 
     def test_adapter_failure_returns_fixed_reason_and_resets_owned_state(self):
         from scripts.workflows.backend import run

@@ -1061,7 +1061,9 @@ class GridScheduler:
         reasons: list[str] = []
         for host in self.hosts:
             accepted, reason = host.supports(request, allow_physical=self.allow_physical)
-            if accepted:
+            if accepted and self._owned_root and host.runner == "ssh":
+                reasons.append("persistent_workspace_required")
+            elif accepted:
                 compatible.append(host)
             elif reason and reason not in reasons:
                 reasons.append(reason)
@@ -1070,6 +1072,8 @@ class GridScheduler:
     def _acquire_slot(self, request: SessionRequest) -> tuple[HostSpec, Lease]:
         compatible, reasons = self._compatibility(request)
         if not compatible:
+            if "persistent_workspace_required" in reasons:
+                raise AdmissionError("SSH requires a persistent --workspace")
             if "physical_opt_in_required" in reasons:
                 raise AdmissionError("physical execution requires explicit opt-in")
             if "host_not_trusted" in reasons or not reasons:
@@ -1151,7 +1155,16 @@ class GridScheduler:
             if self.cache is not None and request.build_digest is not None and not self.cache.contains(request.build_digest):
                 raise AdmissionError("requested build is absent from content-addressed cache")
             host, lease = self._acquire_slot(request)
-            workspace = _private_directory(self._session_root / f"{request.session_id}-{lease.fencing_token}")
+            workspace = self._session_root / f"{request.session_id}-{lease.fencing_token}"
+            try:
+                workspace.mkdir(mode=0o700, exist_ok=False)
+            except FileExistsError:
+                # No runner started. Never adopt or clean a pre-existing path.
+                if not self.leases.release(lease):
+                    raise RunnerDrop("lease changed before launch") from None
+                self.leases.drop_marker(lease)
+                raise AdmissionError("session workspace already exists") from None
+            created = workspace.lstat()
             _safe_record(workspace / SESSION_MARKER, {
                 "schema": SCHEMA_VERSION,
                 "state": "starting",
@@ -1202,14 +1215,19 @@ class GridScheduler:
                 raise RunnerDrop("lease fencing verification failed after execution")
             if not result.cleanup_verified:
                 raise RunnerDrop("runner cleanup could not be verified")
+            if not os.path.samestat(created, workspace.lstat()):
+                raise RunnerDrop("session directory changed")
+            marker = _read_record(workspace / SESSION_MARKER)
+            if (marker.get("run_id") != self.run_id or marker.get("session_id") != lease.session_id
+                    or marker.get("lease_id") != lease.lease_id or marker.get("host_id") != host.host_id
+                    or marker.get("fencing_token") != lease.fencing_token):
+                raise RunnerDrop("session marker changed")
+            shutil.rmtree(workspace)
             cleanup = self.leases.release(lease, workspace=workspace)
             if not cleanup:
                 raise RunnerDrop("lease release could not be verified")
             self.leases.drop_marker(lease)
-            with contextlib.suppress(OSError):
-                shutil.rmtree(workspace)
-            cleanup = not workspace.exists()
-            status = result.status if cleanup else "infrastructure_error"
+            status = result.status
             device_attested = bool(
                 result.device_attested
                 and host.physical
