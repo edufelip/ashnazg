@@ -15,7 +15,7 @@ Default cache and state paths derive from the current user's existing home direc
 - `Library/Caches/ashnazg/runtime` holds verified artifacts.
 - `Library/Application Support/ashnazg/native-mcp/<source-sha>` holds source-scoped persistent VM state.
 
-Acquisition has a fifteen-minute deadline. Helper startup has a separate five-minute deadline beginning after acquisition. Existing private-path, cache, credential and boot-asset checks still apply. The native relays use loopback ports 15555, 7777 and 17778; an occupied port fails rather than adopting another session. `up --assets`, `up --vm-helper` and `ASHNAZG_MICROVM_ASSETS` do not override the catalog-bound native MCP input set.
+Acquisition has a fifteen-minute deadline. Helper startup has a separate five-minute deadline beginning after acquisition. On first start the guest downloads the Android image (about 700 MB). Fresh download progress gives the host another five minutes from that report, up to a hard limit of thirty minutes from startup. A frozen VM, a cached image or repeated status messages cannot renew the deadline. The guest limits the download to twenty minutes in total and two minutes without progress. Android then has up to ten minutes, subject to the remaining host deadline. Check `serial.log` in the state directory if startup fails. Existing private-path, cache, credential and boot-asset checks still apply. The native relays use loopback ports 15555, 7777 and 17778; an occupied port fails rather than adopting another session. `up --assets`, `up --vm-helper` and `ASHNAZG_MICROVM_ASSETS` do not override the catalog-bound native MCP input set.
 
 ## Transports and shutdown
 

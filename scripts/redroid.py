@@ -4,17 +4,22 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
 import platform
+import pty
 import re
+import select
 import shutil
 import signal
 import socket
 import stat
+import struct
 import subprocess
 import sys
+import termios
 import time
 import uuid
 from dataclasses import dataclass
@@ -50,6 +55,12 @@ IMAGE_PROFILES = {
 }
 DISPLAY = {"width": 720, "height": 1280, "dpi": 320, "fps": 30, "renderer": "software", "ashmem": "memfd"}
 MAX_LOG_BYTES = 16_384
+# The image download has its own limits, so a slow link does not use up the boot timeout.
+PULL_LIMIT = 1200  # seconds for the whole download, however steadily it runs
+PULL_REPORT_INTERVAL = 30
+PULL_STALL = 120  # seconds without any progress
+PULL_PROGRESS = re.compile(rb"([0-9a-f]{12}): ((?:Downloading|Verifying Checksum|Download complete|"
+                           rb"Extracting|Pull complete|Already exists)[^\r\n\x1b]*)")
 SERIAL_PREFIX = "127.0.0.1:"
 
 
@@ -683,6 +694,73 @@ class RedroidSupervisor:
             os.fsync(stream.fileno())
         temporary.replace(manifest)
 
+    def _pull_image(self) -> None:
+        """Download the image if it is missing. This time does not count against the boot timeout."""
+        if self.image_provenance or self._command(
+                [self.docker_path, "image", "inspect", "--format", "{{.Id}}", self.image],
+                timeout=15, check=False).returncode == 0:
+            return
+        self.receipt["startup_phase"] = "image_pull"
+        started = changed = reported = time.monotonic()
+        progress: dict[bytes, bytes] = {}
+        latest, text, unread = "no data yet", b"", b""
+        # Docker prints how far a layer is only to a terminal wide enough for the numbers.
+        reader, writer = pty.openpty()
+        process = None
+        try:
+            try:
+                fcntl.ioctl(writer, termios.TIOCSWINSZ, struct.pack("4H", 50, 200, 0, 0))
+                process = subprocess.Popen([self.docker_path, "pull", "--platform", f"linux/{self.architecture}",
+                                            self.image], stdin=subprocess.DEVNULL, stdout=writer, stderr=writer,
+                                           start_new_session=True)
+            finally:
+                os.close(writer)
+            while True:
+                if select.select([reader], [], [], 1.0)[0]:
+                    try:
+                        data = os.read(reader, 65_536)
+                    except OSError:  # Linux reports the end of a terminal's output as EIO
+                        data = b""
+                    if not data:
+                        break
+                    text = (text + data)[-MAX_LOG_BYTES:]
+                    # Look at each finished line once: an old line seen again is not progress.
+                    unread += data
+                    end = max(unread.rfind(b"\r"), unread.rfind(b"\n")) + 1
+                    for layer, state in PULL_PROGRESS.findall(unread[:end]):
+                        if progress.get(layer) != state:
+                            progress[layer] = state
+                            changed = time.monotonic()
+                            latest = re.sub(r"\[[=> ]*\]\s*", "", state.decode("utf-8", "replace")).strip()
+                    unread = unread[end:][-MAX_LOG_BYTES:]
+                now = time.monotonic()
+                if now - reported >= PULL_REPORT_INTERVAL:
+                    # Forward only new progress to the native startup watchdog.
+                    # The human-readable status may repeat while a link stalls.
+                    if changed > reported:
+                        print("ashnazg: image pull advanced", file=sys.stderr, flush=True)
+                    reported = now
+                    print(f"redroid: Android image: {latest}", file=sys.stderr, flush=True)
+                if now - changed > PULL_STALL:
+                    raise RedroidError(f"image download timeout: no progress for {PULL_STALL}s (last: {latest})")
+                if now - started > PULL_LIMIT:
+                    raise RedroidError(f"image download exceeded its {PULL_LIMIT}s limit (last: {latest})")
+            try:
+                code = process.wait(timeout=10)
+            except subprocess.TimeoutExpired as exc:
+                raise RedroidError("image download timeout: Docker did not exit") from exc
+            if code:
+                message = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text.decode("utf-8", "replace")).split("\n")
+                details = " ".join(line.strip() for line in message[-4:] if line.strip())
+                raise RedroidError(f"image download failed (exit {code}): {details[-1200:]}")
+        finally:
+            if process is not None:
+                terminate_process_group(process, grace_seconds=3)
+            os.close(reader)
+            elapsed = time.monotonic() - started
+            self.deadline += elapsed
+            self.receipt["image_pull"] = {"seconds": round(elapsed, 3), "last_progress": latest}
+
     def _launch_container(self) -> None:
         if self.pool_slot and self.binder_bootstrap is None:
             raise RedroidError("pool slots cannot expose shared host Binder")
@@ -1052,6 +1130,7 @@ class RedroidSupervisor:
             if self.storage:
                 self.receipt["startup_phase"] = "endpoint"
                 self._check_endpoint()
+            self._pull_image()
             self._boot_with_recovery()
             if self.audit_runtime:
                 self.audit_capabilities()
@@ -1141,6 +1220,7 @@ class RedroidSupervisor:
             if self.storage:
                 self.receipt["startup_phase"] = "endpoint"
                 self._check_endpoint()
+            self._pull_image()
             self._boot_with_recovery()
             self._sample_resources("before_command")
             self.receipt["startup_phase"] = "host_command"

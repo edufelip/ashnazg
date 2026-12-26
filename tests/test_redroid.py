@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import subprocess
@@ -807,11 +808,86 @@ class RedroidRegressionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             supervisor = redroid.RedroidSupervisor(output_dir=Path(temp))
             def cleanup(): supervisor.receipt['cleanup_error'] = 'Docker removal failed'
-            with patch.object(supervisor, '_preflight'), patch.object(supervisor, '_launch_container'), \
+            with patch.object(supervisor, '_preflight'), patch.object(supervisor, '_pull_image'), \
+                 patch.object(supervisor, '_launch_container'), \
                  patch.object(supervisor, '_wait_ready'), patch.object(supervisor, '_sample_resources'), \
                  patch.object(supervisor, '_run_child', return_value=0), patch.object(supervisor, '_cleanup', cleanup):
                 self.assertEqual(supervisor.run(['true']), 1)
             self.assertEqual(json.loads((Path(temp)/'receipt.json').read_text())['status'], 'cleanup_failure')
+
+
+class ImagePullTests(unittest.TestCase):
+    """A shell script stands in for the Docker CLI and prints what the real one prints to a terminal."""
+
+    def pull(self, script, *, stall=120, limit=1200, timeout=60):
+        with tempfile.TemporaryDirectory() as temp:
+            docker = Path(temp) / "docker"
+            docker.write_text("#!/bin/sh\n[ \"$1\" = pull ] || exit 1\n[ -t 1 ] || exit 9\n"
+                              "echo \"$@\" > \"$0.args\"\necho $$ > \"$0.pid\"\n" + script)
+            docker.chmod(0o755)
+            supervisor = redroid.RedroidSupervisor(
+                output_dir=Path(temp), docker_path=str(docker), timeout=timeout,
+                host_system="Linux", host_arch="x86_64", binder_available=True)
+            supervisor.architecture = "amd64"
+            supervisor.deadline = redroid.time.monotonic() + timeout
+            error = None
+            with patch.object(redroid, "PULL_STALL", stall), patch.object(redroid, "PULL_LIMIT", limit):
+                try:
+                    supervisor._pull_image()
+                except redroid.RedroidError as exc:
+                    error = str(exc)
+            self.assertEqual((Path(temp) / "docker.args").read_text().split(),
+                             ["pull", "--platform", "linux/amd64", redroid.IMAGE])
+            pid = int((Path(temp) / "docker.pid").read_text())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(pid, 0)
+            return error, supervisor
+
+    LAYER = "printf '0123456789ab: Downloading [==>   ]  %sMB/693.6MB\\r\\n'"
+
+    def test_a_download_longer_than_the_boot_timeout_finishes_and_leaves_that_timeout_whole(self):
+        script = f"for n in 1 2 3 4 5 6; do {self.LAYER} $n; sleep 0.5; done"
+        error, supervisor = self.pull(script, stall=2, timeout=2)
+        self.assertIsNone(error)
+        self.assertGreater(supervisor.receipt["image_pull"]["seconds"], 2.5)
+        self.assertGreater(supervisor._remaining(), 1)
+        self.assertEqual(supervisor.receipt["image_pull"]["last_progress"], "Downloading 6MB/693.6MB")
+
+    def test_a_download_without_progress_is_stopped_even_if_docker_keeps_talking(self):
+        script = f"{self.LAYER} 6; {self.LAYER} 7; while :; do {self.LAYER} 7; printf '0123456789ab: Retrying in 5 seconds\\r\\n'; sleep 0.2; done"
+        error, supervisor = self.pull(script, stall=1.5, limit=20)
+        self.assertLess(supervisor.receipt["image_pull"]["seconds"], 10)
+        self.assertEqual(error, "image download timeout: no progress for 1.5s (last: Downloading 7MB/693.6MB)")
+
+    def test_only_fresh_layer_progress_sends_a_vm_signal(self):
+        script = f"{self.LAYER} 1; sleep 0.2; {self.LAYER} 1"
+        with patch.object(redroid, "PULL_REPORT_INTERVAL", 0), patch("sys.stderr", new_callable=io.StringIO) as log:
+            error, _ = self.pull(script)
+        self.assertIsNone(error)
+        self.assertEqual(log.getvalue().splitlines().count("ashnazg: image pull advanced"), 1)
+
+    def test_steady_progress_cannot_pass_the_hard_limit(self):
+        script = f"n=0; while :; do n=$((n+1)); {self.LAYER} $n; sleep 0.1; done"
+        error, _ = self.pull(script, limit=2)
+        self.assertRegex(error, r"^image download exceeded its 2s limit \(last: Downloading \d+MB/693.6MB\)$")
+
+    def test_a_failed_download_reports_what_docker_said(self):
+        error, _ = self.pull("echo 'Error response from daemon: no such host'; exit 1")
+        self.assertEqual(error, "image download failed (exit 1): Error response from daemon: no such host")
+
+    def test_an_image_that_is_already_here_is_not_downloaded(self):
+        calls = []
+
+        def runner(args, **kwargs):
+            calls.append(args)
+            return redroid.CommandResult(0, "sha256:1")
+
+        with tempfile.TemporaryDirectory() as temp:
+            supervisor = redroid.RedroidSupervisor(output_dir=Path(temp), docker_path="docker", runner=runner)
+            supervisor.deadline = redroid.time.monotonic() + 9
+            with patch.object(redroid.subprocess, "Popen", side_effect=AssertionError):
+                supervisor._pull_image()
+        self.assertEqual(calls, [["docker", "image", "inspect", "--format", "{{.Id}}", redroid.IMAGE]])
 
 
 if __name__ == "__main__":

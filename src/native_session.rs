@@ -23,6 +23,41 @@ const MAX_PIPE_BYTES: usize = 64 * 1024;
 const MAX_LINE_BYTES: usize = 8 * 1024;
 const POLL: Duration = Duration::from_millis(25);
 
+/// The guest may need longer than five minutes for a first download. Only
+/// an explicit progress line from this helper buys another five minutes.
+/// This cannot extend the caller's deadline or establish readiness.
+struct StartupWatch {
+    deadline: Instant,
+    limit: Instant,
+    line: Vec<u8>,
+}
+
+impl StartupWatch {
+    const WINDOW: Duration = Duration::from_secs(300);
+
+    fn new(start: Instant, limit: Instant) -> Self {
+        Self {
+            deadline: limit.min(start + Self::WINDOW),
+            limit,
+            line: Vec::new(),
+        }
+    }
+
+    fn observe(&mut self, bytes: &[u8], now: Instant) {
+        const MARKER: &[u8] = b"image-progress";
+        for &byte in bytes {
+            if byte == b'\n' {
+                if self.line == MARKER && now < self.deadline {
+                    self.deadline = self.limit.min(now + Self::WINDOW);
+                }
+                self.line.clear();
+            } else if self.line.len() <= MARKER.len() {
+                self.line.push(byte);
+            }
+        }
+    }
+}
+
 pub struct NativeSessionLaunch {
     pub helper: PathBuf,
     pub helper_sha256: String,
@@ -131,7 +166,7 @@ impl NativeSession {
         let worker = tokio::task::spawn_blocking(move || {
             run_owner(
                 launch,
-                deadline,
+                StartupWatch::new(started, deadline),
                 worker_cancelled,
                 OwnerChannels {
                     candidate: candidate_tx,
@@ -154,7 +189,9 @@ impl NativeSession {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     worker_cancel.cancel();
                     let _ = join_worker_handle(worker.take().unwrap()).await;
-                    bail!("native helper stopped before readiness");
+                    bail!(
+                        "native helper stopped before readiness or went five minutes without download progress; check serial.log in the state directory"
+                    );
                 }
                 Err(mpsc::TryRecvError::Empty) => tokio::time::sleep(POLL).await,
             }
@@ -507,7 +544,7 @@ fn failed_exit(reason: SessionReason, forced: bool) -> SessionExit {
 
 fn run_owner(
     launch: NativeSessionLaunch,
-    deadline: Instant,
+    mut startup: StartupWatch,
     cancel: CancellationToken,
     channels: OwnerChannels,
 ) -> SessionExit {
@@ -521,8 +558,8 @@ fn run_owner(
     let verified = if fixture {
         None
     } else {
-        match validate_launch(&launch, deadline, &cancel).and_then(|verified| {
-            verified.check_before_spawn(deadline, &cancel)?;
+        match validate_launch(&launch, startup.deadline, &cancel).and_then(|verified| {
+            verified.check_before_spawn(startup.deadline, &cancel)?;
             Ok(verified)
         }) {
             Ok(verified) => Some(verified),
@@ -586,7 +623,7 @@ fn run_owner(
     let mut confirmed = false;
     let mut out_eof = false;
     loop {
-        if cancel.is_cancelled() || (!confirmed && Instant::now() >= deadline) {
+        if cancel.is_cancelled() || (!confirmed && Instant::now() >= startup.deadline) {
             let reason = if confirmed && cancel.is_cancelled() {
                 SessionReason::Requested
             } else {
@@ -673,6 +710,9 @@ fn run_owner(
                     break;
                 }
             } else {
+                if !confirmed {
+                    startup.observe(bytes, Instant::now());
+                }
                 owner.err_count += bytes.len();
                 if owner.err_count > MAX_PIPE_BYTES {
                     pump_failed = true;
@@ -707,7 +747,7 @@ fn run_owner(
             match crate::session_credentials::read_private_credentials(
                 &launch.state_dir,
                 &expected,
-                deadline,
+                startup.deadline,
                 &cancel,
             ) {
                 Ok(credentials) => {
@@ -734,7 +774,8 @@ fn run_owner(
             match confirm.try_recv() {
                 Ok(true) => {
                     let live = matches!(owner.reap(), Ok(None));
-                    let active = live && !cancel.is_cancelled() && Instant::now() < deadline;
+                    let active =
+                        live && !cancel.is_cancelled() && Instant::now() < startup.deadline;
                     confirmed = active;
                     if ack.send(active).is_err() || !active {
                         let exit = owner.cleanup(SessionReason::StartupFailure);
@@ -854,6 +895,36 @@ fn exit_status(
 mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
+
+    #[test]
+    fn startup_only_extends_on_image_progress_and_never_past_the_cap() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let mut watch = StartupWatch::new(start, at(1800));
+        assert_eq!(watch.deadline, at(300));
+        watch.observe(b"noise\nnot-image-progress\nimage-prog", at(240));
+        assert_eq!(watch.deadline, at(300));
+        watch.observe(b"ress\n", at(241));
+        assert_eq!(watch.deadline, at(541));
+        for second in (300..=1500).step_by(30) {
+            watch.observe(b"image-progress\n", at(second));
+            assert_eq!(watch.deadline, at(second + 300));
+        }
+        watch.observe(b"image-progress\n", at(1700));
+        assert_eq!(watch.deadline, at(1800));
+        let mut short = StartupWatch::new(start, at(15));
+        short.observe(b"image-progress\n", at(2));
+        assert_eq!(short.deadline, at(15));
+    }
+
+    #[test]
+    fn a_frozen_guest_cannot_revive_after_the_last_progress_expires() {
+        let start = Instant::now();
+        let mut watch = StartupWatch::new(start, start + Duration::from_secs(1800));
+        watch.observe(b"image-progress\n", start + Duration::from_secs(100));
+        watch.observe(b"image-progress\n", start + Duration::from_secs(401));
+        assert_eq!(watch.deadline, start + Duration::from_secs(400));
+    }
 
     const READY: &str = r#"{"schema_version":1,"status":"agent_ready","architecture":"aarch64","cpu_count":4,"memory_bytes":8589934592,"adb_listen":"127.0.0.1:15555","android_serial":"emulator-5554","manifest_version":"0.4.0","manifest_source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kernel_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","rootfs_template_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","timings":{"total_startup_ms":1000,"vm_start_ms":500,"readiness_ms":500,"agent_startup_ms":250},"session_id":"6f6f1234-1234-4234-8234-123456789abc","agent_listen":"127.0.0.1:17777","install_listen":"127.0.0.1:17778","agent_apk_sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}"#;
 
