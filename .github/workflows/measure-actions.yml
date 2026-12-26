@@ -77,7 +77,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [native-idle, native-load, compose-idle, compose-load, rn-idle, rn-load, debuggable, flow]
+        suite: [second-native, second-compose, second-rn]  # the others ran on the first commit
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:

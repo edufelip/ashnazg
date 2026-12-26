@@ -489,6 +489,7 @@ final class UiController {
         releaseCurrent();
         int id = nextSnapshotId++;
         Snapshot snap = new Snapshot(id);
+        if (Bench.on(Bench.FRESH)) automation.clearCache();
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) throw new NoActiveWindowException();
         walk(root, 0, snap, includeInvisible, 0, "0", null, -1);
@@ -1216,14 +1217,16 @@ final class UiController {
                 if (accessibilityEventGeneration.get() != generation) continue;
                 long remaining = deadline - SystemClock.elapsedRealtime();
                 if (remaining > 0) {
-                    try { accessibilityEventMonitor.wait(remaining); }
+                    try { accessibilityEventMonitor.wait(Bench.on(Bench.POLL) ? Math.min(100, remaining) : remaining); }
                     catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
                 }
             }
-            if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
+            if (Bench.on(Bench.POLL)) automation.clearCache();
+            if (SystemClock.elapsedRealtime() < deadline) { Bench.mark("wait.sample"); sample = capture(false); }
         }
         // Always take one final semantic sample after the deadline. The event is
         // only a wake-up; it never proves the postcondition by itself.
+        if (Bench.on(Bench.POLL)) automation.clearCache();
         Snapshot finalSample = expectation.target.id != null ? sample : capture(false);
         UiWaitCondition.Result finalResult = UiWaitCondition.matches(waitSnapshot(finalSample), "visible", expectation.target, null);
         rejectStaleWait(finalResult);
@@ -1255,6 +1258,7 @@ final class UiController {
         if (!List.of("visible", "disappeared", "focused", "value").contains(condition)) throw new IllegalArgumentException("unsupported wait condition");
         long timeoutMs = params.has("timeoutMs") ? longParam(params, "timeoutMs", -1) : UiWaitCondition.DEFAULT_TIMEOUT_MS;
         if (timeoutMs < 0 || timeoutMs > UiWaitCondition.MAX_TIMEOUT_MS) throw new IllegalArgumentException("timeoutMs must be between 0 and 5000");
+        Bench.mark("wait");
         long started = SystemClock.elapsedRealtime();
         long deadline = started + timeoutMs;
         Snapshot sample = target.id != null && current != null && target.snapshotId != null
@@ -1270,12 +1274,14 @@ final class UiController {
                 if (accessibilityEventGeneration.get() != generation) continue;
                 long remaining = deadline - SystemClock.elapsedRealtime();
                 if (remaining > 0) {
-                    try { accessibilityEventMonitor.wait(remaining); }
+                    try { accessibilityEventMonitor.wait(Bench.on(Bench.POLL) ? Math.min(100, remaining) : remaining); }
                     catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
                 }
             }
-            if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
+            if (Bench.on(Bench.POLL)) automation.clearCache();
+            if (SystemClock.elapsedRealtime() < deadline) { Bench.mark("wait.sample"); sample = capture(false); }
         }
+        if (Bench.on(Bench.POLL)) automation.clearCache();
         Snapshot finalSample = target.id != null ? sample : capture(false);
         UiWaitCondition.Result finalResult = UiWaitCondition.matches(waitSnapshot(finalSample), condition, target, value);
         rejectStaleWait(finalResult);

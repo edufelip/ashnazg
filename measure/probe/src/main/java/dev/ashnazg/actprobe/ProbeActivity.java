@@ -39,6 +39,7 @@ public final class ProbeActivity extends Activity {
         if (a == MotionEvent.ACTION_UP) note("updone down=" + e.getDownTime());
         return r;
     }
+    @Override public void onWindowFocusChanged(boolean focused) { super.onWindowFocusChanged(focused); note("focus " + focused); }
     @Override protected void onResume() { super.onResume(); show(); note("resume"); }
 
     private Button button(int id, String text) { Button b = new Button(this); b.setId(id); b.setAllCaps(false); b.setText(text); return b; }
@@ -78,6 +79,7 @@ public final class ProbeActivity extends Activity {
         scroll.addView(rows);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
+        root.getViewTreeObserver().registerFrameCommitCallback(() -> note("drawn"));
         show();
     }
 }
