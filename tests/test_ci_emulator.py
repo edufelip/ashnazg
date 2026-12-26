@@ -1,3 +1,4 @@
+import json
 import signal
 import subprocess
 import tempfile
@@ -228,6 +229,27 @@ class SupervisorStartupTests(unittest.TestCase):
             self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [300, 1200, 1200])
             self.assertTrue(all(call.kwargs["env"]["ANDROID_SERIAL"] == "emulator-5560"
                                 for call in run.call_args_list))
+
+    def test_packaged_workflow_uses_only_the_supervised_emulator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            supervisor = EmulatorSupervisor(sdk=Path(directory), output_dir=Path(directory))
+            supervisor.serial = "emulator-5562"
+            with patch.dict("os.environ", {"ASHNAZG_BIN": "/bin/ashnazg"}, clear=True), \
+                    patch("scripts.ci_emulator.subprocess.run") as run, \
+                    patch.object(supervisor, "run_agent_device_tests") as device_tests:
+                supervisor.run_checks()
+            device_tests.assert_called_once_with()
+            invocation = run.call_args_list[-1]
+            self.assertEqual(invocation.args[0], [
+                "/bin/ashnazg", "workflow", "test", "examples/workflows/ci-android.json",
+                "--execute", "--receipt", str(Path(directory) / "workflow-test.json")])
+            from scripts.workflows.developer import test_project
+            fixture = Path(__file__).resolve().parents[1] / invocation.args[0][3]
+            plan = test_project(json.loads(fixture.read_text()), dry_run=True)
+            self.assertEqual(plan["status"], "planned", plan)
+            self.assertEqual(invocation.kwargs["env"]["ANDROID_SERIAL"], "emulator-5562")
+            self.assertEqual(invocation.kwargs["timeout"], 360)
+            self.assertTrue(invocation.kwargs["check"])
 
     def test_agent_device_tests_need_an_explicit_pass(self):
         with tempfile.TemporaryDirectory() as directory:

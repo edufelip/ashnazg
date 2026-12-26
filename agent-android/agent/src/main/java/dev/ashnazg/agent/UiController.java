@@ -249,7 +249,8 @@ final class UiController {
         boolean acted = false;
         boolean navigationObserved = true;
         boolean mutationObserved = true;
-        long[] navigationDeadline = {0};
+        // {deadline, time the dispatch returned}; both stay zero for other actions.
+        long[] navigationDeadline = {0, 0};
         DispatchOutcome outcome = DispatchOutcome.beforeDispatch();
         PhaseTrace.Scope geometryPhase = beginPhase(trace, "target.geometry");
         try {
@@ -344,7 +345,9 @@ final class UiController {
             }
         } finally { geometryPhase.close(); }
         if (navigationDeadline[0] == 0 && !"scroll_to".equals(action)) display.observe(outcome);
-        long actionCompletedAtMs = SystemClock.elapsedRealtime();
+        // The navigation check has already been waiting since the dispatch, so that time counts as quiet time.
+        long actionCompletedAtMs = navigationDeadline[1] != 0
+                ? navigationDeadline[1] : SystemClock.elapsedRealtime();
         long quietDeadline = navigationDeadline[0] == 0 ? actionCompletedAtMs + 2000 : navigationDeadline[0];
         PhaseTrace.Scope postPhase = beginPhase(trace, "postcondition");
         boolean quiet = !acted || awaitQuietWindow(actionCompletedAtMs, quietDeadline);
@@ -1041,6 +1044,7 @@ final class UiController {
 
         // Invoke once. Accessibility events only wake the postcondition sampler.
         action.run();
+        deadlineHolder[1] = SystemClock.elapsedRealtime();
         NavigationPostcondition postcondition = new NavigationPostcondition(before);
         while (SystemClock.elapsedRealtime() < deadline) {
             NavigationPostcondition.State candidate = navigationState();
