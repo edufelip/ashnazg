@@ -298,6 +298,7 @@ def app(binary, out, rounds):
                                     "readySelector": {"testId": "inc"}, "deepLinks": links}))
     s = Session(binary, ["--ios-app", str(manifest)], {})
     s.start()
+    print("session events", [(n, round(t - s.t0)) for n, t in s.events], flush=True)
     try:
         link = lambda n: ("ui_act", {"action": "deep_link", "text": f"ashmeasure://n/{n}"})
         t = lambda i: {"action": "tap", "target": {"testId": i}}
