@@ -1,6 +1,6 @@
 package dev.ashnazg.agent;
 
-import java.io.ByteArrayOutputStream;
+import android.util.Log;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
@@ -18,15 +18,27 @@ final class FastPng {
 
     private FastPng() { }
 
-    /** Returns null, without keeping the output, once the file would be larger than {@code maxBytes}. */
-    static byte[] encode(int width, int height, int maxBytes, Rows source) {
+    /**
+     * Returns null when the file would be larger than {@code maxBytes} or when anything goes wrong, so that
+     * the caller uses Android's encoder. Errors such as OutOfMemoryError are passed on: a second try with
+     * another encoder would only need more memory.
+     */
+    static ImageResponse.Image encode(int width, int height, int maxBytes, Rows source) {
+        try { return write(width, height, maxBytes, source); }
+        catch (RuntimeException e) {
+            Log.w("AshnazgAgent", "fast PNG encoder failed, using Android's", e);
+            return null;
+        }
+    }
+
+    private static ImageResponse.Image write(int width, int height, int maxBytes, Rows source) {
         int band = Math.max(1, Math.min(height, BAND_PIXELS / width));
         // The first row holds the last row of the band before. It starts as zeros, as PNG requires.
         int[] argb = new int[Math.multiplyExact(width, band + 1)];
         byte[] raw = new byte[Math.multiplyExact(width * 3 + 1, band)];
         byte[] packed = new byte[32 * 1024];
-        ByteArrayOutputStream png = new ByteArrayOutputStream(64 * 1024);
-        png.write(new byte[] {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10}, 0, 8);
+        ImageResponse.Image png = new ImageResponse.Image();
+        png.append(new byte[] {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10}, 8);
         byte[] header = new byte[13];
         putInt(header, 0, width);
         putInt(header, 4, height);
@@ -50,7 +62,7 @@ final class FastPng {
             }
         } finally { deflater.end(); }
         chunk(png, "IEND", packed, 0);
-        return png.toByteArray();
+        return png;
     }
 
     private static int subtractRowAbove(int[] argb, int width, int rows, byte[] raw) {
@@ -67,17 +79,17 @@ final class FastPng {
         return out;
     }
 
-    private static void chunk(ByteArrayOutputStream png, String type, byte[] data, int length) {
+    private static void chunk(ImageResponse.Image png, String type, byte[] data, int length) {
         byte[] number = new byte[4], name = type.getBytes(StandardCharsets.US_ASCII);
         CRC32 crc = new CRC32();
         crc.update(name, 0, 4);
         crc.update(data, 0, length);
         putInt(number, 0, length);
-        png.write(number, 0, 4);
-        png.write(name, 0, 4);
-        png.write(data, 0, length);
+        png.append(number, 4);
+        png.append(name, 4);
+        png.append(data, length);
         putInt(number, 0, (int) crc.getValue());
-        png.write(number, 0, 4);
+        png.append(number, 4);
     }
 
     private static void putInt(byte[] out, int at, int value) {

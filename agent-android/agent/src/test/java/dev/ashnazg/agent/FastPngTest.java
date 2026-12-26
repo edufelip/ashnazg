@@ -5,6 +5,7 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Random;
 import java.util.zip.CRC32;
@@ -12,8 +13,9 @@ import org.junit.Test;
 
 public final class FastPngTest {
     private static byte[] encode(int width, int height, int[] pixels, int maxBytes) {
-        return FastPng.encode(width, height, maxBytes, (argb, offset, y, rows) ->
+        ImageResponse.Image png = FastPng.encode(width, height, maxBytes, (argb, offset, y, rows) ->
                 System.arraycopy(pixels, y * width, argb, offset, rows * width));
+        return png == null ? null : Base64.getDecoder().decode(png.toString());
     }
 
     private static int[] noise(int count, long seed) {
@@ -100,5 +102,16 @@ public final class FastPngTest {
         }));
         assertTrue("read " + rowsRead[0] + " rows", rowsRead[0] < 200);
         assertNull(encode(1, 1, new int[] {0xff000000}, 0));
+    }
+
+    @Test public void aFailureAsksForTheOtherEncoderButLackOfMemoryIsNotHidden() {
+        for (int failAt : new int[] {0, 60, 540}) {
+            assertNull(FastPng.encode(1080, 600, Integer.MAX_VALUE, (argb, offset, y, rows) -> {
+                if (y >= failAt) throw new IllegalStateException("bitmap went away");
+            }));
+        }
+        assertNull(FastPng.encode(0, 5, Integer.MAX_VALUE, (argb, offset, y, rows) -> { }));
+        assertThrows(OutOfMemoryError.class, () -> FastPng.encode(10, 10, Integer.MAX_VALUE,
+                (argb, offset, y, rows) -> { throw new OutOfMemoryError(); }));
     }
 }
