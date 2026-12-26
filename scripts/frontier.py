@@ -126,10 +126,13 @@ def _observe(adapter: Adapter, policy: Policy, graph: Graph, *, live: bool = Fal
 
 
 class _Explorer:
-    def __init__(self, policy: Policy, adapter: Adapter, *, live: bool = False):
+    def __init__(self, policy: Policy, adapter: Adapter, *, live: bool = False,
+                 goal: str | None = None, goal_kind: str | None = None):
         self.policy = policy
         self.adapter = adapter
         self.live = live
+        self.goal = goal
+        self.goal_kind = goal_kind
         self.graph = Graph()
         self.visits = Counter()
         self.states: set[_State] = set()
@@ -157,6 +160,24 @@ class _Explorer:
     def _options(self, state: _State):
         return self.graph.unexplored(state.screen, fingerprint=state.fingerprint)
 
+    def _goal_reached(self, state: _State) -> bool:
+        """Return whether the just-observed semantic state satisfies the goal.
+
+        A goal is checked immediately after every observation, before choosing
+        another action.  Test-ID goals are matched only against the approved
+        visible controls for this exact fingerprint; they are never inferred
+        from a hidden route or from a previous screen.
+        """
+
+        if self.goal is None:
+            return False
+        if self.goal_kind in (None, "screen") and state.screen == self.goal:
+            return True
+        if self.goal_kind in (None, "testId"):
+            actions = getattr(self.graph, "_actions_by_state", {}).get((state.screen, state.fingerprint), set())
+            return f"tap:{self.goal}" in actions
+        return False
+
     def _choose(self, current: _State, remaining: int) -> tuple[str | None, int]:
         """Return the next move and minimum cost to reach its pending tap."""
         local = min((self._rank(current, a) for a in self._options(current)), default=None)
@@ -179,11 +200,15 @@ class _Explorer:
         backend = None if incomplete else self.live
         if self.live and self.path:
             backend = True  # A later failure cannot erase a confirmed live read.
+        reached = reason == "goal_reached"
         return {
             "schema": 1,
             "execution_kind": "live_android_exploration" if self.live else "offline_fixture_exploration",
             "live_backend": backend,
             "status": "inconclusive" if incomplete else "observed", "stop_reason": reason,
+            "goal": self.goal,
+            "goal_kind": self.goal_kind,
+            "goal_reached": reached,
             "budget": self.policy.budget, "moves": len(self.steps), "path": self.path,
             "steps": self.steps, "graph": self.graph.to_dict(),
             "next_move": {"screen": self.path[-1], "action": next_action} if next_action else None,
@@ -196,6 +221,8 @@ class _Explorer:
             state = self._arrive()
         except Exception:
             return self._report("observation_failed", incomplete=True)
+        if self._goal_reached(state):
+            return self._report("goal_reached")
         while True:
             remaining = self.policy.budget - len(self.steps)
             action, cost = self._choose(state, remaining)
@@ -242,18 +269,22 @@ class _Explorer:
                 self.stack.append(state)
             step["status"] = "observed"
             state = dest
+            if self._goal_reached(state):
+                return self._report("goal_reached")
 
 
-def run(request: dict, adapter: Adapter) -> dict:
+def run(request: dict, adapter: Adapter, *, goal: str | None = None,
+        goal_kind: str | None = None) -> dict:
     """Explore a caller-supplied trusted offline fixture without opening a session."""
     policy = validate_policy(request)
     _require_offline(adapter)
-    return _Explorer(policy, adapter).explore()
+    return _Explorer(policy, adapter, goal=goal, goal_kind=goal_kind).explore()
 
 
-def _run_android(policy: Policy, adapter: Adapter) -> dict:
+def _run_android(policy: Policy, adapter: Adapter, *, goal: str | None = None,
+                 goal_kind: str | None = None) -> dict:
     """Internal entry for the validated tap-only adapter. Never enable Back."""
     if policy.allow_back:
         raise ValueError("live exploration cannot use Back")
     _require_live(adapter)
-    return _Explorer(policy, adapter, live=True).explore()
+    return _Explorer(policy, adapter, live=True, goal=goal, goal_kind=goal_kind).explore()

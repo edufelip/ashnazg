@@ -709,6 +709,12 @@ def verify_mcp(binary: str, harness: DeviceHarness, artifact_dir: Path, fixture_
                 [p["name"] for p in meta["trace"]["phases"]] != ["screenshot.capture", "screenshot.encode"]):
             raise IntegrationFailure("MCP screenshot crop, frame identity or trace mismatch")
         (artifact_dir / "mcp-crop.png").write_bytes(image)
+        # Imported here because the packaged suite carries this file without the PNG reader.
+        from scripts.native_cli_acceptance import AcceptanceError, decode_png
+        try:
+            decode_png(image)  # strict: every checksum, the exact pixel count, and nothing after the end
+        except AcceptanceError as exc:
+            raise IntegrationFailure(f"MCP screenshot crop is not a valid PNG: {exc}") from exc
         return ["mcp_initialize_and_tools_list", "mcp_snapshot", "mcp_ui_act_type_clear_deep_link_back",
                 "mcp_app_logs", "mcp_app_install_without_launch", "mcp_app_install_autodetect_and_launch",
                 "mcp_invalid_action_and_unknown_tool", "mcp_screenshot_image", "mcp_crop_and_trace"]

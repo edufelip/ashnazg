@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
 
 final class RpcServer implements Closeable {
     private static final String TAG = "AshnazgAgent";
-    private static final int MAX_MESSAGE = 8 * 1024 * 1024;
+    static final int MAX_MESSAGE = 8 * 1024 * 1024;
     private static final int IDLE_TIMEOUT_MS = 120000;
     private static final int FRAME_TIMEOUT_SECONDS = 30;
     private static final long SHUTDOWN_TIMEOUT_MS = 2000;
@@ -80,8 +80,9 @@ final class RpcServer implements Closeable {
                 if (line == null) break;
                 JSONObject response = dispatch(line);
                 if (response != null) {
-                    byte[] bytes = (response.toString() + "\n").getBytes(StandardCharsets.UTF_8);
-                    if (bytes.length > MAX_MESSAGE) bytes = (error(response.opt("id"), -32000, "response exceeds 8 MiB").toString() + "\n").getBytes(StandardCharsets.UTF_8);
+                    byte[] bytes = ImageResponse.isIn(response) ? ImageResponse.line(response, MAX_MESSAGE)
+                            : (response.toString() + "\n").getBytes(StandardCharsets.UTF_8);
+                    if (bytes == null || bytes.length > MAX_MESSAGE) bytes = (error(response.opt("id"), -32000, "response exceeds 8 MiB").toString() + "\n").getBytes(StandardCharsets.UTF_8);
                     connection.getOutputStream().write(bytes);
                     connection.getOutputStream().flush();
                 }

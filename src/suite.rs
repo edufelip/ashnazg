@@ -118,7 +118,7 @@ pub fn verify(args: VerifyArgs) -> Result<()> {
     )
 }
 
-fn embedded_sources() -> Value {
+pub(crate) fn embedded_sources() -> Value {
     macro_rules! sources {
         ($($name:literal),*)=> {
             json!({$($name:include_str!(concat!("../scripts/",$name,".py"))),*})
@@ -162,17 +162,24 @@ else:
 with tempfile.TemporaryDirectory(prefix="ashnazg-suite-") as directory:
     root = pathlib.Path(directory)
     (root / "scripts").mkdir(mode=0o700)
-    (root / "scripts" / "experience").mkdir(mode=0o700)
     for name, content in sources.items():
-        (root / "scripts" / (name + ".py")).write_text(content, encoding="utf-8")
+        path = root / "scripts" / (name + ".py")
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
     sys.path.insert(0, directory)
+    if "workflow_argv" in options:
+        from scripts.workflows.__main__ import main
+        sys.exit(main(options["workflow_argv"]))
     from scripts.suite_cli import main
     sys.exit(main(binary, options))
 "#;
 
 pub(crate) fn launch(options: Value) -> Result<()> {
+    launch_bundle(embedded_sources(), options)
+}
+
+pub(crate) fn launch_bundle(files: Value, options: Value) -> Result<()> {
     let mut file = tempfile::tempfile()?;
-    let files = embedded_sources();
     serde_json::to_writer(&file, &(files, &options, std::env::current_exe()?))?;
     file.rewind()?;
     let mut command = Command::new("python3");
