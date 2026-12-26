@@ -218,6 +218,90 @@ def faults_suite(cut_only=False):
     shape(None)
 
 
+# ---- final measurements: real base and fix commits, built by prepare.py
+ARCHIVE_URL = ('https://github.com/edufelip/ashnazg/releases/download/v0.3.1/'
+               'ashnazg-microvm-v0.3.1-linux-aarch64.tar.xz')
+SHIM = r'''#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+static int number(const char*n){const char*v=getenv(n);return v?atoi(v):0;}
+int fsync(int fd){struct stat s;fstat(fd,&s);if(s.st_size>100000000&&s.st_size<1000000000)sleep(number("SYNC_S"));return 0;}
+ssize_t write(int fd,const void*b,size_t n){static ssize_t(*real)(int,const void*,size_t);
+if(!real)real=dlsym(RTLD_NEXT,"write");if(n>1000&&number("WRITE_US")){struct stat s;fstat(fd,&s);if(S_ISREG(s.st_mode))usleep(number("WRITE_US"));}return real(fd,b,n);}
+'''
+
+
+def shim():
+    (WORK / 'shim.c').write_text(SHIM)
+    sh(f'cc -shared -fPIC -o {WORK}/shim.so {WORK}/shim.c -ldl')
+    return {'LD_PRELOAD': f'{WORK}/shim.so'}
+
+
+def mac_delay(ms):
+    sh('sudo pfctl -d; sudo dnctl -q flush', check=False)
+    if ms:
+        sh(f'sudo dnctl pipe 1 config delay {ms} queue 1000')
+        sh("(cat /etc/pf.conf; echo 'dummynet in proto tcp from any port 443 to any pipe 1') | sudo pfctl -f - ; sudo pfctl -e", check=False)
+
+
+def window_final(name):
+    """w-DELAY[-loss|-full] | w-rateN | w-slowdisk"""
+    pair, only = ['base', 'window'], {'P_DOWNLOAD_ONLY': '1'}
+    delay = int((re.match(r'w-(\d+)', name) or [0, 0])[1])
+    if name.startswith('w-rate'):
+        mbit = int(name[6:]); shape(rate(mbit)); speed_check(mbit)
+        for arm in rotate(pair, 2 if mbit <= 10 else 4):
+            acquire(arm, arm, only, mbit=mbit)
+    elif name == 'w-slowdisk':
+        # Synthetic: every write of network data takes 0.4 ms longer, so the disk is slower than the link.
+        for arm in rotate(pair, 6):
+            acquire(arm, arm, {**only, **shim(), 'WRITE_US': '400'}, case='slow-writes')
+    else:
+        if MAC:
+            mac_delay(delay)
+        else:
+            shape(f'netem delay {delay}ms limit 200000' + (' loss 0.1%' if 'loss' in name else '') if delay else None)
+        if delay:
+            print(sh('curl -o /dev/null -sSL -w "connect %{time_connect} first %{time_starttransfer}\\n" https://github.com/robots.txt'))
+        for arm in rotate(pair, 5 if 'full' in name else 10):
+            acquire(arm, arm, {} if 'full' in name else only, delay=delay)
+    if not MAC:
+        shape(None)
+
+
+def stale_final():
+    base = shim()
+    def one(arm, seconds):
+        acquire(arm, arm, {**base, 'P_DOWNLOAD_ONLY': '1', 'SYNC_S': str(seconds)}, sync=seconds)
+    for _ in range(3):
+        threads = [threading.Thread(target=one, args=(arm, s)) for s in (0, 15, 30, 64, 70, 80, 86, 95) for arm in ('base', 'window')]
+        for thread in threads:
+            thread.start(); time.sleep(0.2)
+        for thread in threads:
+            thread.join()
+
+
+def cut_final():
+    shape(rate(200))
+    def cut(kind):
+        time.sleep(4)
+        rule = ('-p tcp --dport 443 -j REJECT --reject-with tcp-reset', '-p tcp --dport 443 -j DROP')[kind == 'silent']
+        sh(f'sudo iptables -I OUTPUT {rule} || sudo iptables-legacy -I OUTPUT {rule}', check=False)
+        print(sh('sudo ss -K dport = 443', check=False) if kind == 'reset' else '')
+        time.sleep(3 if kind == 'reset' else 60)
+        sh(f'sudo iptables -D OUTPUT {rule} || sudo iptables-legacy -D OUTPUT {rule}', check=False)
+    for kind in ('reset', 'silent'):
+        for arm in rotate(['base', 'window'], 3 if kind == 'reset' else 2):
+            root = pathlib.Path(tempfile.mkdtemp(dir=WORK))
+            thread = threading.Thread(target=cut, args=(kind,)); thread.start()
+            acquire(arm, arm, {}, root=root, keep=True, limit=120, case=kind)
+            thread.join()
+            acquire(arm, arm, {}, root=root, case=f'{kind}, then again')
+    shape(None)
+
+
 def summary():
     groups = {}
     for row in ROWS:
@@ -242,10 +326,12 @@ OUT.mkdir(parents=True, exist_ok=True)
 try:
     if SUITE.startswith('rate-'):
         rates_suite(int(SUITE[5:]))
+    elif SUITE.startswith('w-'):
+        window_final(SUITE)
     elif SUITE.startswith('natural-'):
         natural_suite(int(SUITE[8:]))
     else:
         {'extract': extract_suite, 'parts': parts_suite, 'window': window_suite, 'stale': stale_suite,
-         'faults': faults_suite, 'cut': cut_suite}[SUITE]()
+         'faults': faults_suite, 'cut': cut_suite, 'stale-final': stale_final, 'cut-final': cut_final}[SUITE]()
 finally:
     summary()

@@ -14,61 +14,86 @@ concurrency:
 env:
   BIN: ${{ github.workspace }}/bin
   OUT: ${{ github.workspace }}/results
+  # arm=commit pairs, built as they are plus measure/prepare.py
+  ARMS: base=66c6c12c32ecf1fb1d7686f664f4f40b528688a3 window=1bed804dc4938113001e5c2a678bab72adad6b61
 
 jobs:
-  # The builds and the other suites ran on the previous commits.
-  container:
-    name: container ${{ matrix.suite }} ${{ matrix.os }}
+  build:
+    name: build ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-24.04, suite: offline}
-          - {os: ubuntu-24.04-arm, suite: offline}
+        os: [ubuntu-24.04, macos-15]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Kernel modules and machine
-        run: |
-          sudo apt-get update -q && sudo apt-get install -yq "linux-modules-extra-$(uname -r)" || true
-          ls -l /dev/kvm || true
-          docker version; docker info | head -40
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
-        if: (matrix.suite == 'boot' || matrix.suite == 'offline')
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
-        if: (matrix.suite == 'boot' || matrix.suite == 'offline') && matrix.os == 'ubuntu-24.04'
-        with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-      - name: Test apps and Binder
-        if: (matrix.suite == 'boot' || matrix.suite == 'offline')
+          fetch-depth: 0
+      - name: Build each commit
         run: |
           set -eu
-          if [ "$(uname -m)" = x86_64 ]; then
-            python3 scripts/ci_gradle.py --workdir agent-android -- :agent:assembleDebug :fixture:assembleDebug
-          else
-            # No ARM64 Linux build tools exist for Android; use the published test apps and the distribution's adb.
-            sudo apt-get install -yq adb
-            for name in agent fixture; do
-              mkdir -p agent-android/$name/build/outputs/apk/debug
-              curl -fsSL -o agent-android/$name/build/outputs/apk/debug/$name-debug.apk \
-                https://github.com/edufelip/ashnazg/releases/download/v0.3.1/ashnazg-$name-v0.3.1.apk
-            done
-          fi
-          mkdir -p results
-          sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" python3 scripts/linux_binder.py --output-dir results/binder
+          mkdir -p bin
+          for pair in $ARMS; do
+            arm=${pair%%=*}
+            git worktree add --detach "$RUNNER_TEMP/$arm" "${pair#*=}"
+            python3 measure/prepare.py "$RUNNER_TEMP/$arm"
+            (cd "$RUNNER_TEMP/$arm" && git diff --stat && CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo build --release --locked --example bench_acquire)
+            cp "$RUNNER_TEMP/target/release/examples/bench_acquire" "bin/acquire-$arm"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bin-${{ matrix.os }}
+          path: bin/
+          if-no-files-found: error
+
+  tests-on-base:
+    name: new tests with the old behaviour
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: bash measure/on_base.sh
+
+  measure:
+    name: ${{ matrix.suite }} ${{ matrix.os }}
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+        suite: [w-0, w-50, w-150, w-50-loss, w-50-full, w-0-full, w-rate10, w-rate25, w-slowdisk, stale-final, cut-final]
+        include:
+          - {os: macos-15, suite: w-0}
+          - {os: macos-15, suite: w-50}
+          - {os: macos-15, suite: w-150}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bin-${{ matrix.os }}
+          path: bin
+      - name: Traffic shaping modules
+        if: runner.os == 'Linux'
+        run: chmod +x bin/*; sudo apt-get update -q && sudo apt-get install -yq "linux-modules-extra-$(uname -r)" || true
       - name: Measure
-        env:
-          ASHNAZG_BIN: ${{ github.workspace }}/bin/ashnazg
-        run: python3 measure/container.py ${{ matrix.suite }}
+        run: |
+          chmod +x bin/*; mkdir -p results
+          python3 measure/run.py "${{ matrix.suite }}"
+      - if: always()
+        run: cat results/*.md | tee -a "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: samples-container-${{ matrix.suite }}-${{ matrix.os }}
+          name: samples-${{ matrix.suite }}-${{ matrix.os }}
           path: results/
           if-no-files-found: warn

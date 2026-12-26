@@ -29,22 +29,22 @@ async fn main() {
                 if found.cache_hit { "warm" } else { "cold" }
             ),
             Err(error) => {
+                usage();
                 eprintln!("PHASE failed {seconds:.4}\nFAILED {error:#}");
                 std::process::exit(3);
             }
         }
         if index == 0 {
-            let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-            unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
-            eprintln!(
-                "PHASE cpu_user {}.{:06}",
-                usage.ru_utime.tv_sec, usage.ru_utime.tv_usec
-            );
-            eprintln!(
-                "PHASE cpu_system {}.{:06}",
-                usage.ru_stime.tv_sec, usage.ru_stime.tv_usec
-            );
-            eprintln!("PHASE max_rss {}", usage.ru_maxrss);
+            usage();
         }
     }
+}
+
+fn usage() {
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
+    let seconds = |time: libc::timeval| time.tv_sec as f64 + time.tv_usec as f64 / 1e6;
+    eprintln!("PHASE cpu_user {:.4}", seconds(usage.ru_utime));
+    eprintln!("PHASE cpu_system {:.4}", seconds(usage.ru_stime));
+    eprintln!("PHASE max_rss {}", usage.ru_maxrss);
 }
