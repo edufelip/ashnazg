@@ -781,6 +781,15 @@ final class McpBridgeTests: XCTestCase {
         let closed = expectation(description: "bridge session closed by the host")
         var sequence = 0
         var finished = false
+        // The host ends an abandoned session. This later limit only covers a
+        // host that is alive but stuck; a dead one drops the connection.
+        let idleLimit = environment["ASHNAZG_PROBE_IDLE_SECONDS"].flatMap(TimeInterval.init) ?? 900
+        let idle = BridgeIdleWatch(limit: idleLimit) {
+            guard !finished else { return }
+            finished = true
+            XCTFail("no bridge request for \(Int(idleLimit)) seconds")
+            closed.fulfill()
+        }
         let bridge = BridgeClient(host: "127.0.0.1", port: port)
         // Any connection loss ends the session immediately instead of waiting
         // out the full timeout; a normal close arrives as the close command.
@@ -809,11 +818,40 @@ final class McpBridgeTests: XCTestCase {
                 sequence += 1
                 response["sequence"] = sequence
                 bridge.send(response)
+                idle.requestEnded()
             }
         }
         bridge.startReceiving()
         bridge.send(["ready": true, "token": token, "app": greetingApp])
-        wait(for: [closed], timeout: 900)
+        // The idle watch bounds this wait; a session in use has no maximum age.
+        wait(for: [closed], timeout: 30 * 24 * 3600)
+    }
+}
+
+/// Calls `onIdle` once on the main queue when no request ended for `limit`
+/// seconds. Requests run on the main queue too, so it never fires during one.
+final class BridgeIdleWatch {
+    private let limit: TimeInterval
+    private let onIdle: () -> Void
+    private var lastEnd = DispatchTime.now()
+
+    init(limit: TimeInterval, onIdle: @escaping () -> Void) {
+        self.limit = limit
+        self.onIdle = onIdle
+        check()
+    }
+
+    func requestEnded() {
+        lastEnd = .now()
+    }
+
+    private func check() {
+        let end = lastEnd + limit
+        if DispatchTime.now() >= end {
+            onIdle()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: end) { [weak self] in self?.check() }
     }
 }
 

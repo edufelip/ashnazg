@@ -709,6 +709,12 @@ def verify_mcp(binary: str, harness: DeviceHarness, artifact_dir: Path, fixture_
                 [p["name"] for p in meta["trace"]["phases"]] != ["screenshot.capture", "screenshot.encode"]):
             raise IntegrationFailure("MCP screenshot crop, frame identity or trace mismatch")
         (artifact_dir / "mcp-crop.png").write_bytes(image)
+        # Imported here because the packaged suite carries this file without the PNG reader.
+        from scripts.native_cli_acceptance import AcceptanceError, decode_png
+        try:
+            decode_png(image)  # strict: every checksum, the exact pixel count, and nothing after the end
+        except AcceptanceError as exc:
+            raise IntegrationFailure(f"MCP screenshot crop is not a valid PNG: {exc}") from exc
         return ["mcp_initialize_and_tools_list", "mcp_snapshot", "mcp_ui_act_type_clear_deep_link_back",
                 "mcp_app_logs", "mcp_app_install_without_launch", "mcp_app_install_autodetect_and_launch",
                 "mcp_invalid_action_and_unknown_tool", "mcp_screenshot_image", "mcp_crop_and_trace"]
@@ -1096,6 +1102,30 @@ def verify_live_notes(client: RpcClient, harness: DeviceHarness, artifact_dir: P
                       for name, check in report["checks"].items()}}
 
 
+def verify_change_during_snapshot(client: RpcClient, harness: DeviceHarness, rounds: int = 5) -> dict[str, int]:
+    """A message shown for 1.5 s while a wait takes its snapshot must be seen, by expect and by ui_wait.
+
+    A wait that misses it reports that it was never visible. Most rounds must succeed, not all:
+    Android can hold back accessibility events for about five seconds after an app starts.
+    """
+    harness.launch_fixture("dev.ashnazg.fixture", ".WaitActivity")
+    seen = {"expect": 0, "ui_wait": 0}
+    for number in range(1, 2 * rounds + 1):
+        condition = {"text": f"Message {number}"}
+        if number <= rounds:
+            result = client.call("ui_act", {"action": "tap", "target": {"text": "Show during expect"},
+                                            "expect": {"visible": condition, "timeoutMs": 3000}})
+            seen["expect"] += result["postcondition"]["matched"]
+        else:
+            client.call("ui_act", {"action": "tap", "target": {"text": "Show during wait"}})
+            time.sleep(1.2)  # the screen arms itself one second after the tap
+            result = client.call("ui_wait", {"condition": "visible", "target": condition, "timeoutMs": 3000})
+            seen["ui_wait"] += result["matched"]
+    if min(seen.values()) * 2 <= rounds:
+        raise IntegrationFailure(f"waits missed a message shown during their snapshot: saw {seen} of {rounds} each")
+    return seen
+
+
 def verify_native_audit(harness: DeviceHarness, root: Path, artifact_dir: Path) -> dict:
     """Run Android's own accessibility audit and require exactly the two labels missing on purpose."""
     from scripts import native_audit
@@ -1206,6 +1236,8 @@ def main() -> int:
             if args.framework_fixtures:
                 live_notes = verify_live_notes(client, harness, artifact_dir)
                 rpc_passed.append("live_notes_outcomes")
+                verify_change_during_snapshot(client, harness)
+                rpc_passed.append("wait_sees_change_during_snapshot")
                 if args.native_audit:
                     audited = verify_native_audit(harness, args.root, artifact_dir)
                     rpc_passed.append("native_accessibility_audit")
