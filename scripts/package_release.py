@@ -23,6 +23,8 @@ IOS_FIXTURE_FILES = (
     "project.yml",
     "Fixture/ProbeApp.swift",
     "UITests/AccessibilityAuditTests.swift",
+    "UITests/FastCheck.swift",
+    "UITests/FastCheckTests.swift",
     "UITests/McpBridgeTests.swift",
     "UITests/MeerJourneyBenchmarkTests.swift",
     "UITests/SimulatorProbeTests.swift",
