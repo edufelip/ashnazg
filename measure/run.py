@@ -1,6 +1,6 @@
 """Compare two agent builds on one CI emulator. Records samples only; it never asserts a timing.
 
-usage: run.py SUITE     (timing | timing-load | moving | moving-load | silent | silent-close | opening | cost)
+usage: run.py SUITE     (timing | timing-load | moving | moving-load | silent | silent-close | opening | cost | race-1 to race-4)
 Environment: SOURCE_ROOT (repository with scripts/), APK_DIR, OUT_DIR, ASHNAZG_BIN.
 """
 import json, multiprocessing, os, random, re, statistics, subprocess, sys, time
@@ -218,6 +218,12 @@ def close_block(harness, client, arm, cycles, rng):
                  f"away={away}&ret={away + rng.randint(20, 90)}", 0)
 
 
+def race_block(harness, client, arm, cycles, rng):
+    """The target jumps at a random moment within 75 ms of the expected touch, too late for any check to see."""
+    for _ in range(cycles):
+        scenario(harness, client, arm, "target jumps within 75 ms of the touch", f"slide={rng.randint(2915, 3065)}", 2.5)
+
+
 def ticks(harness, package):
     """CPU time of a process in 10 ms ticks."""
     fields = harness.shell(f"cat /proc/$(pidof {package})/stat").rsplit(")", 1)[1].split()
@@ -268,7 +274,7 @@ def opening_block(harness, client, arm, cycles):
 
 def one_block(harness_args, arm, index):
     harness = Harness(40, local_port=0, serial=harness_args)
-    rng = random.Random(7900 + index)  # both arms of a pair get the same moments
+    rng = random.Random(7900 + index + (100 * int(SUITE[-1]) if SUITE.startswith("race") else 0))  # both arms of a pair get the same moments
     load = os.getloadavg()
     began = time.monotonic()
     try:
@@ -282,6 +288,8 @@ def one_block(harness_args, arm, index):
                 moving_block(harness, client, arm, 4, rng)
             elif SUITE == "silent-close":
                 close_block(harness, client, arm, 8, rng)
+            elif SUITE.startswith("race"):
+                race_block(harness, client, arm, 8, rng)
             elif SUITE == "cost":
                 cost_block(harness, client, arm, 2)
             elif SUITE == "opening":
