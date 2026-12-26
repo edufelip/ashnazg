@@ -29,6 +29,11 @@ jobs:
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Select stable Rust
         run: rustup default stable
+      # Compiled dependencies only; the workspace crate is always rebuilt from this checkout.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-checks
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Format
         run: cargo fmt --check
       - name: Clippy
@@ -65,6 +70,16 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006 cmake;3.22.1'
       - name: Build agent unit tests, lint, and APKs
         run: python3 scripts/ci_gradle.py --workdir agent-android -- test lint assembleDebug
+      - name: Require an agent APK that is not debuggable
+        run: |
+          aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          agent="$("$aapt2" dump badging agent-android/agent/build/outputs/apk/debug/agent-debug.apk)"
+          fixture="$("$aapt2" dump badging agent-android/fixture/build/outputs/apk/debug/fixture-debug.apk)"
+          grep -qx application-debuggable <<< "$fixture" # the fixture is debuggable, so this proves the flag is visible
+          if grep -qx application-debuggable <<< "$agent"; then
+            echo '::error::agent-debug.apk is debuggable, which makes the agent slower'
+            exit 1
+          fi
       - name: Install React Native dependencies
         run: npm ci
         working-directory: fixtures/reactnative
@@ -111,11 +126,15 @@ jobs:
       - name: Install React Native dependencies
         run: npm ci
         working-directory: fixtures/reactnative
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: host-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build host
         run: cargo build --release --locked
       - name: Build agent and real Compose/RN fixtures
         run: |
-          python3 scripts/ci_gradle.py --workdir agent-android -- assembleDebug
+          python3 scripts/ci_gradle.py --workdir agent-android -- assembleDebug :agent:assembleDebugAndroidTest
           python3 scripts/ci_gradle.py --workdir agent-android -- \
             -Pandroid.useAndroidX=true :fixture:assembleDebugAndroidTest
           python3 scripts/ci_gradle.py --workdir fixtures -- :compose:assembleDebug :reactnative:assembleDebug

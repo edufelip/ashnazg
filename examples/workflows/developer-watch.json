@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "root": "fixtures/reactnative",
+  "reviewed": true,
+  "commands": {},
+  "watch": {
+    "workspace_id": "reactnative-fixture",
+    "run_id": "developer-fixture-watch",
+    "source_roots": ["js"],
+    "build_covers": "restart",
+    "layout": {
+      "component_roots": ["js/"],
+      "component_extensions": [".js", ".jsx", ".ts", ".tsx"],
+      "init_paths": [],
+      "fixture_roots": ["examples/"],
+      "native_roots": ["android/", "ios/", "native/"],
+      "native_files": ["package.json", "app.json"],
+      "reinstall_extensions": [".apk", ".aab", ".ipa"]
+    },
+    "refresh": {
+      "argv": ["python3", "-c", "print('fast refresh fixture')"],
+      "timeout_seconds": 10
+    },
+    "full": {
+      "argv": ["python3", "-c", "print('full restart fixture')"],
+      "timeout_seconds": 10
+    },
+    "test": {
+      "argv": ["python3", "-c", "print('edit test fixture')"],
+      "timeout_seconds": 10
+    },
+    "poll_ms": 50,
+    "quiet_ms": 50,
+    "max_seconds": 5,
+    "stop_when_settled": false,
+    "simulation": {
+      "files": {
+        "reactnative-fixture": {
+          "js/Component.js": "initial"
+        }
+      },
+      "events": [
+        {"at_ms": 100, "workspace_id": "reactnative-fixture", "save": {"js/Component.js": "edit-1"}},
+        {"at_ms": 400, "workspace_id": "reactnative-fixture", "save": {"js/Component.js": "edit-2"}},
+        {"at_ms": 410, "workspace_id": "reactnative-fixture", "save": {"js/Component.js": "edit-1"}}
+      ],
+      "commands": [
+        {"workspace_id": "reactnative-fixture", "generation": 1, "step": "build", "duration_ms": 300, "exit_code": 0},
+        {"workspace_id": "reactnative-fixture", "generation": 2, "step": "build", "duration_ms": 100, "exit_code": 0},
+        {"workspace_id": "reactnative-fixture", "generation": 2, "step": "test", "duration_ms": 100, "exit_code": 0}
+      ],
+      "end_ms": 1200
+    }
+  }
+}
