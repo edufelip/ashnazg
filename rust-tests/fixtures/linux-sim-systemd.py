@@ -49,7 +49,8 @@ def running(unit):
     try:
         stat = Path(f"/proc/{unit['pid']}/stat").read_text()
         return stat.rsplit(")", 1)[1].split()[0] != "Z"
-    except FileNotFoundError:
+    # The process can exit before open (ENOENT) or during the read (ESRCH).
+    except (FileNotFoundError, ProcessLookupError):
         return False
 
 
