@@ -749,7 +749,7 @@ impl FixtureSession {
         // The pinned staging copy is what gets installed: its digest is
         // computed and compared before any simulator is created.
         let staged = work_dir.join("Staged").join(&app_name);
-        fs::create_dir_all(staged.parent().expect("the staged parent exists"))
+        fs::create_dir_all(&staged)
             .with_context(|| format!("failed to create {}", staged.display()))?;
         let digest = stage_tree_pinned(app_path, &staged)
             .with_context(|| format!("evidence preserved at {}", work_dir.display()))?;
