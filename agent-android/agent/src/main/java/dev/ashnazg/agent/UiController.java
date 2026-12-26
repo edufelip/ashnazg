@@ -1188,9 +1188,6 @@ final class UiController {
         return false;
     }
 
-    /** Window events seen when the running walk began, or -1 to never stop early. */
-    private long walkGeneration = -1;
-
     private static NavigationPostcondition.State rejected(int windowId, long generation) {
         return new NavigationPostcondition.State(windowId, null, null, List.of(), false, false, generation, false);
     }
@@ -1213,9 +1210,10 @@ final class UiController {
                 return rejected(rootWindowId, generationBefore);
             }
         }
-        walkGeneration = Bench.on(Bench.ABORT) ? generationBefore : -1;
-        String fingerprint = semanticFingerprint(root);
-        if (Bench.on(Bench.ABORT) && windowEventGeneration.get() != generationBefore) {
+        // Base never stops early.
+        NavigationWalk walk = new NavigationWalk(MAX_NODES, MAX_DEPTH, generationBefore, Bench.on(Bench.ABORT) ? windowEventGeneration::get : () -> generationBefore);
+        String fingerprint = semanticFingerprint(root, walk);
+        if (walk.interrupted()) {
             root.recycle();
             return rejected(rootWindowId, generationBefore);
         }
@@ -1251,17 +1249,14 @@ final class UiController {
                 rootActive, rootFocused, generationAfter, generationBefore == generationAfter);
     }
 
-    private String semanticFingerprint(AccessibilityNodeInfo root) {
+    private String semanticFingerprint(AccessibilityNodeInfo root, NavigationWalk walk) {
         StringBuilder fingerprint = new StringBuilder();
-        int[] visited = {0};
-        appendSemanticFingerprint(root, fingerprint, visited, 0);
+        appendSemanticFingerprint(root, fingerprint, walk, 0);
         return fingerprint.toString();
     }
 
-    private void appendSemanticFingerprint(AccessibilityNodeInfo node, StringBuilder out, int[] visited, int depth) {
-        if (node == null || depth > MAX_DEPTH || visited[0] >= MAX_NODES) return;
-        if (walkGeneration >= 0 && windowEventGeneration.get() != walkGeneration) return;
-        visited[0]++;
+    private void appendSemanticFingerprint(AccessibilityNodeInfo node, StringBuilder out, NavigationWalk walk, int depth) {
+        if (node == null || !walk.enter(depth)) return;
         if (node.isVisibleToUser()) {
             boolean password = node.isPassword();
             String text = NodeText.snapshotText(node.getText(), password, node.isShowingHintText());
@@ -1288,10 +1283,10 @@ final class UiController {
                     .append(node.isLongClickable() ? '1' : '0').append(node.isEditable() ? '1' : '0')
                     .append(node.isScrollable() ? '1' : '0').append(password ? '1' : '0').append(';');
         }
-        for (int i = 0; i < node.getChildCount() && visited[0] < MAX_NODES; i++) {
+        for (int i = 0; i < node.getChildCount() && walk.canContinue(); i++) {
             AccessibilityNodeInfo child = childOf(node, i);
             if (child != null) {
-                try { appendSemanticFingerprint(child, out, visited, depth + 1); }
+                try { appendSemanticFingerprint(child, out, walk, depth + 1); }
                 finally { child.recycle(); }
             }
         }

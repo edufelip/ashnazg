@@ -119,7 +119,7 @@ class Agent:
     def __init__(self, package, poll=0.05):
         self.package, self.token, self.marks = package, secrets.token_urlsafe(24), {}
         for _ in range(100):
-            if not shell("pidof dev.ashnazg.agentm dev.ashnazg.agentr dev.ashnazg.agent; true").strip():
+            if not shell("pidof dev.ashnazg.agentm dev.ashnazg.agentr dev.ashnazg.agent dev.ashnazg.agentb dev.ashnazg.agentf; true").strip():
                 break
             time.sleep(0.1)
         t = time.perf_counter()
@@ -367,7 +367,7 @@ def flow_suite():
 # ---------------------------------------------------------------- navigation
 
 NAV = {"base": 0, "abort": 16, "abort + window first": 48, "paced": 64, "both ends": 128, "no reads for 400 ms": 256}
-CHOICES = ("base", "abort", "abort + window first", "paced", "both ends")
+CHOICES = ("base", "abort")  # the first run compared all of them
 
 
 def navigate(agent, tree, arm, case, action, host=None, after=False):
@@ -382,7 +382,7 @@ def navigate(agent, tree, arm, case, action, host=None, after=False):
     if after:
         first = agent.rpc.call("bench_dump"); time.sleep(0.8)
         phases["screen changed within 0.8 s of the reply (0 or 1)"] = int(first != agent.rpc.call("bench_dump"))
-    elif case.split(": ")[-1].startswith(("silent", "slow")): time.sleep(1.8)
+    elif case.split(": ")[-1].startswith(("silent", "slow")): time.sleep(0.9 if "load" in SUITE else 0.5)
     marks = [m.rsplit(":", 1) for m in tree.log().split(",") if ":" in m]
     row["marks"] = marks = [[name, int(at)] for name, at in marks]
     sent = next((s[1] for s in samples if s[0] == "dispatch"), None)
@@ -420,7 +420,7 @@ def nav_suite():
     try:
         for n, cards in enumerate(sizes):
             tree.send(f"build cards {cards}"); time.sleep(1); nodes = still(agent)["visited"]
-            for i, order in shuffled(21, NAV):
+            for i, order in shuffled(41, CHOICES):
                 if left() < max(60, share * (len(sizes) - 1 - n)): facts.setdefault("rounds", {})[nodes] = i - 1; break
                 for arm in order:
                     a = navigate(agent, tree, arm, f"{nodes} nodes: deep link", OPEN, host); b = navigate(agent, tree, arm, f"{nodes} nodes: back", BACK, host)
@@ -431,12 +431,14 @@ def nav_suite():
 
 def truth_suite():
     """Changes that send no event, at random moments after the new screen is drawn."""
-    agent, tree, rng = Agent(MEASURE), Tree(), random.Random(11)
+    agent, tree, rng = Agent(MEASURE), Tree(), random.Random(SUITE)
     try:
         tree.send("build cards 18"); time.sleep(1); still(agent)
-        for i, order in shuffled(40, CHOICES):
-            plans = {"silent change once": (rng.randrange(0, 900), -1, -1), "slow content": (-1, -1, rng.randrange(100, 1500))}
-            for back in (30, 100, 250): plans[f"silent there and back in {back} ms"] = (rng.randrange(0, 900), back, -1)
+        for i, order in shuffled(100, CHOICES, SUITE):
+            # Changes fall anywhere from the first drawing to about the usual reply.
+            last = 2600 if "load" in SUITE else 900
+            plans = {"silent change once": (rng.randrange(0, last), -1, -1)}
+            for back in (30, 100, 250): plans[f"silent there and back in {back} ms"] = (rng.randrange(0, last), back, -1)
             for name, plan in plans.items():
                 for arm in order:
                     if left() < 60: facts["rounds"] = i; return
@@ -453,7 +455,7 @@ def kinds_suite():
     agent, tree = Agent(MEASURE), Tree()
     try:
         tree.send("build cards 18"); time.sleep(1); still(agent)
-        for i, order in shuffled(15, CHOICES, 5):
+        for i, order in shuffled(40, CHOICES, 5):
             for kind in ("detail", "dialog", "ime", "route", "web", "compose", "react native"):
                 for arm in order:
                     if left() < 90: facts["rounds"] = i; return
@@ -464,13 +466,35 @@ def kinds_suite():
                         continue
                     link = {"detail": "bigtree://detail", "web": "bigtree://web", "compose": "composefeed://20", "react native": "rnfeed://10"}[kind]
                     package = {"compose": COMPOSE, "react native": NATIVE_RN}.get(kind)
-                    if package: shell(f"am force-stop {package}"); time.sleep(0.5)
-                    navigate(agent, tree, arm, f"animations on, {kind}: deep link", {"action": "deep_link", "text": link}, after=True)
-                    navigate(agent, tree, arm, f"animations on, {kind}: back", BACK, after=True)
+                    # Only the first start of another app is cold. Later ones open a new screen in a running process.
+                    for name, action in (("deep link", {"action": "deep_link", "text": link}), ("back", BACK)):
+                        case = f"animations on, {kind}: {name}"
+                        try: navigate(agent, tree, arm, case if i or not package else case + ", first start", action, after=True)
+                        except RuntimeError as exc: facts.setdefault("tool errors", []).append([case, arm, str(exc)[:200]])
                     if package:
                         shell(f"am start -W -n {TREE}/.MainActivity"); time.sleep(0.5); tree.log()
     finally:
         agent.close(); shell(f"am force-stop {TREE}")
+
+
+def ship_suite():
+    """The agent of main against the agent of the fix, both exactly as built for users apart from the package name."""
+    tree = Tree()
+    try:
+        for i, order in shuffled(40, ("dev.ashnazg.agentb", "dev.ashnazg.agentf")):
+            for package in order:
+                if left() < 90: facts["rounds"] = i; return
+                agent = Agent(package); host = Mcp("ashnazg-base", agent.port, agent.token)
+                try:
+                    for cards, nodes in ((9, 107), (45, 503)):
+                        tree.send(f"build cards {cards}"); time.sleep(1.5); host.tool("ui_snapshot", {})
+                        for turn in range(3):
+                            for name, action in (("deep link", OPEN), ("back", BACK)):
+                                took, reply, size = host.tool("ui_act", action)
+                                if turn: rows.append({"case": f"{nodes} nodes: {name}", "arm": "base" if package[-1] == "b" else "fix", "via": "mcp", "ms": took, "bytes": size,
+                                                      "phases": {"settled (0 or 1)": int(reply["structuredContent"]["settled"])}})
+                finally: host.close(); agent.close()
+    finally: shell(f"am force-stop {TREE}")
 
 
 # ---------------------------------------------------------------- report
@@ -498,7 +522,7 @@ class Supervisor(EmulatorSupervisor):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
         OUT.mkdir(parents=True, exist_ok=True)
-        for name in ("agentm", "agentr", "bigtree", "compose", "reactnative"):
+        for name in ("agentb", "agentf", "agentm", "agentr", "bigtree", "compose", "reactnative"):
             adb("install", "-r", str(BUILT / f"{name}.apk"))
         time.sleep(20)  # late boot work
         workers = []
@@ -507,7 +531,7 @@ class Supervisor(EmulatorSupervisor):
             for worker in workers: worker.start()
         load = os.getloadavg()
         try:
-            {"cause": cause_suite, "screens": screens_suite, "change": change_suite, "flow": flow_suite, "nav": nav_suite, "navbig": nav_suite, "truth": truth_suite, "kinds": kinds_suite}[SUITE.split("-")[0]]()
+            {"cause": cause_suite, "screens": screens_suite, "change": change_suite, "flow": flow_suite, "nav": nav_suite, "navbig": nav_suite, "truth": truth_suite, "truthb": truth_suite, "ship": ship_suite, "kinds": kinds_suite}[SUITE.split("-")[0]]()
         except Exception:
             problems.append(traceback.format_exc()[-3000:]); traceback.print_exc()
         finally:
