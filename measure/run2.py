@@ -259,10 +259,16 @@ def at_once(lab, i):
 
 def run_scroll(lab):
     arms = ["base", "scroll"]
-    rounds("at once", lab, ["base", "scroll", "fresh", "both"] if ENV == "idle" else ["base", "scroll", "both"], 10, at_once, "reset=1&rows=60")
+    rounds("at once", lab, ["base", "scroll", "both"], 10, at_once, "reset=1&rows=60")
     rounds("short list", lab, arms, 10, scroll("short list", [("down", 17), ("up", 0), ("down", 1)]), "reset=1&rows=18")
-    rounds("nested list", lab, arms, 8, scroll("nested list", [("down", 22), ("up", 1)]), "reset=1&rows=26&nested=1")
+    if APP != "compose":  # that screen crashes the test app on every build; see run_nested
+        rounds("nested list", lab, arms, 8, scroll("nested list", [("down", 22), ("up", 1)]), "reset=1&rows=26&nested=1")
     rounds("absent", lab, arms, 4, scroll("long list", [("down", 999), ("up", 999)]), "reset=1&rows=60")
+
+
+def run_race(lab):
+    """React Native ignores a touch that its JavaScript handles right after the end of a scroll."""
+    rounds("race", lab, ["base", "scroll", "old"], 30, at_once, "reset=1&rows=60")
 
 
 def run_nested(lab):
@@ -360,7 +366,7 @@ class Supervisor(EmulatorSupervisor):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
         if KIND == "proof": APP, ENV = "compose", "idle"
-        arms = {"cost": ["base", "fresh", "base.dbg", "fresh.dbg"], "scroll": ["base", "scroll", "fresh", "both"], "taps": ["base", "scroll"], "proof": ["base", "fresh", "waits"], "nested": ["base", "scroll"], "pause": ["base", "scroll"], "tick": ["base", "fresh", "waits"]}[KIND]
+        arms = {"cost": ["base", "fresh", "base.dbg", "fresh.dbg"], "scroll": ["base", "scroll", "both"], "taps": ["base", "scroll"], "proof": ["base", "fresh", "waits"], "nested": ["base", "scroll"], "race": ["base", "scroll", "old"], "pause": ["base", "scroll"], "tick": ["base", "fresh", "waits"]}[KIND]
         for name in [f"agent.{a}" for a in arms] + (["compose-pr", "fixture"] if KIND == "proof" else [FIXTURES[APP][3]]):
             self._run("install", "-r", str(APKS / f"{name}.apk"), timeout=240)
         for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
@@ -369,7 +375,7 @@ class Supervisor(EmulatorSupervisor):
         lab = Lab(self.serial)
         try:
             for w in workers: w.start()
-            {"cost": run_cost, "scroll": run_scroll, "taps": run_taps, "proof": run_proof, "nested": run_nested, "pause": run_pause, "tick": run_tick}[KIND](lab)
+            {"cost": run_cost, "scroll": run_scroll, "taps": run_taps, "proof": run_proof, "nested": run_nested, "race": run_race, "pause": run_pause, "tick": run_tick}[KIND](lab)
         finally:
             for w in workers: w.terminate()
             lab.drop(); lab.h.cleanup()
