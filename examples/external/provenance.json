@@ -1,0 +1,170 @@
+{
+  "schema": 1,
+  "note": "Real files came out of the named tool and were only sanitized as listed. Synthetic files were written by hand and prove nothing about a tool.",
+  "files": [
+    {
+      "file": "real/maestro-two-flows.xml",
+      "kind": "real",
+      "tool": {
+        "name": "Maestro CLI",
+        "version": "2.14.0"
+      },
+      "command": "maestro --device emulator-5590 test --no-ansi --format junit --output report.xml fixtures/maestro",
+      "runner_exit_code": 1,
+      "device": "Android emulator, API 35, google_apis x86_64",
+      "captured": "2026-12-24",
+      "sanitized": [
+        "replaced the device attribute, which held a console connection error from the network sandbox, with 'removed'"
+      ],
+      "sha256": "f02bde56760ba1c7de4b86a75eabd3a12283cd2e5d0831e5fa353f834530cce5"
+    },
+    {
+      "file": "real/maestro-one-flow.xml",
+      "kind": "real",
+      "tool": {
+        "name": "Maestro CLI",
+        "version": "2.14.0"
+      },
+      "command": "maestro --device emulator-5590 test --no-ansi --format junit --output report.xml fixtures/maestro/counter-increments.yaml",
+      "runner_exit_code": 0,
+      "device": "Android emulator, API 35, google_apis x86_64",
+      "captured": "2026-12-24",
+      "sanitized": [
+        "replaced the device attribute, which held a console connection error from the network sandbox, with 'removed'"
+      ],
+      "sha256": "92ffc963ed59f125150eb8a9ac07842769cb005c90de41c8524dee23b89e9999"
+    },
+    {
+      "file": "real/detox-execution-1.xml",
+      "kind": "real",
+      "tool": {
+        "name": "Detox + Jest + jest-junit",
+        "version": "20.51.4 + 29.7.0 + 17.0.0",
+        "react_native": "0.81.5"
+      },
+      "command": "RETRY_MARKER=<new file> JEST_JUNIT_UNIQUE_OUTPUT_NAME=true detox test -c attached --cleanup --retries 1",
+      "runner_exit_code": 1,
+      "device": "Android emulator, API 35, google_apis x86_64",
+      "captured": "2026-12-24",
+      "sanitized": [
+        "replaced the absolute path of the temporary app copy with APP_ROOT"
+      ],
+      "sha256": "c7baea8e68b7ddc730453338de64ce95daa3c494eeda2f4d0d3a47b3d66dc670"
+    },
+    {
+      "file": "real/detox-execution-2.xml",
+      "kind": "real",
+      "tool": {
+        "name": "Detox + Jest + jest-junit",
+        "version": "20.51.4 + 29.7.0 + 17.0.0",
+        "react_native": "0.81.5"
+      },
+      "command": "RETRY_MARKER=<new file> JEST_JUNIT_UNIQUE_OUTPUT_NAME=true detox test -c attached --cleanup --retries 1",
+      "runner_exit_code": 1,
+      "device": "Android emulator, API 35, google_apis x86_64",
+      "captured": "2026-12-24",
+      "sanitized": [
+        "replaced the absolute path of the temporary app copy with APP_ROOT"
+      ],
+      "sha256": "93c13ac3b4e8f0ef3f03f710a73c9d36e591df02e87d721274a68c3c0827119a"
+    },
+    {
+      "file": "real/detox-recovered-1.xml",
+      "kind": "real",
+      "tool": {
+        "name": "Detox + Jest + jest-junit",
+        "version": "20.51.4 + 29.7.0 + 17.0.0",
+        "react_native": "0.81.5"
+      },
+      "command": "RETRY_MARKER=<new file> JEST_JUNIT_UNIQUE_OUTPUT_NAME=true detox test -c attached --cleanup --retries 1 e2e/recovers.test.js",
+      "runner_exit_code": 0,
+      "device": "Android emulator, API 35, google_apis x86_64",
+      "captured": "2026-12-24",
+      "sanitized": [
+        "replaced the absolute path of the temporary app copy with APP_ROOT"
+      ],
+      "sha256": "68b423a293fe37ce6363303bbefd569a398f7854001b078f22e82640a1115a03"
+    },
+    {
+      "file": "real/detox-recovered-2.xml",
+      "kind": "real",
+      "tool": {
+        "name": "Detox + Jest + jest-junit",
+        "version": "20.51.4 + 29.7.0 + 17.0.0",
+        "react_native": "0.81.5"
+      },
+      "command": "RETRY_MARKER=<new file> JEST_JUNIT_UNIQUE_OUTPUT_NAME=true detox test -c attached --cleanup --retries 1 e2e/recovers.test.js",
+      "runner_exit_code": 0,
+      "device": "Android emulator, API 35, google_apis x86_64",
+      "captured": "2026-12-24",
+      "sanitized": [
+        "nothing to remove"
+      ],
+      "sha256": "75fdeb0eec8ead7247d50320e36c7bc46b309afcc134c1b1971b793d4c2e7c13"
+    },
+    {
+      "file": "real/detox-overwritten.xml",
+      "kind": "real",
+      "tool": {
+        "name": "Detox + Jest + jest-junit",
+        "version": "20.51.4 + 29.7.0 + 17.0.0",
+        "react_native": "0.81.5"
+      },
+      "command": "RETRY_MARKER=<new file> detox test -c attached --cleanup --retries 1",
+      "runner_exit_code": 1,
+      "device": "Android emulator, API 35, google_apis x86_64",
+      "captured": "2026-12-24",
+      "sanitized": [
+        "replaced the absolute path of the temporary app copy with APP_ROOT"
+      ],
+      "sha256": "dfa99a27c4a52ea8b09c06adb2ade191f62359a476afbb999108be61aa3157f3",
+      "note": "The fixture test was one line shorter in the other Detox runs, so a stack trace here says line 15 where theirs say line 14."
+    },
+    {
+      "file": "real/jest-edge-cases.xml",
+      "kind": "real",
+      "tool": {
+        "name": "Jest + jest-junit, without Detox",
+        "version": "29.7.0 + 17.0.0"
+      },
+      "command": "JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true jest --runInBand",
+      "runner_exit_code": 1,
+      "device": "none; plain Node.js 22 tests",
+      "why": "Shows what Detox's reporter writes for names with quotes or backticks, two tests with one name, a test.todo, a failed afterAll hook and a file that cannot load.",
+      "captured": "2026-12-24",
+      "sanitized": [
+        "replaced the absolute path of the temporary folder with APP_ROOT"
+      ],
+      "sha256": "e6412153f4ff7ec55b7ab3cad4bf009f9086541c0d129a10359803d7fdc8a98a"
+    },
+    {
+      "file": "real/xcresult-tests.json",
+      "kind": "real",
+      "tool": {
+        "name": "Xcode + xcresulttool",
+        "version": "26.6 (17F113)"
+      },
+      "command": "xcodebuild test -project AshnazgSimulatorProbe.xcodeproj -scheme AshnazgSimulatorProbe -parallel-testing-enabled NO -resultBundlePath Probe.xcresult; xcrun xcresulttool get test-results tests --path Probe.xcresult --compact",
+      "runner_exit_code": 0,
+      "device": "iPhone 17 simulator, iOS 26.5, hosted macOS runner",
+      "source": "https://github.com/edufelip/ashnazg/actions/runs/51676381362 at commit 9e428ce",
+      "captured": "2026-12-24",
+      "sanitized": [
+        "emptied the devices list, which held the simulator identifier and name"
+      ],
+      "sha256": "216cef28be15c81d941e594b781a62c0087b6521b79a96e791e795bdf5033104"
+    },
+    {
+      "file": "synthetic/xcresult-tests.json",
+      "kind": "synthetic",
+      "why": "Hand-written in the shape of `xcrun xcresulttool get test-results tests`. It shows a retry, an expected failure and a device-specific skip, which the real export does not contain. No Xcode run produced it.",
+      "sha256": "5e2f91695e1592076904b5082879b4981a5f16fb71b1ffd934a63c3c42184154"
+    },
+    {
+      "file": "synthetic/junit-same-name-twice.xml",
+      "kind": "synthetic",
+      "why": "Lists one name twice in one file, first failed and then passed. A Detox or Maestro file holds one attempt, so these are two tests and never a recovered retry.",
+      "sha256": "a9842b8271ff210ef8f4be59ca57b84881702912d317dde375363a2fe74dab9e"
+    }
+  ]
+}

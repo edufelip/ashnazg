@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<testsuites>
+  <testsuite name="Test Suite" device="removed" tests="1" failures="0" time="11.051" timestamp="2026-12-24T18:50:53">
+    <testcase id="counter-increments" name="counter-increments" classname="counter-increments" file="maestro/counter-increments.yaml" time="10.995" timestamp="2026-12-24T18:50:53" status="SUCCESS"/>
+  </testsuite>
+</testsuites>

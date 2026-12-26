@@ -1,0 +1,10 @@
+{
+  "name": "field-notes",
+  "private": true,
+  "packageManager": "npm@10.9.0",
+  "scripts": {
+    "android": "expo run:android",
+    "test": "node --test"
+  },
+  "dependencies": { "expo": "54.0.21" }
+}
