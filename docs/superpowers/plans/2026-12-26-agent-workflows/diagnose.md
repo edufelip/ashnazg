@@ -105,4 +105,3 @@ credential/path redaction, stable JSON output, and every curated diagnosis.
   patched to fail in pure-analysis tests.
 - Commands and output remain bounded; the workflow never changes a checkout or
   executes a device/external job.
-
