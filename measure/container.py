@@ -250,8 +250,8 @@ def partial_final():
     """Does an interrupted download continue? Both image stores of the guest's Docker version, daemon kept and daemon restarted."""
     global daemon
     plain = daemon
-    for store in ('overlay2', 'containerd'):
-        for restart in (False, True):
+    for store in ('containerd',):  # overlay2 was measured in run 51905161179
+        for restart in (True,):
             root = engine()
             if store == 'containerd':
                 (root / 'config.json').write_text('{"features":{"containerd-snapshotter":true}}')
@@ -263,7 +263,7 @@ def partial_final():
             shape(100)
             note({'suite': MODE, 'arm': store, 'restart': restart, 'try': 1, **pull(root, 40)})
             if restart:
-                stop(root, process); process = plain(root)
+                stop(root, process); sh('sudo systemctl restart containerd'); process = plain(root)
             note({'suite': MODE, 'arm': store, 'restart': restart, 'try': 'left', 'mib': sh(f'sudo du -sm {root}/data | cut -f1').strip()})
             note({'suite': MODE, 'arm': store, 'restart': restart, 'try': 2, **pull(root, 300)})
             shape(0); stop(root, process); sh(f'sudo rm -rf {root}')
