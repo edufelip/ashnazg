@@ -171,7 +171,17 @@ def limits():
     sh('sudo iptables -D OUTPUT -p tcp --dport 443 -j REJECT --reject-with tcp-reset')
 
 
+def offline():
+    """Image present, registry name not reachable: the state of a second start without internet."""
+    supervisor(600, 'online')
+    supervisor(180, 'online-again')
+    sh("echo '127.0.0.1 registry-1.docker.io auth.docker.io' | sudo tee -a /etc/hosts")
+    for _ in range(3):
+        supervisor(180, 'image-present-no-registry')
+
+
 if MODE == 'boot': boot()
+elif MODE == 'offline': offline()
 elif MODE == 'limits': limits()
 elif MODE == 'pull': pulls()
 else: deadline(int(MODE.split('-')[1]))
