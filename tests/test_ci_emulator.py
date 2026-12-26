@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from scripts.ci_emulator import (
+    EmulatorFailure,
     animation_settings_commands,
     EmulatorSupervisor,
     emulator_command,
@@ -221,8 +222,10 @@ class SupervisorStartupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             supervisor = EmulatorSupervisor(sdk=Path(directory), output_dir=Path(directory))
             supervisor.serial = "emulator-5560"
-            with patch.dict("os.environ", {}, clear=True), patch("scripts.ci_emulator.subprocess.run") as run:
+            with patch.dict("os.environ", {}, clear=True), patch("scripts.ci_emulator.subprocess.run") as run, \
+                 patch.object(supervisor, "run_agent_device_tests") as device_tests:
                 supervisor.run_checks()
+            device_tests.assert_called_once_with()
             self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [300, 1200, 1200])
             self.assertTrue(all(call.kwargs["env"]["ANDROID_SERIAL"] == "emulator-5560"
                                 for call in run.call_args_list))
@@ -232,12 +235,14 @@ class SupervisorStartupTests(unittest.TestCase):
             supervisor = EmulatorSupervisor(sdk=Path(directory), output_dir=Path(directory))
             supervisor.serial = "emulator-5562"
             with patch.dict("os.environ", {"ASHNAZG_BIN": "/bin/ashnazg"}, clear=True), \
-                    patch("scripts.ci_emulator.subprocess.run") as run:
+                    patch("scripts.ci_emulator.subprocess.run") as run, \
+                    patch.object(supervisor, "run_agent_device_tests") as device_tests:
                 run.return_value.stdout = json.dumps({
                     "device_proof": False, "execution_kind": "real_android",
                     "trials": [{"task_id": "android.counter.increment-once", "status": "passed"}],
                 })
                 supervisor.run_checks()
+            device_tests.assert_called_once_with()
             invocation, benchmark, score = run.call_args_list[-3:]
             receipt = str(Path(directory) / "devicepack.json")
             self.assertEqual(benchmark.args[0], [
@@ -258,7 +263,6 @@ class SupervisorStartupTests(unittest.TestCase):
             self.assertTrue(invocation.kwargs["check"])
 
     def test_devicepack_cannot_pass_on_a_claim_or_synthetic_run_alone(self):
-        from scripts.ci_emulator import EmulatorFailure
         with tempfile.TemporaryDirectory() as directory:
             supervisor = EmulatorSupervisor(sdk=Path(directory), output_dir=Path(directory))
             for kind, task, result in [
@@ -270,6 +274,21 @@ class SupervisorStartupTests(unittest.TestCase):
                         "trials": [{"task_id": task, "status": result}]})
                     with self.assertRaises(EmulatorFailure):
                         supervisor.check_devicepack({"ASHNAZG_BIN": "/bin/ashnazg"})
+
+    def test_agent_device_tests_need_an_explicit_pass(self):
+        with tempfile.TemporaryDirectory() as directory:
+            supervisor = EmulatorSupervisor(sdk=Path(directory), output_dir=Path(directory))
+            for output, passed in (("Time: 1.2\n\nOK (4 tests)\n\n", True), ("OK (1 test)\n", True), ("OK (0 tests)\n", False), ("", False),
+                                   ("FAILURES!!!\nTests run: 4,  Failures: 1,  Errors: 0\n", False),
+                                   ("INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0\n", False)):
+                with self.subTest(output=output), patch.object(
+                        supervisor, "_run", return_value=subprocess.CompletedProcess([], 0, output, "")) as run:
+                    if passed:
+                        supervisor.run_agent_device_tests()
+                    else:
+                        with self.assertRaisesRegex(EmulatorFailure, "device tests"):
+                            supervisor.run_agent_device_tests()
+                    self.assertEqual([call.args[0] for call in run.call_args_list], ["install", "install", "shell", "uninstall"])
 
 
 if __name__ == "__main__":
