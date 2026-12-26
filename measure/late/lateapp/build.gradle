@@ -7,10 +7,10 @@ android {
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     lint { checkReleaseBuilds false }
 }
-def compose = providers.gradleProperty("composeVersion").getOrElse("1.7.6")
+def composeVersion = providers.gradleProperty("composeVersion").getOrElse("1.7.6")
 configurations.configureEach {
     resolutionStrategy.eachDependency { d ->
-        if (d.requested.group in ["androidx.compose.ui", "androidx.compose.foundation", "androidx.compose.runtime", "androidx.compose.animation"]) d.useVersion(compose)
+        if (d.requested.group in ["androidx.compose.ui", "androidx.compose.foundation", "androidx.compose.runtime", "androidx.compose.animation"]) d.useVersion(composeVersion)
     }
 }
 kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
