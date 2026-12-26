@@ -1,0 +1,59 @@
+diff --git a/agent-android/agent/src/main/java/dev/ashnazg/agent/RpcServer.java b/agent-android/agent/src/main/java/dev/ashnazg/agent/RpcServer.java
+index 2761561..a1ca084 100644
+--- a/agent-android/agent/src/main/java/dev/ashnazg/agent/RpcServer.java
++++ b/agent-android/agent/src/main/java/dev/ashnazg/agent/RpcServer.java
+@@ -112,6 +112,7 @@ final class RpcServer implements Closeable {
+             try {
+                 try {
+                     JSONObject result;
++                    ui.requestArrived();
+                     synchronized (ui) {
+                         if (shutdown.isStopping())
+                             return hasId ? error(id, -32000, "RPC server is shutting down", failureData(progress)) : null;
+diff --git a/agent-android/agent/src/main/java/dev/ashnazg/agent/UiController.java b/agent-android/agent/src/main/java/dev/ashnazg/agent/UiController.java
+index 859eb8b..6df3b6f 100644
+--- a/agent-android/agent/src/main/java/dev/ashnazg/agent/UiController.java
++++ b/agent-android/agent/src/main/java/dev/ashnazg/agent/UiController.java
+@@ -55,6 +55,9 @@ final class UiController {
+     private final AtomicLong windowEventGeneration = new AtomicLong();
+     private final ExposureLedger exposure = new ExposureLedger();
+     private final AtomicLong nextFrameId = new AtomicLong();
++    private final AtomicLong requests = new AtomicLong();
++    private final java.util.concurrent.ScheduledExecutorService watcher =
++            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "ashnazg-watch"); t.setDaemon(true); return t; });
+     private final LinkedHashMap<Integer, SnapshotState> history = new LinkedHashMap<Integer, SnapshotState>() {
+         @Override protected boolean removeEldestEntry(Map.Entry<Integer, SnapshotState> eldest) { return size() > 8; }
+     };
+@@ -374,6 +377,7 @@ final class UiController {
+         if (postcondition != null) response.put("postcondition", postcondition);
+         afterPhase.close();
+         if (trace != null) response.put("trace", trace.toJson());
++        if (navigationDeadline[0] != 0 && settled) watchAfterNavigation();
+         if (settled && outcome == DispatchOutcome.ACCEPTED &&
+                 (postcondition == null || postcondition.optBoolean("matched"))) display.settled();
+         return response;
+@@ -1401,7 +1405,24 @@ final class UiController {
+         return "view";
+     }
+ 
++    void requestArrived() { requests.incrementAndGet(); }
++
++    /** Keeps sampling for up to 2 s after a navigation; any request or window event ends it. */
++    private void watchAfterNavigation() {
++        long request = requests.get(), generation = windowEventGeneration.get();
++        long until = SystemClock.elapsedRealtime() + 2000;
++        watcher.scheduleWithFixedDelay(() -> {
++            synchronized (this) {
++                if (requests.get() != request || windowEventGeneration.get() != generation
++                        || SystemClock.elapsedRealtime() >= until)
++                    throw new java.util.concurrent.CancellationException();
++                navigationState();
++            }
++        }, 0, 40, java.util.concurrent.TimeUnit.MILLISECONDS);
++    }
++
+     synchronized void close() {
++        watcher.shutdownNow();
+         logSource.close();
+         try { if (logPipe != null) logPipe.close(); } catch (Exception ignored) { }
+         if (logThread != null) logThread.interrupt();

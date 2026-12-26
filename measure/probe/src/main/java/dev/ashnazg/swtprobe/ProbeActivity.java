@@ -91,7 +91,7 @@ public final class ProbeActivity extends Activity {
         root.addView(depth);
         ScrollView scroll = new ScrollView(this);
         LinearLayout rows = new LinearLayout(this); rows.setOrientation(LinearLayout.VERTICAL);
-        for (int i = 0; i < 30; i++) {
+        for (int i = 0, count = number("rows", 30); i < count; i++) {
             TextView row = new TextView(this); row.setText("Row " + i); row.setPadding(0, 30, 0, 30); rows.addView(row);
         }
         scroll.addView(rows);
