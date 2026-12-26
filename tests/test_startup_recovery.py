@@ -23,7 +23,7 @@ class StartupRecoveryTests(unittest.TestCase):
         def diagnostics(**kwargs):
             if diagnostic_skipped:
                 s.receipt['diagnostics_skipped'] = 'startup recovery reserved remaining time'
-        with patch.object(s, '_preflight'), patch.object(s, '_check_endpoint'), patch.object(s, '_launch_container', side_effect=launch), \
+        with patch.object(s, '_preflight'), patch.object(s, '_check_endpoint'), patch.object(s, '_pull_image'), patch.object(s, '_launch_container', side_effect=launch), \
              patch.object(s, '_wait_ready', side_effect=failures), patch.object(s, '_collect_diagnostics', side_effect=diagnostics), \
              patch.object(s, '_cleanup', side_effect=cleanup) as clean, patch.object(s, '_sample_resources'), \
              patch.object(s, '_run_child', return_value=host_code) as host:
@@ -89,7 +89,7 @@ class StartupRecoveryTests(unittest.TestCase):
                 seen.append(s.deadline)
                 if len(seen) == 1: raise self.timeout()
             started = redroid.time.monotonic()
-            with patch.object(s, '_preflight'), patch.object(s, '_launch_container'), \
+            with patch.object(s, '_preflight'), patch.object(s, '_pull_image'), patch.object(s, '_launch_container'), \
                  patch.object(s, '_wait_ready', side_effect=ready), patch.object(s, '_check_endpoint'), \
                  patch.object(s, '_cleanup'), patch.object(s, '_collect_diagnostics'), \
                  patch.object(s, '_sample_resources'), patch.object(s, '_run_child', return_value=0):

@@ -451,6 +451,6 @@ mod tests {
             (launch.adb_port, launch.agent_port, launch.install_port),
             (15555, 7777, 17778)
         );
-        assert_eq!(launch.startup_timeout_secs, 300);
+        assert_eq!(launch.startup_timeout_secs, 1800);
     }
 }

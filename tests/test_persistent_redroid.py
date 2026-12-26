@@ -69,7 +69,7 @@ class PersistentRedroidTests(unittest.TestCase):
     def test_failed_boot_releases_lock_and_records_failed_phase(self):
         with tempfile.TemporaryDirectory() as temp:
             s = self.supervisor(temp)
-            with patch.object(s, '_preflight'), patch.object(s, '_check_endpoint'), patch.object(s, '_launch_container'), \
+            with patch.object(s, '_preflight'), patch.object(s, '_check_endpoint'), patch.object(s, '_pull_image'), patch.object(s, '_launch_container'), \
                  patch.object(s, '_wait_ready', side_effect=redroid.RedroidError('boot timed out')), \
                  patch.object(s, '_command', return_value=redroid.CommandResult(0, '')):
                 self.assertEqual(s.run(['unused-command']), 1)
