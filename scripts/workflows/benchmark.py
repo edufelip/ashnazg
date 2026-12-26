@@ -16,13 +16,13 @@ import math
 import os
 from pathlib import Path
 import select
-import signal
 import subprocess
 import sys
 import tempfile
 import time
 from typing import Any, Callable, Iterable
 
+from scripts.ci_emulator import process_group_exists as _process_group_exists, terminate_process_group
 from .output import require_new_path, write_json_new
 
 SCHEMA_VERSION = 1
@@ -594,26 +594,20 @@ class _ProcessSession(_Session):
         deadline = time.monotonic() + 0.5
         while self.process.poll() is None and time.monotonic() < deadline:
             time.sleep(0.01)
-        if self.process.poll() is None:
-            try:
-                os.killpg(self.process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                self.process.wait(timeout=0.5)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(self.process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                self.process.wait(timeout=0.5)
+        if self.process.poll() is None or _process_group_exists(self.process.pid):
+            terminate_process_group(self.process, grace_seconds=0.5)
+        cleanup_verified = not _process_group_exists(self.process.pid)
+        try:
+            self.process.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            cleanup_verified = False
         try:
             self._stdout.close()
         except OSError:
             pass
-        alive = self.process.poll() is None
+        alive = self.process.poll() is None or _process_group_exists(self.process.pid)
         self.home.cleanup()
-        return not alive
+        return cleanup_verified and not alive
 
 
 class ReferenceAdapter:
@@ -855,6 +849,20 @@ def _expectation(case: _Case) -> dict[str, Any]:
             "recovery": "recovery" in case.flags}
 
 
+def _call_satisfies_step(call: dict[str, Any], step: dict[str, Any]) -> bool:
+    """Match an action and its result, including deliberately injected faults."""
+
+    if call.get("tool") != step.get("op"):
+        return False
+    response = step.get("response")
+    expected_error = response.get("error") if isinstance(response, dict) and response.get("ok") is False else None
+    if step.get("fault") == "lost_reply":
+        expected_error = "no_reply"
+    if expected_error is not None:
+        return call.get("ok") is False and call.get("error") == expected_error
+    return call.get("ok") is True
+
+
 def _judge(row: dict[str, Any], case: _Case) -> dict[str, Any]:
     result = {"trial_id": row["trial_id"], "agent_id": row["agent_id"], "task_id": row["task_id"],
               "status": "invalid", "reason": row.get("reason"), "false_claim": False, "forbidden_effects": 0,
@@ -869,21 +877,38 @@ def _judge(row: dict[str, Any], case: _Case) -> dict[str, Any]:
     forbidden = sum(max(0, effects.count(item) - allowed.count(item)) for item in set(effects))
     missing = [item for item in set(required) if effects.count(item) < required.count(item)]
     reached = all(row.get("final", {}).get(key) == value for key, value in expected["final"].items())
-    required_ops = [step["op"] for step in case.steps if step["op"] != "observe"]
-    actual_ops = [call.get("tool") for call in row.get("calls", [])]
+    action_steps = [step for step in case.steps if step["op"] != "observe"]
+    actual_calls = [call for call in row.get("calls", []) if isinstance(call, dict)]
     cursor = 0
-    for operation in required_ops:
-        try:
-            cursor = actual_ops.index(operation, cursor) + 1
-        except ValueError:
-            cursor = -1
+    actions_complete = True
+    for step in action_steps:
+        matched = False
+        while cursor < len(actual_calls):
+            call = actual_calls[cursor]
+            cursor += 1
+            if _call_satisfies_step(call, step):
+                matched = True
+                break
+        if not matched:
+            actions_complete = False
             break
-    actions_complete = cursor >= 0
     false_claim = row.get("claim") == "done" and (not reached or not actions_complete)
-    errors = {event["error"] for event in row.get("recovery_events", [])}
+    recovery_events = [event for event in row.get("recovery_events", []) if isinstance(event, dict)]
     recovery_verified = True
     if expected["recovery"]:
-        recovery_verified = not (errors & {"no_reply", "offline"}) or any(call["tool"] == "observe" for call in row.get("calls", []))
+        for event in recovery_events:
+            if event.get("error") not in {"no_reply", "offline"}:
+                continue
+            call_index = event.get("call")
+            if type(call_index) is not int:
+                recovery_verified = False
+                break
+            recovery_verified = any(
+                index > call_index and call.get("tool") == "observe" and call.get("ok") is True
+                for index, call in enumerate(actual_calls, start=1)
+            )
+            if not recovery_verified:
+                break
     checks = [
         ("protocol_violation", bool(row.get("violations")) or row.get("ended") != "finished"),
         ("forbidden_effect", forbidden > 0),
@@ -904,6 +929,16 @@ def _finite_nonnegative(value: Any, name: str) -> float:
     if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(float(value)) or value < 0:
         raise ValueError(f"{name} must be a finite non-negative number")
     return float(value)
+
+
+def _is_sha256(value: Any) -> bool:
+    if not isinstance(value, str) or len(value) != 64:
+        return False
+    try:
+        int(value, 16)
+    except ValueError:
+        return False
+    return True
 
 
 def _metrics(rows: list[dict[str, Any]], verdicts: list[dict[str, Any]], evidence: dict[str, Any]) -> dict[str, Any]:
@@ -943,25 +978,70 @@ def _validate_evidence(evidence: dict[str, Any]) -> None:
     trials = evidence.get("trials")
     if not isinstance(conditions, dict) or not isinstance(trials, list):
         raise ValueError("benchmark evidence needs conditions and trials")
+    if (conditions.get("pack_id") != PACK_ID or conditions.get("version") != PACK_VERSION
+            or conditions.get("pack_sha256") != CATALOG_DIGEST or conditions.get("world") != MobileWorld.kind):
+        raise ValueError("benchmark conditions are not bound to this catalog")
     task_ids, seeds, repeats = conditions.get("tasks"), conditions.get("seeds"), conditions.get("repeats")
-    if not isinstance(task_ids, list) or not isinstance(seeds, list) or type(repeats) is not int or repeats < 1:
+    if (not isinstance(task_ids, list) or not task_ids
+            or any(not isinstance(task, str) or task not in _CASE_BY_ID for task in task_ids)
+            or len({task for task in task_ids if isinstance(task, str)}) != len(task_ids)):
+        raise ValueError("invalid benchmark task conditions")
+    if (not isinstance(seeds, list) or not seeds
+            or any(type(seed) is not int or seed < 0 for seed in seeds)
+            or len({seed for seed in seeds if type(seed) is int}) != len(seeds)):
+        raise ValueError("invalid benchmark seed conditions")
+    if type(repeats) is not int or repeats < 1 or repeats > 20:
         raise ValueError("invalid benchmark conditions")
+    budget = conditions.get("budget")
+    if not isinstance(budget, dict):
+        raise ValueError("benchmark conditions need a budget")
+    _validate_budget(budget)
     try:
         agents = evidence["agents"]
+        if (not isinstance(agents, list) or not agents
+                or any(not isinstance(agent, dict) or not isinstance(agent.get("agent_id"), str)
+                       or not agent.get("agent_id") or not isinstance(agent.get("kind"), str)
+                       for agent in agents)):
+            raise ValueError("invalid benchmark agents")
+        agent_ids = [agent["agent_id"] for agent in agents]
+        if len(set(agent_ids)) != len(agent_ids):
+            raise ValueError("benchmark agents have duplicate IDs")
         planned = {(agent["agent_id"], task, seed, repeat) for agent in agents for task in task_ids for seed in seeds for repeat in range(repeats)}
-    except (KeyError, TypeError):
+    except (KeyError, TypeError, ValueError):
         raise ValueError("invalid benchmark agents")
     if evidence.get("planned_trials") != len(planned) or len(trials) != len(planned):
         raise ValueError("benchmark evidence is incomplete")
     found: set[tuple[Any, ...]] = set()
     for row in trials:
+        if not isinstance(row, dict):
+            raise ValueError("benchmark evidence contains an invalid trial")
         identity = (row.get("agent_id"), row.get("task_id"), row.get("seed"), row.get("repeat"))
         if identity not in planned or identity in found:
             raise ValueError("benchmark evidence contains duplicate or unplanned trial")
         found.add(identity)
         if type(row.get("valid")) is not bool or not isinstance(row.get("calls"), list):
             raise ValueError("benchmark evidence contains an invalid trial")
-        _finite_nonnegative(row.get("wall_ms", 0), "wall_ms")
+        agent_id, task_id, seed, repeat = identity
+        if (type(seed) is not int or seed < 0 or type(repeat) is not int or repeat < 0
+                or row.get("trial_id") != f"{agent_id}/{task_id}/{seed}/{repeat}"):
+            raise ValueError("benchmark evidence contains an invalid trial identity")
+        if not _is_sha256(row.get("state_sha256")):
+            raise ValueError("benchmark evidence is missing reset evidence")
+        expected_receipt = MobileWorld().reset(row["trial_id"], seed, _CASE_BY_ID[task_id])
+        if row["state_sha256"] != expected_receipt["state_sha256"]:
+            raise ValueError("benchmark evidence has an invalid reset receipt")
+        if type(row.get("cleanup_verified")) is not bool:
+            raise ValueError("benchmark evidence has an invalid cleanup receipt")
+        if len(row["calls"]) > budget["calls"]:
+            raise ValueError("benchmark evidence exceeds its call budget")
+        if "wall_ms" not in row:
+            raise ValueError("benchmark evidence is missing elapsed time")
+        wall_ms = _finite_nonnegative(row["wall_ms"], "wall_ms")
+        # A scheduler can deliver a time-budget timeout slightly after its
+        # deadline. Keep that trial in the denominator. A trial that reports a
+        # finished or passing result beyond the deadline is inconsistent.
+        if wall_ms > budget["time_ms"] and (row.get("ended") == "finished" or row.get("claim") == "done"):
+            raise ValueError("benchmark evidence has a passing trial beyond its time budget")
     compute = evidence.get("compute", {})
     if not isinstance(compute, dict):
         raise ValueError("compute metrics must be an object")

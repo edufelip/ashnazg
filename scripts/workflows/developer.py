@@ -342,17 +342,17 @@ def _execute(argv: list[str], root: Path, timeout: int) -> dict[str, Any]:
         status = "failed" if timed_out or returncode != 0 or not cleanup_verified else "passed"
         reason = ("timed_out" if timed_out else "process_group_survived" if not cleanup_verified
                   else None if status == "passed" else "command_failed")
-        output = capture.text() if capture is not None else ""
+        capture.thread.join(2.0)
+        output = capture.text() if not capture.thread.is_alive() else ""
     except (OSError, subprocess.SubprocessError) as error:
         output, status, reason, returncode = "", "failed", type(error).__name__, None
         cleanup_verified = process is None or not process_group_exists(process.pid)
     finally:
-        if capture is not None:
-            capture.thread.join(2.0)
-            try:
-                process.stdout.close() if process is not None and process.stdout is not None else None
-            except OSError:
-                pass
+        if process is not None:
+            if process.poll() is None or process_group_exists(process.pid):
+                terminate_process_group(process, grace_seconds=1.0)
+            if process.stdout is not None and (capture is None or not capture.thread.is_alive()):
+                process.stdout.close()
     return {"status": status, "reason": reason, "returncode": returncode,
             "duration_ms": round((time.monotonic() - started) * 1000),
             "output_tail": withhold_lines(output)[-MAX_OUTPUT_TAIL:],

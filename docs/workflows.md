@@ -76,12 +76,12 @@ The first command ranks the eligible candidates in a local evidence file. Inspec
 "$bin" workflow fork "$out/seed" --name accepted --seed 7 --output "$out/accepted"
 "$bin" workflow fork "$out/seed" --name declined --seed 8 --output "$out/declined"
 "$bin" workflow explore "$p/explore-fixture.json" --goal Results --budget 8
-"$bin" workflow replay tests/fixtures/experience/failing-case.json
+"$bin" workflow replay examples/workflows/replay-failure.json
 "$bin" workflow diagnose --recording "$p/diagnose-api-failure" --format text
 "$bin" workflow diagnose --request "$p/diagnose-source-map.json"
 ```
 
-Checkpoint and fork work on disposable mock state. They cannot roll back external writes or capture VM memory. Replay returns a successful command status when it reproduces the expected failure. The underlying case remains failed. Diagnosis accepts recorded events and may produce hypotheses and a local bisect plan. It never checks out another commit. Inspect the evidence and confidence before assigning a cause.
+Checkpoint and fork work on disposable mock state. They cannot roll back external writes or capture VM memory. Replay starts with a fresh fixture for each attempt. It follows the allowed taps, checks earlier assertions, then verifies that the target control really is missing or hidden on the declared screen. A successful command means it reproduced that failure twice. The underlying case remains failed. Diagnosis accepts recorded events and may produce hypotheses and a local bisect plan. It never checks out another commit. Inspect the evidence and confidence before assigning a cause.
 
 Live exploration uses a separate [Android plan](experience.md#explore-a-live-android-fixture). Supply `--live`, the trusted `--ashnazg` path, `--session-id`, `--generation`, `--owner-id` and `--proof-file` for the existing lease. Start with a zero tap budget. Never allow destructive taps in the plan.
 

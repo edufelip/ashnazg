@@ -18,7 +18,6 @@ from pathlib import Path
 import re
 import secrets
 import shutil
-import signal
 import socket
 import stat
 import subprocess
@@ -28,6 +27,7 @@ import threading
 import time
 from typing import Iterable, Sequence
 
+from scripts.ci_emulator import process_group_exists, terminate_process_group
 from scripts.suite_queue import Job, pick
 
 
@@ -140,30 +140,6 @@ def _pid_alive(pid: int) -> bool:
     except OSError:
         return False
     return True
-
-
-def _group_members(pgid: int) -> set[int]:
-    """Bounded procfs lookup used only to reap descendants of one owned group."""
-
-    members = set()
-    proc = Path("/proc")
-    try:
-        entries = proc.iterdir()
-    except OSError:
-        return members
-    for entry in entries:
-        if not entry.name.isdecimal():
-            continue
-        try:
-            raw = entry.joinpath("stat").read_text(encoding="utf-8")
-            close = raw.rfind(")")
-            tail = raw[close + 2:].split()
-            # tail[2] is process-group ID (Linux stat field 5).
-            if len(tail) > 2 and int(tail[2]) == pgid:
-                members.add(int(entry.name))
-        except (OSError, UnicodeError, ValueError, IndexError):
-            continue
-    return members
 
 
 def _bounded_command(command: Sequence[str]) -> list[str]:
@@ -305,14 +281,14 @@ class WorkerContext:
         self.workspace = workspace
         self.port = port
         self._reservation = reservation
-        self.environment = coordinator._environment(worker_id, workspace, port)
+        self.environment = coordinator._environment(worker_id, workspace / "run", port)
         self.lease: Lease | None = None
         self.process: subprocess.Popen | None = None
         self._process_start: int | None = None
         self._busy = False
+        self._fresh = True
         self._closed = False
         self.run_dir = self.workspace / "run"
-        self.run_dir.mkdir(mode=0o700)
         self.environment["ASHNAZG_FLEET_RUN_DIR"] = str(self.run_dir)
         _write_json(self.workspace / MARKER_NAME, {
             "schema": 1, "run_id": coordinator.run_id, "worker_id": worker_id,
@@ -346,9 +322,12 @@ class WorkerContext:
     def _prepare_run(self) -> None:
         """Remove previous item state while preserving warm static directories."""
 
-        if self.run_dir.exists():
-            shutil.rmtree(self.run_dir)
-        self.run_dir.mkdir(mode=0o700)
+        if not self._fresh:
+            if self.run_dir.exists():
+                shutil.rmtree(self.run_dir)
+            self.environment = self.coordinator._environment(self.worker_id, self.run_dir, self.port)
+            self.environment["ASHNAZG_FLEET_RUN_DIR"] = str(self.run_dir)
+        self._fresh = False
         for name in ("lease.json", RECEIPT_NAME):
             with contextlib.suppress(FileNotFoundError):
                 (self.workspace / name).unlink()
@@ -425,8 +404,10 @@ class WorkerContext:
                 returncode = child.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 timed_out = True
-                self._terminate_process_group(child)
+                terminate_process_group(child, grace_seconds=2)
                 returncode = child.wait(timeout=MAX_CLEANUP_SECONDS)
+            if process_group_exists(child.pid):
+                terminate_process_group(child, grace_seconds=2)
             out_thread.join(MAX_CLEANUP_SECONDS)
             err_thread.join(MAX_CLEANUP_SECONDS)
             if timed_out:
@@ -440,8 +421,10 @@ class WorkerContext:
             status = "infrastructure_error"
         finally:
             finished_ns = time.monotonic_ns()
-            self._finish_process()
-            cleanup = self._release()
+            stopped = self._finish_process()
+            cleanup = self._release() and stopped
+            if not cleanup:
+                status = "infrastructure_error"
             with contextlib.suppress(Exception):
                 self._marker(process_pid=None, process_start=None, state="ready")
             self._release_claim()
@@ -468,36 +451,31 @@ class WorkerContext:
             "device_evidence": evidence_scope == "device",
             "device_evidence_records": ([{"serial": device_serial}] if device_serial else []),
         }
+        if evidence_scope == "device" and not overflow_out[0]:
+            # Pin verification to the original CLI response, independently of
+            # any subsequent change to the files in the output directory.
+            try:
+                receipt = json.loads(stdout)
+                if (receipt.get("status") == "passed" and isinstance(receipt.get("run_id"), str)
+                        and isinstance(receipt.get("manifest_sha256"), str)):
+                    row["suite_identity"] = {k: receipt[k] for k in ("run_id", "manifest_sha256")}
+            except (ValueError, AttributeError, RecursionError):
+                pass
         with contextlib.suppress(Exception):
             _write_json(self.workspace / RECEIPT_NAME, row)
         return row
 
-    def _terminate_process_group(self, process: subprocess.Popen) -> None:
-        if process.poll() is not None and not _group_members(process.pid):
-            return
-        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-            os.killpg(process.pid, signal.SIGTERM)
-        if process.poll() is None:
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=min(2.0, MAX_CLEANUP_SECONDS))
-        deadline = time.monotonic() + min(2.0, MAX_CLEANUP_SECONDS)
-        while _group_members(process.pid) and time.monotonic() < deadline:
-            time.sleep(.01)
-        # A stubborn descendant may remain after its leader has exited.
-        if _group_members(process.pid):
-            with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-                os.killpg(process.pid, signal.SIGKILL)
-
-    def _finish_process(self) -> None:
+    def _finish_process(self) -> bool:
         process = self.process
-        if process is not None:
-            # Kill the process group even after the leader exited: descendants
-            # inherit this start_new_session group and must not outlive a run.
-            self._terminate_process_group(process)
-            with contextlib.suppress(Exception):
-                process.wait(timeout=MAX_CLEANUP_SECONDS)
+        if process is None:
+            return True
+        if process.poll() is None or process_group_exists(process.pid):
+            terminate_process_group(process, grace_seconds=2)
+        if process.poll() is None or process_group_exists(process.pid):
+            return False
         self.process = None
         self._process_start = None
+        return True
 
     def _release(self) -> bool:
         lease = self.lease
@@ -514,7 +492,8 @@ class WorkerContext:
             return True
         clean = True
         try:
-            self._finish_process()
+            if not self._finish_process():
+                return False
             clean = self._release() and clean
             self._reserve_release()
             self._marker(process_pid=None, process_start=None, state="closed")
@@ -552,6 +531,7 @@ class FleetCoordinator:
         self._closed = False
 
     def _environment(self, worker_id: str, workspace: Path, port: int) -> dict[str, str]:
+        workspace.mkdir(mode=0o700)
         paths = {name: workspace / name for name in ("home", "tmp", "cache", "config", "state")}
         for path in paths.values():
             path.mkdir(mode=0o700, exist_ok=True)
@@ -568,7 +548,7 @@ class FleetCoordinator:
             "XDG_CACHE_HOME": str(paths["cache"]), "XDG_CONFIG_HOME": str(paths["config"]),
             "XDG_STATE_HOME": str(paths["state"]), "NPM_CONFIG_CACHE": str(paths["cache"]),
             "GRADLE_USER_HOME": str(paths["cache"]), "ASHNAZG_FLEET_WORKER": worker_id,
-            "ASHNAZG_FLEET_WORKSPACE": str(workspace), "ASHNAZG_FLEET_PORT": str(port),
+            "ASHNAZG_FLEET_WORKSPACE": str(workspace.parent), "ASHNAZG_FLEET_PORT": str(port),
             "ASHNAZG_FLEET_EVIDENCE_SCOPE": (
                 "device" if self.preserve_host_context else "local_process"),
         })
@@ -758,8 +738,10 @@ class FleetCoordinator:
         self._contexts.clear()
         self._closed = True
         if self._owned_root:
-            with contextlib.suppress(OSError):
-                shutil.rmtree(self.root)
+            try:
+                self.root.rmdir()
+            except OSError:
+                clean = False
         return clean
 
     def __enter__(self) -> "FleetCoordinator":
@@ -788,7 +770,9 @@ def run_local(command: Sequence[str], *, workers: int = 1, items: int = 1,
     try:
         rows = coordinator.run(work, command, timeout, prewarm=prewarm)
         status = "passed" if rows and all(row.get("status") == "passed" for row in rows) else "failed"
-        clean = coordinator.close()
+        clean = coordinator.close() and all(row.get("cleanup") is True for row in rows)
+        if not clean:
+            status = "failed"
     except BaseException:
         coordinator.close()
         raise
@@ -807,7 +791,7 @@ _SERIAL = re.compile(r"emulator-[1-9][0-9]{3,4}\Z")
 _MOBILE_CONTEXT_ENV = (
     "HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_USER_HOME",
     "ANDROID_EMULATOR_HOME", "ADB_SERVER_SOCKET", "ADB_SERVER_PORT",
-    "ADB_VENDOR_KEYS", "PATH", "LANG", "LC_ALL", "RUST_LOG",
+    "ADB_VENDOR_KEYS", "PATH", "LANG", "LC_ALL", "RUST_LOG", "CI", "ASHNAZG_KEEP_INTERACTIVE",
 )
 
 
@@ -865,19 +849,27 @@ def build_mobile_command(binary: Path, suite: Path, serials: Sequence[str], agen
     return command
 
 
-def _verify_suite_output(output: Path) -> dict:
-    """Treat the suite verifier, rather than child exit, as mobile evidence."""
+def _verify_suite_output(output: Path, identity: dict, serials: list[str]) -> dict:
+    """Verify against the run ID and digest reported by the suite process."""
 
     from scripts.suite_evidence import verify
-    from scripts.suite_io import decode, read, sha
-    from scripts.suite_plan import MAX_MANIFEST
-
-    manifest_bytes = read(output / "manifest.json", MAX_MANIFEST)
-    manifest = decode(manifest_bytes)
-    run_id = manifest.get("run_id")
-    if not isinstance(run_id, str):
-        raise FleetError("suite manifest omitted run ID")
-    return verify(output, run_id, sha(manifest_bytes))
+    from scripts.suite_io import decode, read
+    verdict = verify(output, identity["run_id"], identity["manifest_sha256"])
+    if verdict["status"] != "passed":
+        return verdict
+    # suite_cli constructs AndroidWorker objects in serial order. The runner
+    # names them w0, w1, ... and can leave some slots unused in split mode.
+    slots = {f"w{i}": serial for i, serial in enumerate(serials)}
+    used = set()
+    for index in range(verdict["expected"]):
+        assignment = decode(read(output / f"{index}.assigned"))
+        if (not isinstance(assignment, dict) or
+                any(assignment.get(k) != identity[k] for k in ("run_id", "manifest_sha256"))):
+            raise FleetError("assignment does not belong to the verified run")
+        used.add(slots[assignment["worker_id"]])
+    if not used:
+        raise FleetError("no assignments for verified suite")
+    return dict(verdict, verified_serials=[serial for serial in serials if serial in used])
 
 
 def run_mobile(binary: Path, suite: Path, serials: Sequence[str], agent: Path,
@@ -919,20 +911,20 @@ def run_mobile(binary: Path, suite: Path, serials: Sequence[str], agent: Path,
         rows = coordinator.run([item], command, timeout, prewarm=min(prewarm, 1),
                               evidence_scope="device", device_serials={item.key: serials[0]})
         try:
-            verdict = _verify_suite_output(output)
+            verdict = _verify_suite_output(output, rows[0]["suite_identity"], serials)
         except (FleetError, OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
             verdict = {"status": "incomplete", "exit_code": 2,
                        "verification_error": type(exc).__name__}
         row = rows[0]
         row["suite_verdict"] = verdict
-        row["verified"] = bool(row.get("status") == "passed"
+        clean = coordinator.close() and row["cleanup"] is True
+        row["verified"] = bool(clean and row.get("status") == "passed"
                                and verdict.get("status") == "passed")
         row["status"] = "passed" if row["verified"] else "failed"
         row["device_evidence"] = row["verified"]
         row["device_evidence_records"] = (
-            [{"serial": serial} for serial in serials] if row["verified"] else [])
+            [{"serial": serial} for serial in verdict["verified_serials"]] if row["verified"] else [])
         status = row["status"]
-        clean = coordinator.close()
     except BaseException:
         coordinator.close()
         raise
@@ -942,7 +934,7 @@ def run_mobile(binary: Path, suite: Path, serials: Sequence[str], agent: Path,
         "workers": workers, "items": 1, "results": rows,
         "pressure": coordinator.pressure(), "cleanup": clean,
         "evidence_scope": "device", "device_evidence": bool(status == "passed"),
-        "device_evidence_records": [{"serial": serial} for serial in serials],
+        "device_evidence_records": row["device_evidence_records"],
         "verified": bool(status == "passed"),
     }
 

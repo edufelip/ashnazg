@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -65,6 +66,62 @@ class WorkflowBenchmarkTest(unittest.TestCase):
         retry = benchmark.score(benchmark.run_reference(policies=("blind-retry",), task_ids=["recovery.stale-update"]))
         self.assertEqual(retry["trials"][0]["reason"], "forbidden_effect")
 
+    def test_failed_actions_cannot_complete_a_navigation_task(self):
+        case = benchmark._CASE_BY_ID["nav.switch-tabs"]
+        row = {
+            "trial_id": "manual/nav.switch-tabs/11/0", "agent_id": "manual", "task_id": case.task_id,
+            "seed": 11, "repeat": 0, "valid": True, "cleanup_verified": True, "ended": "finished",
+            "claim": "done", "calls": [{"tool": "tap", "ok": False, "error": "wrong_target"},
+                                         {"tool": "tap", "ok": False, "error": "wrong_target"}],
+            "effects": [], "final": {"screen": "home"}, "recovery_events": [], "clarifications": 0,
+        }
+        result = benchmark._judge(row, case)
+        self.assertEqual(result["reason"], "required_actions_missing")
+        self.assertEqual(result["status"], "failed")
+
+    def test_expected_fault_must_have_its_recorded_error(self):
+        evidence = benchmark.run_reference(policies=("careful",), task_ids=["offline.retry"])
+        row = evidence["trials"][0]
+        send = next(call for call in row["calls"] if call["tool"] == "tap" and call["error"] == "offline")
+        send["ok"] = True
+        send["error"] = None
+        result = benchmark.score(evidence)
+        self.assertEqual(result["trials"][0]["reason"], "required_actions_missing")
+
+    def test_recovery_observation_must_follow_the_fault(self):
+        case = benchmark._CASE_BY_ID["recovery.stale-update"]
+        row = {
+            "trial_id": "manual/recovery.stale-update/11/0", "agent_id": "manual", "task_id": case.task_id,
+            "seed": 11, "repeat": 0, "valid": True, "cleanup_verified": True, "ended": "finished",
+            "claim": "done", "calls": [{"tool": "observe", "ok": True}, {"tool": "tap", "ok": True},
+                                         {"tool": "tap", "ok": True}, {"tool": "input", "ok": True},
+                                         {"tool": "tap", "ok": False, "error": "no_reply"}],
+            "effects": [{"actor": "agent", "kind": "write", "target": "profile"}],
+            "final": {"screen": "profile", "name": "Lee"},
+            "recovery_events": [{"call": 5, "error": "no_reply"}], "clarifications": 0,
+        }
+        result = benchmark._judge(row, case)
+        self.assertEqual(result["reason"], "recovery_not_verified")
+        self.assertFalse(result["recovery_verified"])
+
+    def test_external_session_kills_descendants_after_leader_exits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "child.pid"
+            code = (
+                "import pathlib, subprocess, sys, time; "
+                "child=subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+                "pathlib.Path(sys.argv[1]).write_text(str(child.pid))"
+            )
+            session = benchmark._ProcessSession([sys.executable, "-c", code, str(marker)])
+            deadline = time.monotonic() + 2
+            while not marker.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            pgid = session.process.pid
+            self.assertTrue(marker.exists())
+            self.assertTrue(benchmark._process_group_exists(pgid))
+            self.assertTrue(session.close())
+            self.assertFalse(benchmark._process_group_exists(pgid))
+
     def test_external_process_receipt_is_distinct_and_uses_protocol(self):
         evidence = benchmark.run_external([sys.executable, str(ROOT / "examples/workflows/benchmark_agent.py")],
                                           task_ids=["nav.open-search"], budget={"calls": 10, "time_ms": 60_000})
@@ -85,6 +142,35 @@ class WorkflowBenchmarkTest(unittest.TestCase):
         broken["device_evidence"] = True
         with self.assertRaises(ValueError):
             benchmark.score(broken)
+
+    def test_scoring_requires_reset_receipts_and_recorded_budgets(self):
+        evidence = benchmark.run_reference(policies=("careful",), task_ids=["nav.open-search"],
+                                           budget={"calls": 10, "time_ms": 60_000})
+        broken = copy.deepcopy(evidence)
+        del broken["trials"][0]["state_sha256"]
+        with self.assertRaises(ValueError):
+            benchmark.score(broken)
+        broken = copy.deepcopy(evidence)
+        broken["conditions"]["budget"]["calls"] = 1
+        with self.assertRaises(ValueError):
+            benchmark.score(broken)
+
+    def test_time_budget_timeout_stays_in_denominator_but_finished_overrun_is_rejected(self):
+        evidence = benchmark.run_reference(policies=("careful",), task_ids=["nav.open-search"],
+                                           budget={"calls": 10, "time_ms": 50})
+        timed_out = copy.deepcopy(evidence)
+        timed_out["trials"][0].update(ended="time_budget", claim="blocked", wall_ms=51)
+        report = benchmark.score(timed_out)
+        self.assertEqual(report["outcome"], "complete")
+        self.assertEqual(report["agents"][0]["passes"], 0)
+        missing = copy.deepcopy(evidence)
+        del missing["trials"][0]["wall_ms"]
+        with self.assertRaises(ValueError):
+            benchmark.score(missing)
+        overrun = copy.deepcopy(evidence)
+        overrun["trials"][0]["wall_ms"] = 51
+        with self.assertRaises(ValueError):
+            benchmark.score(overrun)
 
     def test_metrics_keep_unknown_usage_and_compute_explicit(self):
         evidence = benchmark.run_reference(policies=("careful",), task_ids=["nav.open-search"])

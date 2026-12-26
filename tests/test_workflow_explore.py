@@ -17,7 +17,8 @@ from scripts.workflows import explore
 ROOT = Path(__file__).parents[1]
 EXAMPLE_FIXTURE = ROOT / "examples/workflows/explore-fixture.json"
 EXAMPLE_STATE = ROOT / "examples/workflows/explore-seed/state.json"
-FAILURE = ROOT / "tests/fixtures/experience/failing-case.json"
+FAILURE = ROOT / "examples/workflows/replay-failure.json"
+LEGACY_FAILURE = ROOT / "tests/fixtures/experience/failing-case.json"
 
 
 class WorkflowExploreTests(unittest.TestCase):
@@ -99,7 +100,7 @@ class WorkflowExploreTests(unittest.TestCase):
         self.assertEqual(result["command_status"], "passed")
         self.assertFalse(result["false_positive"])
         self.assertEqual(result["reproductions"], 2)
-        self.assertEqual([step["id"] for step in result["flow"]["steps"]], ["original-failure"])
+        self.assertEqual([step["id"] for step in result["flow"]["steps"]], ["enter", "submit", "original-failure"])
         self.assertFalse(result["live_backend"])
         self.assertEqual(result["network_calls"], 0)
 
@@ -121,6 +122,61 @@ class WorkflowExploreTests(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIsNone(value)
             self.assertIn("--live requires", error)
+
+    def test_repaired_fixture_does_not_reproduce_a_declared_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            case = json.loads(FAILURE.read_text())
+            case["fixture"]["screens"]["Results"][1]["visible"] = True
+            path = Path(directory) / "repaired.json"
+            path.write_text(json.dumps(case))
+            report = explore.replay_failure(path)
+            self.assertEqual(report["reproductions"], 0)
+            self.assertEqual(report["command_status"], "inconclusive")
+
+    def test_replay_requires_an_observed_failure_declaration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            case = json.loads(FAILURE.read_text(encoding="utf-8"))
+            case.pop("failure")
+            missing = root / "missing.json"
+            missing.write_text(json.dumps(case), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "observed failure"):
+                explore.replay_failure(missing)
+            case["failure"] = {"id": "original-failure", "category": "assertion", "observed": False}
+            unobserved = root / "unobserved.json"
+            unobserved.write_text(json.dumps(case), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "observed failure"):
+                explore.replay_failure(unobserved)
+            with self.assertRaisesRegex(ValueError, "observed failure"):
+                explore.replay_failure(LEGACY_FAILURE)
+
+    def test_screen_goal_does_not_match_same_named_control_alias(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan, state, log, host, proof = self._live_plan_fixture(root)
+            payload = json.loads(plan.read_text(encoding="utf-8"))
+            payload["screens"]["Home"]["taps"]["Done"] = payload["screens"]["Home"]["taps"].pop("extra")
+            plan.write_text(json.dumps(payload), encoding="utf-8")
+            with mock.patch.dict("os.environ", {"FAKE_HOST_STATE": str(state), "FAKE_HOST_LOG": str(log)}, clear=False):
+                report = explore.explore_live_plan(
+                    plan, goal="Done", budget=0, **self._live_kwargs(host, proof)
+                )
+            self.assertEqual(report["goal_kind"], "screen")
+            self.assertFalse(report["goal_reached"])
+            self.assertEqual(report["status"], "inconclusive")
+
+    def test_report_output_refuses_to_replace_existing_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "report.json"
+            output.write_text("original\n", encoding="utf-8")
+            code, value, error = self._run([
+                "explore", str(EXAMPLE_FIXTURE), "--goal", "Results", "--budget", "8",
+                "--output", str(output),
+            ])
+            self.assertEqual(code, 2)
+            self.assertIsNone(value)
+            self.assertIn("refusing to overwrite", error)
+            self.assertEqual(output.read_text(encoding="utf-8"), "original\n")
 
     def test_live_adapter_path_requires_markers_and_preserves_live_evidence(self):
         class LiveAdapter:

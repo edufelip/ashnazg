@@ -1,3 +1,4 @@
+import json
 import signal
 import subprocess
 import tempfile
@@ -237,6 +238,10 @@ class SupervisorStartupTests(unittest.TestCase):
             self.assertEqual(invocation.args[0], [
                 "/bin/ashnazg", "workflow", "test", "examples/workflows/ci-android.json",
                 "--execute", "--receipt", str(Path(directory) / "workflow-test.json")])
+            from scripts.workflows.developer import test_project
+            fixture = Path(__file__).resolve().parents[1] / invocation.args[0][3]
+            plan = test_project(json.loads(fixture.read_text()), dry_run=True)
+            self.assertEqual(plan["status"], "planned", plan)
             self.assertEqual(invocation.kwargs["env"]["ANDROID_SERIAL"], "emulator-5562")
             self.assertEqual(invocation.kwargs["timeout"], 360)
             self.assertTrue(invocation.kwargs["check"])

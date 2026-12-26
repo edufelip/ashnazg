@@ -151,6 +151,10 @@ def paired_shadow_check(reference: Mapping[str, Any], candidate: Mapping[str, An
     for key in set(reference_assertions) & set(candidate_assertions):
         if reference_assertions[key] != candidate_assertions[key]:
             divergences.add("assertion_mismatch")
+        if reference_assertions[key] != "passed" or candidate_assertions[key] != "passed":
+            # Equal failures are still failures.  Matching an inconclusive or
+            # blocked assertion cannot establish a runtime is safe to route.
+            divergences.add("non_passing_assertion")
     if reference_status != "passed" or candidate_status != "passed":
         divergences.add("non_passing_arm")
 
@@ -327,21 +331,28 @@ def select_runtime(
         except RoutingError as exc:
             raise RoutingError(str(exc)) from exc
         reasons: list[str] = []
+        if qualification_error:
+            # A malformed workload-wide gate cannot be repaired by supplying
+            # a narrower candidate-level claim.
+            reasons.append(qualification_error)
         if item.get("trusted") is not True:
             reasons.append("untrusted")
         if item.get("reset_verified") is not True:
             reasons.append("reset_unverified")
 
         row_qualification = item.get("qualification")
-        if row_qualification is None and top_qualification is not None:
+        # A candidate-level claim is an additional restriction.  It must not
+        # replace the workload-wide intersection, since doing so lets a
+        # candidate smuggle in a qualification for only one claim.
+        if top_qualification is not None:
             qualification_ok = top_qualified and backend_id in top_eligible
             if not qualification_ok:
                 reasons.extend(top_reasons or ["backend_not_qualified"])
-        elif isinstance(row_qualification, Mapping):
+        if isinstance(row_qualification, Mapping):
             row_qualified, row_eligible, row_reasons = _qualification_result(row_qualification)
             if not row_qualified or backend_id not in row_eligible:
                 reasons.extend(row_reasons or ["backend_not_qualified"])
-        else:
+        elif row_qualification is not None:
             reasons.append("missing_backend_qualification")
 
         shadow_ok, shadow, shadow_reasons = _precomputed_shadow(item.get("shadow"), backend_id)
@@ -578,6 +589,56 @@ def _qualification_scope(config: Mapping[str, Any]) -> tuple[str, list[str]]:
     return "invalid", ["qualification_not_verified"]
 
 
+def _read_cgroup_available_bytes() -> tuple[bool, int | None]:
+    """Return ``(supported, available)`` for the effective cgroup tree.
+
+    Every ancestor limit constrains the process.  A malformed or contradictory
+    cgroup file is treated as invalid evidence instead of being ignored.
+    """
+
+    mount = Path("/sys/fs/cgroup")
+    try:
+        (mount / "memory.max").read_text(encoding="utf-8")
+        (mount / "memory.current").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False, None
+    except (OSError, UnicodeError):
+        return True, None
+    try:
+        relative = "/"
+        for row in Path("/proc/self/cgroup").read_text(encoding="utf-8").splitlines():
+            fields = row.split(":", 2)
+            if len(fields) == 3 and fields[0] == "0":
+                relative = fields[2] or "/"
+                break
+        parts = [part for part in relative.split("/") if part not in ("", ".")]
+        if any(part == ".." for part in parts):
+            return True, None
+        paths = [mount]
+        current = mount
+        for part in parts:
+            current = current / part
+            paths.append(current)
+        availabilities: list[int] = []
+        for path in paths:
+            try:
+                maximum_raw = (path / "memory.max").read_text(encoding="utf-8").strip()
+                current_raw = (path / "memory.current").read_text(encoding="utf-8").strip()
+            except FileNotFoundError:
+                continue
+            maximum = None if maximum_raw == "max" else int(maximum_raw)
+            used = int(current_raw)
+            if used < 0 or (maximum is not None and maximum < 0):
+                return True, None
+            if maximum is not None:
+                availabilities.append(max(0, maximum - used))
+        # An unlimited cgroup is valid but contributes no finite ceiling.  In
+        # that case the host MemAvailable reading remains the live signal.
+        return (True, min(availabilities)) if availabilities else (False, None)
+    except (OSError, UnicodeError, ValueError, IndexError):
+        return True, None
+
+
 def _read_live_available_bytes() -> int | None:
     """Read current host/cgroup memory availability immediately before a run."""
 
@@ -596,18 +657,11 @@ def _read_live_available_bytes() -> int | None:
     if type(available) is not int or available < 0:
         return None
 
-    # A container limit is the effective ceiling when cgroup v2 exposes one.
-    # If it cannot be read, the host MemAvailable reading remains the bounded
-    # observation; no caller-provided number is treated as live evidence.
-    try:
-        memory_max = Path("/sys/fs/cgroup/memory.max").read_text(encoding="utf-8").strip()
-        memory_current = int(Path("/sys/fs/cgroup/memory.current").read_text(encoding="utf-8").strip())
-        if memory_max != "max":
-            maximum = int(memory_max)
-            if maximum >= memory_current:
-                available = min(available, maximum - memory_current)
-    except (OSError, UnicodeError, ValueError):
-        pass
+    cgroup_supported, cgroup_available = _read_cgroup_available_bytes()
+    if cgroup_supported:
+        if cgroup_available is None:
+            return None
+        available = min(available, cgroup_available)
     return available
 
 

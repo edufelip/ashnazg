@@ -37,6 +37,18 @@ def _receipt(status: str = "failed", assertion_status: str = "failed") -> dict:
 
 
 class DiagnoseWorkflowTests(unittest.TestCase):
+    def test_empty_recording_and_non_passing_receipt_outcomes_never_pass(self) -> None:
+        empty = diagnose.analyze({"schema": 1}, minimize=False)
+        self.assertNotEqual(empty["status"], "passed")
+        self.assertEqual(empty["first_divergence"]["kind"], "missing_proof")
+
+        for status in ("failed", "inconclusive", "blocked", "unsupported", "canceled"):
+            with self.subTest(status=status):
+                report = diagnose.analyze({"schema": 1, "receipt": _receipt(status, assertion_status="") | {"assertions": []}},
+                                          minimize=False)
+                self.assertNotEqual(report["status"], "passed")
+                self.assertEqual(report["first_divergence"]["kind"], "outcome")
+
     def test_existing_recording_shape_selects_network_before_later_frame(self) -> None:
         report = diagnose.analyze(diagnose.load_recording(API_RECORDING), minimize=False)
         self.assertEqual(report["first_divergence"]["kind"], "network")
@@ -74,6 +86,24 @@ class DiagnoseWorkflowTests(unittest.TestCase):
         report = diagnose.analyze(request, minimize=False)
         self.assertEqual(report["root_cause"]["mapped_frames"][0]["mapping"]["status"], "rejected")
         self.assertEqual(report["causal_attribution"]["confidence"], "uncertain")
+
+    def test_source_map_frame_rows_require_the_exact_generated_line(self) -> None:
+        source_map = {
+            "source_sha256": "b" * 64,
+            "frames": [
+                {"file": "bundle.js", "line": 99, "source": "src/wrong.ts"},
+                {"generated": "bundle.js:10", "source": "src/right.ts", "line": 44},
+            ],
+        }
+        report = diagnose.analyze({
+            "schema": 1,
+            "manifest": {"source_sha256": "b" * 64},
+            "source_map": source_map,
+            "events": [{"index": 0, "kind": "log", "message": "uncaught exception",
+                        "stack": ["at save (bundle.js:10:2)"]}],
+        }, minimize=False)
+        mapped = report["root_cause"]["mapped_frames"]
+        self.assertEqual(mapped[0]["mapping"]["source"], "src/right.ts")
 
     def test_stale_flow_identity_becomes_first_divergence(self) -> None:
         report = diagnose.analyze(

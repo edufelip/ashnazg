@@ -143,6 +143,14 @@ class WorkflowRoutingTests(unittest.TestCase):
                 result = paired_shadow_check(pair["reference"], pair["candidate"])
                 self.assertNotEqual(result["status"], "matched")
 
+    def test_paired_shadow_rejects_equal_non_passing_assertions(self):
+        pair = _shadow()
+        pair["reference"]["assertions"]["ready"] = "inconclusive"
+        pair["candidate"]["assertions"]["ready"] = "inconclusive"
+        result = paired_shadow_check(pair["reference"], pair["candidate"])
+        self.assertNotEqual(result["status"], "matched")
+        self.assertIn("non_passing_assertion", result["divergences"])
+
     def test_selects_cheapest_trusted_qualified_matched_runtime(self):
         candidates = [
             _candidate("safe-vm", 400),
@@ -224,6 +232,24 @@ class WorkflowRoutingTests(unittest.TestCase):
         )
         self.assertIsNone(malformed["selected_backend"])
         self.assertIn("invalid_qualified_backends", malformed["candidates"][0]["reasons"])
+
+    def test_candidate_qualification_cannot_override_workload_intersection(self):
+        result = select_runtime(
+            [_candidate("runtime-a", 1, qualification={
+                "qualified": True,
+                "outcome": "passed",
+                "decisions": [{"qualified": True, "eligible_backends": ["runtime-a"]}],
+            })],
+            baseline_cost=10,
+            qualification={
+                "qualified": False,
+                "outcome": "failed",
+                "decisions": [{"qualified": False, "eligible_backends": ["runtime-a"]}],
+            },
+        )
+        self.assertIsNone(result["selected_backend"])
+        self.assertFalse(result["automatic"])
+        self.assertIn("claim_not_qualified", result["candidates"][0]["reasons"])
 
     def test_raw_claim_registry_qualification_is_evaluated_before_selection(self):
         registry_path = Path(__file__).resolve().parents[1] / "examples/runtimes/claim-registry.json"
@@ -387,6 +413,22 @@ class WorkflowRoutingTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "blocked")
         self.assertIn("qualification_not_verified", result["evidence_limits"])
         self.assertEqual(tools.calls, [])
+
+    def test_cgroup_memory_is_effective_across_ancestors_and_fails_closed(self):
+        with patch(
+            "scripts.workflows.routing._read_cgroup_available_bytes",
+            return_value=(True, 2 * 1024**3),
+        ):
+            from scripts.workflows import routing
+            self.assertLessEqual(routing._read_live_available_bytes(), 2 * 1024**3)
+        with patch(
+            "scripts.workflows.routing._read_cgroup_available_bytes",
+            return_value=(True, None),
+        ):
+            self.assertIsNone(
+                __import__("scripts.workflows.routing", fromlist=["_read_live_available_bytes"])
+                ._read_live_available_bytes()
+            )
 
     def test_x86sim_adapter_reuses_help_attested_run_probe_signature(self):
         with tempfile.TemporaryDirectory() as tmp:
