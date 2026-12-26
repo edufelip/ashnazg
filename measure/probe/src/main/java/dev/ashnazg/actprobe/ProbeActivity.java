@@ -74,6 +74,11 @@ public final class ProbeActivity extends Activity {
         Button l = button(R.id.late, "Late"); root.addView(l);
         lateText = new TextView(this); lateText.setId(R.id.lateText); root.addView(lateText);
         l.setOnClickListener(v -> { lateText.setText("waiting"); new Handler(Looper.getMainLooper()).postDelayed(() -> { note("late"); lateText.setText("arrived"); }, late); });
+        int tick = number("tick", 0);
+        if (tick > 0) {
+            TextView clock = new TextView(this); root.addView(clock); int[] n = {0};
+            clock.post(new Runnable() { @Override public void run() { clock.setText("tick " + n[0]++); clock.postDelayed(this, tick); } });
+        }
         ScrollView scroll = new ScrollView(this); scroll.setId(R.id.list);
         LinearLayout rows = new LinearLayout(this); rows.setOrientation(LinearLayout.VERTICAL);
         boolean nested = number("nested", 0) == 1;
