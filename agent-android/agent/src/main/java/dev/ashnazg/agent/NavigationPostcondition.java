@@ -74,6 +74,9 @@ final class NavigationPostcondition {
 
     NavigationPostcondition(State baseline) { this.baseline=baseline; }
 
+    /** Time until the current candidate can be accepted, or -1 when there is none. */
+    long remainingMs(long nowMs) { return lastCandidate == null ? -1 : Math.max(0, STABLE_MS - (nowMs - stableSinceMs)); }
+
     boolean observe(State candidate, long nowMs, long deadlineMs) {
         if (nowMs >= deadlineMs || baseline == null || candidate == null || !candidate.coherent || !candidate.rootReady() ||
                 !isDistinctOutcome(baseline, candidate)) {
