@@ -105,3 +105,22 @@ The pack uses synthetic mobile state and a fresh world per trial. Reference poli
 Keep seed, repetitions, task IDs and budgets identical. A process may implement any policy, including a script. Record the adapter, model and runtime versions separately. Token counts are agent-reported. Unknown cost or resource usage stays unknown. Do not extrapolate semantic trial throughput to devices.
 
 See the [implementation plan](superpowers/plans/2026-12-26-agent-workflows.md) for acceptance targets and remaining platform qualification.
+
+## Verified mobile lab
+
+Start with a disposable fixture. Each guide describes the inputs and where live execution requires a trusted adapter. Use `"$bin" workflow COMMAND --help` for the installed interface.
+
+| Task | Entry point |
+| --- | --- |
+| Verify UI, reopened state and API effects independently | [mcp --goal-dir](workflow-goal.md) |
+| Evaluate Android and iOS tasks with explicit evidence | [devicepack](workflow-devicepack.md) |
+| Replay a service and inject failures | [backend](workflow-backend.md) |
+| Review a selector replacement | [repair](workflow-controls.md) |
+| Find the first failing revision | [regression](workflow-regression.md) |
+| Trace a control to its source | [locate](workflow-controls.md) |
+| Inspect a run and hand control back | [console](workflow-console.md) |
+| Exercise a native and WebView journey | [hybrid](workflow-hybrid.md) |
+| Check timing, frames and geometry | [visual](workflow-visual.md) |
+| Distribute compatible jobs | [grid](workflow-grid.md) |
+
+Treat benchmark coverage and execution coverage separately. A catalog entry is a task definition. A fixture run tests the evaluator. Only an observed device trial can establish a device result. Likewise, local concurrency tests do not measure remote device capacity.

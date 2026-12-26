@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "run_id": "replace-with-a-run-id",
+  "reviewed": false,
+  "repo": ".",
+  "revisions": [
+    "GOOD_COMMIT",
+    "OLDER_MIDPOINT",
+    "NEWER_MIDPOINT",
+    "BAD_COMMIT"
+  ],
+  "good": "GOOD_COMMIT",
+  "bad": "BAD_COMMIT",
+  "predicate": "save.count",
+  "repetitions": 2,
+  "max_builds": 9,
+  "build": {
+    "argv": ["cargo", "build", "--release", "--locked"],
+    "timeout_seconds": 600
+  },
+  "check": {
+    "argv": ["python3", "-B", "-m", "unittest", "-v", "tests.test_workflow_regression"],
+    "timeout_seconds": 300
+  }
+}

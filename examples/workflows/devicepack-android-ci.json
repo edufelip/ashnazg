@@ -1,0 +1,16 @@
+{
+  "adapter": "android",
+  "fixture": true,
+  "tasks": ["android.counter.increment-once"],
+  "serial": "${ANDROID_SERIAL}",
+  "app_id": "dev.ashnazg.fixture",
+  "activity": ".MainActivity",
+  "binary": "${ASHNAZG_BIN}",
+  "agent_apk": "agent-android/agent/build/outputs/apk/debug/agent-debug.apk",
+  "fixture_apk": "agent-android/fixture/build/outputs/apk/debug/fixture-debug.apk",
+  "agent_cmd": ["python3", "examples/workflows/devicepack_agent.py"],
+  "deadline_ms": 30000,
+  "seed": 11,
+  "repeats": 1,
+  "output": "artifacts/devicepack/android-fixture.json"
+}

@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "session_id": "android-smoke-1",
+  "platform": "linux_android",
+  "capabilities": ["android", "simulator"],
+  "physical": false,
+  "timeout": 30,
+  "command": [
+    "python3",
+    "examples/workflows/grid_worker.py",
+    "--sleep-ms",
+    "25",
+    "--marker",
+    "smoke"
+  ]
+}

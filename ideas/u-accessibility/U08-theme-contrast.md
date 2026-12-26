@@ -6,12 +6,12 @@ Pair foreground and background samples with semantic roles and native findings f
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Lab |
 | Effort | L · 3–6 weeks |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-26 |
+| Evidence | [Visual workflow tests](../../tests/test_workflow_visual.py) |
 
 **Required when implementing U08.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -56,7 +56,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 - [ ] **Acceptance** · A disabled-looking primary action in dark mode produces a reviewable contrast finding with its actual background.
 - [ ] **Failure case** · Never infer a pass from a design token when the rendered background differs. Missing samples and unverified criteria require manual review.
 - [ ] Record a go or stop decision with measured limits and missing evidence. Keep the experiment opt-in. A stop decision belongs under `Deferred` with its rationale.
-- [ ] **[Project independence](../README.md#project-independence)** · Supply a different palette and semantic role map. Compute contrast from actual foreground and background samples.
+- [x] **[Project independence](../README.md#project-independence)** · Supply a different palette and semantic role map. Compute contrast from actual foreground and background samples.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_profiles.py).
@@ -69,6 +69,8 @@ python3 -B -m unittest -v tests.test_android_profiles
 ## Progress log
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+2026-12-26 · [Offline visual workflow](../../docs/workflow-visual.md) · `python3 -B -m unittest tests.test_workflow_visual` passed. Rendered black and white measured 21, equal gray measured 1, and a second palette measured 3.36 for an icon and text under separate criteria. A muted action failed in dark mode. Continue with opt-in review of opaque samples only. Native audit matching and device validation remain open.
 
 ## References
 

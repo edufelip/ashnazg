@@ -1,0 +1,22 @@
+[
+  {
+    "session_id": "demo-help", "app": "dev.ashnazg.hybrid", "surface": "native",
+    "depth": 1, "marker": "settings", "controls": ["tap:open_help"]
+  },
+  {
+    "session_id": "demo-help", "app": "dev.ashnazg.hybrid", "surface": "web",
+    "depth": 2, "marker": "help", "controls": ["tap:returns"],
+    "context": "support", "frame": "top", "committed": true,
+    "origin": "https://help.example.test", "redirects": []
+  },
+  {
+    "session_id": "demo-help", "app": "dev.ashnazg.hybrid", "surface": "web",
+    "depth": 2, "marker": "returns_policy", "controls": ["back"],
+    "context": "support", "frame": "top", "committed": true,
+    "origin": "https://help.example.test", "redirects": []
+  },
+  {
+    "session_id": "demo-help", "app": "dev.ashnazg.hybrid", "surface": "native",
+    "depth": 1, "marker": "settings", "controls": ["tap:open_help"]
+  }
+]

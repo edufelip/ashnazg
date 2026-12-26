@@ -233,8 +233,19 @@ class SupervisorStartupTests(unittest.TestCase):
             supervisor.serial = "emulator-5562"
             with patch.dict("os.environ", {"ASHNAZG_BIN": "/bin/ashnazg"}, clear=True), \
                     patch("scripts.ci_emulator.subprocess.run") as run:
+                run.return_value.stdout = json.dumps({
+                    "device_proof": False, "execution_kind": "real_android",
+                    "trials": [{"task_id": "android.counter.increment-once", "status": "passed"}],
+                })
                 supervisor.run_checks()
-            invocation = run.call_args_list[-1]
+            invocation, benchmark, score = run.call_args_list[-3:]
+            receipt = str(Path(directory) / "devicepack.json")
+            self.assertEqual(benchmark.args[0], [
+                "/bin/ashnazg", "workflow", "devicepack", "run", "--config",
+                "examples/workflows/devicepack-android-ci.json", "--execute", "--serial",
+                "emulator-5562", "--binary", "/bin/ashnazg", "--output", receipt])
+            self.assertEqual(score.args[0], ["/bin/ashnazg", "workflow", "devicepack", "score", receipt])
+            self.assertEqual(benchmark.kwargs["env"]["ANDROID_SERIAL"], "emulator-5562")
             self.assertEqual(invocation.args[0], [
                 "/bin/ashnazg", "workflow", "test", "examples/workflows/ci-android.json",
                 "--execute", "--receipt", str(Path(directory) / "workflow-test.json")])
@@ -245,6 +256,20 @@ class SupervisorStartupTests(unittest.TestCase):
             self.assertEqual(invocation.kwargs["env"]["ANDROID_SERIAL"], "emulator-5562")
             self.assertEqual(invocation.kwargs["timeout"], 360)
             self.assertTrue(invocation.kwargs["check"])
+
+    def test_devicepack_cannot_pass_on_a_claim_or_synthetic_run_alone(self):
+        from scripts.ci_emulator import EmulatorFailure
+        with tempfile.TemporaryDirectory() as directory:
+            supervisor = EmulatorSupervisor(sdk=Path(directory), output_dir=Path(directory))
+            for kind, task, result in [
+                    ("synthetic_fixture", "android.counter.increment-once", "passed"),
+                    ("real_android", "android.counter.increment-twice", "passed"),
+                    ("real_android", "android.counter.increment-once", "failed")]:
+                with self.subTest(kind=kind, task=task, result=result), patch("scripts.ci_emulator.subprocess.run") as run:
+                    run.return_value.stdout = json.dumps({"device_proof": False, "execution_kind": kind,
+                        "trials": [{"task_id": task, "status": result}]})
+                    with self.assertRaises(EmulatorFailure):
+                        supervisor.check_devicepack({"ASHNAZG_BIN": "/bin/ashnazg"})
 
 
 if __name__ == "__main__":

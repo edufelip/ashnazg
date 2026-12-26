@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "run_id": "backend-example-conflict",
+  "mode": "record",
+  "fixture": "owned-default",
+  "allow_loopback": true,
+  "clock": {
+    "start": 500.0,
+    "advances": [0.25]
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/v1/write",
+      "fault": "conflicting_write",
+      "body": {
+        "key": "alpha",
+        "value": "stale",
+        "revision": 0
+      }
+    }
+  ]
+}
