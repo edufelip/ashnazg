@@ -885,6 +885,76 @@ def verify_framework_fixture(client: RpcClient, harness: DeviceHarness, package:
     return [f"{package}_semantic_id", f"{package}_tap_count", f"{package}_unicode_type_clear", f"{package}_screenshot"]
 
 
+def verify_compose_late_changes(client: RpcClient) -> list[str]:
+    """Compose sends the agent no accessibility events. Reads and waits must still see its changes."""
+    def texts(snapshot: dict) -> list[str]:
+        return [node.get("text") for node in snapshot["nodes"]]
+
+    def start(button: str = "compose-late-start", **extra) -> dict:
+        return act(client, {"action": "tap", "target": {"testId": button}, **extra})
+
+    def wait(condition: str, text: str, timeout_ms: int = 5000) -> dict:
+        return client.call("ui_wait", {"condition": condition, "target": {"text": text}, "timeoutMs": timeout_ms})
+
+    start()
+    if wait("visible", "Compose late: 1")["matched"] is not True:
+        raise IntegrationFailure("ui_wait missed a Compose text that appeared")
+    start()
+    if wait("disappeared", "Compose late: 1")["matched"] is not True:
+        raise IntegrationFailure("ui_wait missed a Compose text that disappeared")
+
+    expected = client.call("ui_act", {"action": "tap", "target": {"testId": "compose-late-start"},
+                                      "expect": {"visible": {"text": "Compose late: 3"}, "timeoutMs": 5000}})
+    if expected.get("postcondition", {}).get("matched") is not True:
+        raise IntegrationFailure("expect missed a Compose text that appeared")
+
+    before = start()
+    if "Compose late: 3" not in texts(before):
+        raise IntegrationFailure("the late change landed before the action reply")
+    time.sleep(3)
+    diff = client.call("ui_snapshot", {"sinceSnapshotId": before["snapshotId"]})["diff"]
+    if diff.get("mode") != "delta" or "Compose late: 4" not in json.dumps(diff):
+        raise IntegrationFailure("a snapshot delta missed a Compose change")
+    start()
+    time.sleep(3)
+    if "Compose late: 5" not in texts(client.call("ui_snapshot")):
+        raise IntegrationFailure("ui_snapshot returned old Compose text")
+
+    # A native view in the same window does send an event. It must not vouch for the Compose nodes.
+    start("compose-mixed-start")
+    if wait("visible", "Compose late: 6")["matched"] is not True:
+        raise IntegrationFailure("ui_wait missed a Compose text next to a native view")
+    mixed = client.call("ui_snapshot")
+    if not {"Compose late: 6", "Native late: 1"} <= set(texts(mixed)):
+        raise IntegrationFailure("ui_snapshot returned old text on a mixed screen")
+
+    # The samples of a long wait must not push the caller's delta base out of the history.
+    if wait("visible", "Never shown", 2500)["matched"] is not False:
+        raise IntegrationFailure("ui_wait matched a text that is not there")
+    if client.call("ui_snapshot", {"sinceSnapshotId": mixed["snapshotId"]})["diff"].get("mode") != "delta":
+        raise IntegrationFailure("a long wait discarded the caller's snapshot delta base")
+    return ["compose_late_change_waits", "compose_late_change_expect", "compose_late_change_snapshot_and_delta",
+            "compose_mixed_native_late_change", "wait_keeps_delta_base"]
+
+
+def verify_compose_in_native_screen(client: RpcClient, harness: DeviceHarness) -> list[str]:
+    """Plain views may be read from Android's cache. That must end as soon as Compose appears, even if it is still empty."""
+    harness.launch_fixture("com.ashnazg.fixture.compose", ".HostActivity")
+    for number in (1, 2):
+        reply = act(client, {"action": "tap", "target": {"text": "Add Compose later"}})
+        if any(node.get("text") == f"Hosted text {number}" for node in reply["nodes"]):
+            raise IntegrationFailure("the hosted text landed before the action reply")
+        shown = client.call("ui_wait", {"condition": "visible", "target": {"text": f"Hosted text {number}"},
+                                        "timeoutMs": 5000})
+        if shown["matched"] is not True:
+            raise IntegrationFailure("ui_wait missed text in a Compose view that a native screen added")
+        time.sleep(1.5)
+        after = [node.get("text") for node in client.call("ui_snapshot")["nodes"]]
+        if f"Changed text {number}" not in after:
+            raise IntegrationFailure("ui_snapshot returned old text of a Compose view in a native screen")
+    return ["compose_added_to_native_screen"]
+
+
 def prepare_native_fixture(client: RpcClient, harness: DeviceHarness) -> None:
     package = "dev.ashnazg.fixture"
     harness.adb_cmd("shell", "am", "force-stop", package)
@@ -1177,6 +1247,8 @@ def main() -> int:
                 rpc_passed.extend(verify_framework_fixture(
                     client, harness, "com.ashnazg.fixture.compose", "com.ashnazg.fixture.compose.MainActivity",
                     "compose-button", "Compose count: 0", "Compose count: 1", artifact_dir))
+                rpc_passed.extend(verify_compose_late_changes(client))
+                rpc_passed.extend(verify_compose_in_native_screen(client, harness))
                 rpc_passed.extend(verify_framework_fixture(
                     client, harness, "com.ashnazg.fixture.reactnative", "com.ashnazg.fixture.reactnative.MainActivity",
                     "rn-button", "React Native count: 0", "React Native count: 1", artifact_dir))

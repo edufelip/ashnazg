@@ -64,6 +64,8 @@ final class UiController {
     private Thread logThread;
     private boolean logTruncated;
     private int nextSnapshotId = 1;
+    private long lastCaptureMs;
+    private boolean lastCaptureProvided;
     private int lastReadyWindowId = -1;
     private long lastReadyWindowGeneration = -1;
     private WindowGeometryStability.Bounds lastReadyWindowBounds;
@@ -244,6 +246,8 @@ final class UiController {
         Record selected = null;
         if (pointerAction || "type".equals(action) || "clear".equals(action)) {
             selected = selectRecord(before == null ? capturePointerSnapshot(pointerDeadline) : before, target);
+            // The two seconds bound the geometry check. On a big screen the read above can take most of them.
+            if (before == null) pointerDeadline = SystemClock.elapsedRealtime() + 2000;
         }
         resolvePhase.close();
 
@@ -497,22 +501,45 @@ final class UiController {
     private Snapshot capture(boolean includeInvisible, Long maxBytes, boolean keyed) throws JSONException {
         invalidateExploration();
         releaseCurrent();
+        long started = SystemClock.elapsedRealtime();
         int id = nextSnapshotId++;
+        Snapshot snap = read(id, includeInvisible, lastCaptureProvided);
+        // Views send an event when they, or a view inside them, change. So the cached tree is only behind where
+        // a provider made the nodes, and it always shows that provider's host.
+        if (snap.provided && !lastCaptureProvided) {
+            discard(snap);
+            snap = read(id, includeInvisible, true);
+        }
+        lastCaptureProvided = snap.provided;
+        snap.json = toJson(snap, maxBytes, keyed);
+        remember(snap, includeInvisible);
+        current = snap;
+        lastCaptureMs = SystemClock.elapsedRealtime() - started;
+        return snap;
+    }
+
+    /** Only events keep the client-side node cache up to date. A fresh read does not use it. */
+    private Snapshot read(int id, boolean includeInvisible, boolean fresh) throws JSONException {
         Snapshot snap = new Snapshot(id);
+        if (fresh) automation.clearCache();
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) throw new NoActiveWindowException();
         walk(root, 0, snap, includeInvisible, 0, "0", null, -1);
         root.recycle();
-        snap.json = toJson(snap, maxBytes, keyed);
-        remember(snap, includeInvisible);
-        current = snap;
         return snap;
+    }
+
+    /** Replaces a sample that no client has seen. Keeping it would push a client's diff base out of the history. */
+    private Snapshot resample(Snapshot unreported, SelectorResolver.Target target) throws JSONException {
+        if (target.id == null) history.remove(unreported.id);
+        return capture(false);
     }
 
     private void walk(AccessibilityNodeInfo node, int depth, Snapshot snap, boolean includeInvisible,
                       int parentId, String path, String scopedPackage, int scopedWindowId) throws JSONException {
         if (depth > MAX_DEPTH || snap.visited >= MAX_NODES) { snap.truncated = true; return; }
         snap.visited++;
+        if (!snap.provided) snap.provided = ProvidedNode.matches(node);
         boolean visible = node.isVisibleToUser();
         CharSequence raw = node.getText();
         boolean password = node.isPassword();
@@ -554,7 +581,7 @@ final class UiController {
                     walk(child, depth + 1, snap, includeInvisible, semanticParent, path + "/" + i,
                             scopedPackage, scopedWindowId);
                 } finally { child.recycle(); }
-            }
+            } else snap.provided = true; // A node that cannot be read cannot be trusted either.
             if (snap.visited >= MAX_NODES) { snap.truncated = true; break; }
         }
     }
@@ -1206,15 +1233,16 @@ final class UiController {
             }
             long now = SystemClock.elapsedRealtime();
             if (now >= deadline) break;
-            try { accessibilityEvents.awaitAfter(eventMark, deadline); }
+            long wakeAt = now + WaitRecheck.sleepMs(deadline - now, lastCaptureMs, sample.provided && expectation.target.id == null);
+            try { accessibilityEvents.awaitAfter(eventMark, wakeAt); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
             // Read before the sample, so a change that lands while it is being taken causes another one.
             eventMark = accessibilityEvents.mark();
-            if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
+            if (SystemClock.elapsedRealtime() < deadline) sample = resample(sample, expectation.target);
         }
         // Always take one final semantic sample after the deadline. The event is
         // only a wake-up; it never proves the postcondition by itself.
-        Snapshot finalSample = expectation.target.id != null ? sample : capture(false);
+        Snapshot finalSample = expectation.target.id != null ? sample : resample(sample, expectation.target);
         UiWaitCondition.Result finalResult = UiWaitCondition.matches(waitSnapshot(finalSample), "visible", expectation.target, null);
         rejectStaleWait(finalResult);
         if (finalResult.matched) {
@@ -1255,14 +1283,16 @@ final class UiController {
             rejectStaleWait(result);
             if (result.matched) return new JSONObject().put("matched", true).put("reason", "matched")
                     .put("elapsedMs", Math.max(0, SystemClock.elapsedRealtime() - started)).put("snapshot", sample.json);
-            if (SystemClock.elapsedRealtime() >= deadline) break;
-            try { accessibilityEvents.awaitAfter(eventMark, deadline); }
+            long now = SystemClock.elapsedRealtime();
+            if (now >= deadline) break;
+            long wakeAt = now + WaitRecheck.sleepMs(deadline - now, lastCaptureMs, sample.provided && target.id == null);
+            try { accessibilityEvents.awaitAfter(eventMark, wakeAt); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
             // Read before the sample, so a change that lands while it is being taken causes another one.
             eventMark = accessibilityEvents.mark();
-            if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
+            if (SystemClock.elapsedRealtime() < deadline) sample = resample(sample, target);
         }
-        Snapshot finalSample = target.id != null ? sample : capture(false);
+        Snapshot finalSample = target.id != null ? sample : resample(sample, target);
         UiWaitCondition.Result finalResult = UiWaitCondition.matches(waitSnapshot(finalSample), condition, target, value);
         rejectStaleWait(finalResult);
         if (finalResult.matched) return new JSONObject().put("matched", true).put("reason", "matched")
@@ -1399,7 +1429,7 @@ final class UiController {
 
     private void releaseCurrent() { if (current != null) { for (Record record : current.records) record.node.recycle(); current = null; } }
     private static final class Snapshot {
-        final int id; final List<Record> records = new ArrayList<>(); int visited; int windowId = -1; boolean truncated; boolean budgetLimited; JSONObject json;
+        final int id; final List<Record> records = new ArrayList<>(); int visited; int windowId = -1; boolean provided; boolean truncated; boolean budgetLimited; JSONObject json;
         Snapshot(int id) { this.id = id; }
     }
     private static final class ExploreObservation {
