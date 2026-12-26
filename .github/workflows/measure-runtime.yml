@@ -18,36 +18,6 @@ env:
   ARMS: base=66c6c12c32ecf1fb1d7686f664f4f40b528688a3 nosync=955b9349aab6b41970e3e7ebe8bb63d0d9ac4b86 extract=ab11d0fe065e0bd7d948a8bd082fda2cbd27b715 window=1bed804dc4938113001e5c2a678bab72adad6b61
 
 jobs:
-  build:
-    name: build ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Build each commit
-        run: |
-          set -eu
-          mkdir -p bin
-          for pair in $ARMS; do
-            arm=${pair%%=*}
-            git worktree add --detach "$RUNNER_TEMP/$arm" "${pair#*=}"
-            python3 measure/prepare.py "$RUNNER_TEMP/$arm"
-            (cd "$RUNNER_TEMP/$arm" && git diff --stat && CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo build --release --locked --example bench_acquire)
-            cp "$RUNNER_TEMP/target/release/examples/bench_acquire" "bin/acquire-$arm"
-          done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: bin-${{ matrix.os }}
-          path: bin/
-          if-no-files-found: error
-
   tests-on-base:
     name: new tests with the old behaviour
     runs-on: ubuntu-24.04
@@ -57,101 +27,26 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: bash measure/on_base.sh extract; bash measure/on_base.sh offline
+      - run: bash measure/on_base.sh extract; bash measure/on_base.sh offline; bash measure/on_base.sh slow
 
-  measure:
+  offline:
     name: ${{ matrix.suite }} ${{ matrix.os }}
-    needs: build
-    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      TREES: ${{ github.workspace }}/../trees
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, suite: x-time}
-          - {os: ubuntu-24.04-arm, suite: x-time}
-          - {os: macos-15, suite: x-time}
-          - {os: ubuntu-24.04, suite: x-same}
-          - {os: macos-15, suite: x-same}
-          - {os: ubuntu-24.04, suite: x-disk}
-          - {os: ubuntu-24.04, suite: x-kill}
-          - {os: ubuntu-24.04, suite: x-power}
-          - {os: macos-15, suite: w-50}
-          - {os: macos-15, suite: w-150}
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: bin-${{ matrix.os }}
-          path: bin
-      - name: Traffic shaping modules
-        if: runner.os == 'Linux'
-        run: chmod +x bin/*; sudo apt-get update -q && sudo apt-get install -yq "linux-modules-extra-$(uname -r)" || true
-      - name: Measure
-        run: |
-          chmod +x bin/*; mkdir -p results
-          python3 measure/run.py "${{ matrix.suite }}"
-      - if: always()
-        run: cat results/*.md | tee -a "$GITHUB_STEP_SUMMARY" || true
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: samples-${{ matrix.suite }}-${{ matrix.os }}
-          path: results/
-          if-no-files-found: warn
-
-  template:
-    name: template macos-15
-    needs: build
-    if: ${{ !cancelled() }}
-    runs-on: macos-15
-    timeout-minutes: 45
-    env:
-      TREES: ${{ github.workspace }}/../trees
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: bin-macos-15
-          path: bin
-      - run: |
-          chmod +x bin/*; mkdir -p "$TREES"
-          git worktree add --detach "$TREES/base" 66c6c12c32ecf1fb1d7686f664f4f40b528688a3
-          git worktree add --detach "$TREES/late" f4954721f98e06b3b42cc6c1b5f3feaaf41001e2
-          python3 measure/mac3.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: samples-template
-          path: results/
-
-  template-tests:
-    name: template tests, and with the old behaviour
-    runs-on: macos-15
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - run: bash measure/on_base.sh template
-
-  offline:
-    name: offline ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    env:
-      TREES: ${{ github.workspace }}/../trees
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
+          - {os: ubuntu-24.04, suite: offline-final}
+          - {os: ubuntu-24.04-arm, suite: offline-final}
+          - {os: ubuntu-24.04, suite: slow-40}
+          - {os: ubuntu-24.04-arm, suite: slow-40}
+          - {os: ubuntu-24.04, suite: slow-10}
+          - {os: ubuntu-24.04-arm, suite: guest-10}
+          - {os: ubuntu-24.04, suite: pull-faults}
+          - {os: ubuntu-24.04-arm, suite: partial}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -165,10 +60,11 @@ jobs:
           sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" python3 scripts/linux_binder.py --output-dir results/binder
           git worktree add --detach "$TREES/base" 66c6c12c32ecf1fb1d7686f664f4f40b528688a3
           git worktree add --detach "$TREES/offline" d51b94d0df50a16e72b7be1fa834930a1d643540
+          git worktree add --detach "$TREES/slow" 9f34cf2ba5cfd5676bd95753d6024f7b202bcef8
           docker version --format '{{.Server.Version}}'; docker info | grep -iE "storage driver|driver-type"
-      - run: python3 measure/container.py offline-final
+      - run: python3 measure/container.py ${{ matrix.suite }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: samples-offline-${{ matrix.os }}
+          name: samples-${{ matrix.suite }}-${{ matrix.os }}
           path: results/

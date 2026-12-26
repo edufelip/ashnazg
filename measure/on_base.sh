@@ -23,5 +23,10 @@ offline)
   python3 -m unittest tests.test_redroid 2>&1 | tail -15
   git checkout -q origin/main -- scripts/redroid.py
   python3 -m unittest tests.test_redroid.LocalImageTests 2>&1 | tail -40 ;;
+slow)
+  git worktree add --detach "$RUNNER_TEMP/old" origin/10wh/slow-link-start && cd "$RUNNER_TEMP/old"
+  python3 -m unittest tests.test_redroid 2>&1 | tail -5
+  git checkout -q origin/main -- scripts/redroid.py
+  python3 -m unittest tests.test_redroid.ImagePullTests 2>&1 | tail -12 ;;
 esac
 exit 0
