@@ -18,6 +18,9 @@ deadline and cancellation token cover the transfer. Nonidentity encodings,
 unexpected lengths, excessive data and hash mismatches fail without a success
 receipt. The caller must discard its partial writer. Errors omit signed URLs
 and response bodies.
+The server may send at most 16 MiB before this host accepts it, which also bounds
+the body data held in memory. A connection last used more than 20 seconds ago is
+replaced, because the server may have closed it during a long disk sync.
 
 `runtime_extract` handles the pinned guest's eleven flat regular members with
 bounded XZ memory, decompressed size and per-member sizes. It refuses links,
