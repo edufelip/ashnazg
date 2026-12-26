@@ -347,6 +347,12 @@ def run_proof(lab):
         for arm in turn(["base", "edge"], i):
             lab.use(arm)
             lab.shell("am", "force-stop", lab.package)
+            for target, done in (("edge-row-3", "Row 3 was tapped"), ("edge-bottom", "Bottom was tapped")):
+                lab.h.launch_fixture("com.ashnazg.fixture.compose", ".EdgeActivity"); time.sleep(1)
+                rect = [n["rect"] for n in lab.fresh()["nodes"] if str(n.get("testId", "")).endswith(target)]
+                texts = [n.get("text") for n in module.act(lab.c, {"action": "tap", "target": {"testId": target}})["nodes"]]
+                rows.append({"env": "idle", "app": "compose", "case": target, "arm": arm, "ms": 0, "error": str(rect), "settled": None, "ok": done in texts})
+                lab.shell("am", "force-stop", lab.package)
             began, error = time.perf_counter(), None
             try: module.verify_taps_at_the_edge(lab.c, lab.h)
             except Exception as exc: error = f"{type(exc).__name__}: {exc}"
