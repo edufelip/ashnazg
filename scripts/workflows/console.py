@@ -168,6 +168,10 @@ def redact(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [redact(item) for item in value]
     if isinstance(value, str):
+        # A validated data image is an approved screenshot payload. Keep it
+        # intact so the image-specific size bound can be applied later.
+        if _safe_image(value) is not None:
+            return value
         value = _CONTROL.sub("", value)
         # Handle a URL embedded in ordinary log text without exposing its
         # query or userinfo.  A URL beginning at a word boundary is enough for
@@ -182,7 +186,7 @@ def redact(value: Any) -> Any:
     return value
 
 
-def _bounded_json(value: Any, *, depth: int = 0) -> Any:
+def _bounded_json(value: Any, *, depth: int = 0, preserve_image: bool = False) -> Any:
     """Keep adapter output bounded before it reaches the browser."""
 
     if depth > 8:
@@ -193,14 +197,22 @@ def _bounded_json(value: Any, *, depth: int = 0) -> Any:
             if index >= MAX_ITEMS:
                 result["<truncated>"] = True
                 break
-            result[str(key)[:256]] = _bounded_json(item, depth=depth + 1)
+            key_text = str(key)[:256]
+            result[key_text] = _bounded_json(
+                item,
+                depth=depth + 1,
+                preserve_image=key_text.casefold() in {"src", "image"},
+            )
         return result
     if isinstance(value, (list, tuple)):
-        result = [_bounded_json(item, depth=depth + 1) for item in value[:MAX_ITEMS]]
+        result = [_bounded_json(item, depth=depth + 1, preserve_image=preserve_image)
+                  for item in value[:MAX_ITEMS]]
         if len(value) > MAX_ITEMS:
             result.append("<truncated>")
         return result
     if isinstance(value, str):
+        if preserve_image and _safe_image(value) is not None:
+            return value
         return value[:MAX_TEXT]
     if value is None or isinstance(value, (bool, int, float)):
         return value
@@ -443,7 +455,7 @@ class ConsoleController:
             "epoch": self.epoch,
             "state": self._state,
             "frozen": self._state != "agent_owned",
-            "freeze_reason": self._freeze_reason,
+            "freeze_reason": redact(self._freeze_reason) if self._freeze_reason is not None else None,
             "expires_at": self._expires_at,
             "expires_in_seconds": expires_in,
             "handoff_id": self._handoff_id,
@@ -482,13 +494,18 @@ class ConsoleController:
             marker = model.get("snapshot_id", model.get("snapshotId"))
             marker_int = marker if type(marker) is int and marker >= 0 else None
             if state_before["requires_snapshot"]:
-                if (self._last_snapshot_marker is not None and marker_int is not None
+                if marker_int is None:
+                    raise FreshSnapshotError("fresh snapshot must include a numeric snapshot marker")
+                if (self._last_snapshot_marker is not None
                         and marker_int <= self._last_snapshot_marker):
                     raise FreshSnapshotError("fresh snapshot is required before agent resume")
                 self._requires_snapshot = False
                 self._state = "agent_owned"
                 self._freeze_reason = None
-            self._last_snapshot_marker = marker_int if marker_int is not None else self._last_snapshot_marker
+            if marker_int is not None and (
+                self._last_snapshot_marker is None or marker_int > self._last_snapshot_marker
+            ):
+                self._last_snapshot_marker = marker_int
             self._snapshot = model
             return self._view_locked(model, now=now)
 
@@ -503,7 +520,7 @@ class ConsoleController:
         now: Any = None,
     ) -> dict[str, Any]:
         human_id = _identifier(human_id, "human_id")
-        reason = _bounded_text(reason, "takeover reason")
+        reason = redact(_bounded_text(reason, "takeover reason"))
         if human_id == self.agent_id:
             raise OwnershipError("human owner must be distinct from agent owner")
         timeout = _validate_timeout(timeout_seconds)
@@ -595,7 +612,7 @@ class ConsoleController:
         safe_action = validate_action(action)
         with self._lock:
             self._assert_agent_current_locked(owner_id, epoch)
-            command_id = secrets.token_urlsafe(18)
+            command_id = "cmd-" + secrets.token_urlsafe(18)
             item = _QueuedAction(command_id, self.session_id, owner_id, epoch, safe_action, self._now())
             self._queue[command_id] = item
             return {

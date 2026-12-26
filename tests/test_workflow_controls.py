@@ -46,6 +46,24 @@ class WorkflowControlsTests(unittest.TestCase):
         self.assertTrue(report["assertions_preserved"])
         self.assertEqual(report["live_execution"], "not_performed")
 
+    def test_replacement_id_must_be_unique_even_with_different_labels(self):
+        snapshot = _repair_snapshot()
+        snapshot["nodes"][1]["testId"] = snapshot["nodes"][0]["testId"]
+        result = controls.evaluate_repair(snapshot)
+        self.assertFalse(result["auto_applied"])
+        self.assertIsNone(result["proposed_selector"])
+
+    def test_repair_rejects_stale_request_and_disabled_action(self):
+        for request in ({"build_digest": "older"}, {"snapshotId": "snap-old"}):
+            result = controls.evaluate_repair(_repair_snapshot(), request)
+            self.assertFalse(result["auto_applied"])
+        snapshot = _repair_snapshot(operation="tap")
+        snapshot["nodes"][0]["enabled"] = False
+        result = controls.evaluate_repair(snapshot, {
+            "allow_interaction_recovery": True, "risk": "low", "side_effects": False,
+        })
+        self.assertFalse(result["auto_applied"])
+
     def test_same_parent_drift_is_ambiguous_and_never_recovers(self) -> None:
         snapshot = _repair_snapshot()
         snapshot["nodes"] = [
@@ -161,6 +179,32 @@ class WorkflowControlsTests(unittest.TestCase):
         self.assertEqual(report["location"]["route"], "Editor")
         self.assertEqual(report["location"]["handler"], "handleSave")
         self.assertEqual(report["location"]["recent_commits"][0]["sha"], "a" * 40)
+
+    def test_snapshot_cannot_override_checkout_instrumentation_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "View.tsx").write_text("export default View;")
+            instrument = {"build": {"digest": "older"}, "entries": [
+                {"source": "View.tsx", "line": 1, "testId": "confirmSave"}
+            ]}
+            (root / "instrumentation.json").write_text(json.dumps(instrument))
+            snapshot = _repair_snapshot()
+            snapshot["target"] = {"testId": "confirmSave"}
+            result = controls.evaluate_locate(snapshot, repo=root)
+            self.assertEqual(result["status"], "stale_build")
+            self.assertIsNone(result["location"])
+            snapshot_path = root / "input.json"
+            snapshot_path.write_text(json.dumps(snapshot))
+            output = root / "out.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(controls.main(["locate", "--snapshot", str(snapshot_path),
+                                               "--repo", tmp, "--write-index", str(output)]), 1)
+            self.assertEqual(json.loads(output.read_text())["build_digest"], "older")
+            with self.assertRaises(controls.ControlsError):
+                controls.build_source_index(root, build_digest="newer")
+            (root / "source-index.json").write_text(json.dumps({**instrument, "build": {"digest": "other"}}))
+            with self.assertRaises(controls.ControlsError):
+                controls.build_source_index(root)
 
     def test_build_source_index_scans_checkout_and_keeps_paths_relative(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

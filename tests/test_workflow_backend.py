@@ -6,6 +6,7 @@ import contextlib
 import copy
 import io
 import json
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tempfile
@@ -51,6 +52,15 @@ class _FailingAdapter:
     def close(self):
         self.calls.append("close")
         return True
+
+
+class _ResetFailureAdapter(_FailingAdapter):
+    def request(self, method, path, *, headers, body, timeout):
+        return {"status": 200, "headers": {}, "body": {"ok": True}}
+
+    def reset(self):
+        self.calls.append("reset")
+        return False
 
 
 class WorkflowBackendTests(unittest.TestCase):
@@ -147,7 +157,7 @@ class WorkflowBackendTests(unittest.TestCase):
         from scripts.workflows.backend import run
 
         for upstream in ("http://example.com", "http://8.8.8.8:80", "https://127.0.0.1:1",
-                         "http://user:password@127.0.0.1:1"):
+                         f"http://user:{secrets.token_hex(8)}@127.0.0.1:1"):
             with self.subTest(upstream=upstream):
                 request = _record_request(upstream=upstream)
                 with self.assertRaises(ValueError):
@@ -155,7 +165,7 @@ class WorkflowBackendTests(unittest.TestCase):
 
         secret = _record_request(requests=[
             {"method": "POST", "path": "/v1/write",
-             "body": {"password": "do-not-print", "revision": 0}},
+             "body": {"password": secrets.token_hex(16), "revision": 0}},
         ])
         with self.assertRaises(ValueError):
             run(secret)
@@ -177,6 +187,81 @@ class WorkflowBackendTests(unittest.TestCase):
         self.assertEqual(replayed["status"], "failed")
         self.assertEqual(replayed["reason"], "replay_mismatch")
         self.assertNotIn("do-not-print", json.dumps(replayed, sort_keys=True))
+
+    def test_replay_rejects_adapter_and_preserves_json_types(self):
+        from scripts.workflows import backend
+
+        recorded = backend.run(_record_request())
+        replay_request = {
+            "schema": 1, "run_id": "replay-types", "mode": "replay",
+            "fixture": "owned-default", "requests": copy.deepcopy(_record_request()["requests"]),
+            "recording": copy.deepcopy(recorded["recording"]),
+        }
+        replay_request["requests"][1]["body"]["revision"] = False
+        replayed = backend.run(replay_request)
+        self.assertEqual(replayed["status"], "failed")
+        self.assertEqual(replayed["reason"], "replay_mismatch")
+        with self.assertRaises(ValueError):
+            backend.run(replay_request, _FailingAdapter())
+
+    def test_failed_adapter_reset_cannot_report_passed(self):
+        from scripts.workflows import backend
+
+        report = backend.run(_record_request(requests=[
+            {"method": "GET", "path": "/v1/state"},
+        ]), _ResetFailureAdapter())
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["reason"], "reset_failed")
+        self.assertFalse(report["reset_verified"])
+
+    def test_raising_reset_does_not_skip_adapter_close(self):
+        from scripts.workflows import backend
+
+        class RaisingReset(_ResetFailureAdapter):
+            def reset(self):
+                raise RuntimeError("private diagnostics")
+
+        adapter = RaisingReset()
+        report = backend.run(_record_request(), adapter)
+        self.assertEqual(report["status"], "failed")
+        self.assertFalse(report["reset_verified"])
+        self.assertTrue(report["cleanup_verified"])
+        self.assertEqual(adapter.calls[-1], "close")
+
+    def test_upstream_recording_does_not_claim_owned_fixture(self):
+        from scripts.workflows import backend
+
+        fixture = backend.LoopbackFixture(backend.FixtureClock(0), backend._StateModel({}))
+        fixture.start()
+        try:
+            config = _record_request(upstream=f"http://127.0.0.1:{fixture.port}")
+            report = backend.run(config)
+            self.assertEqual(report["status"], "passed")
+            self.assertEqual(report["live_execution"], "loopback_upstream")
+            self.assertEqual(report["state"]["revision"], 1)
+            self.assertEqual(report["reset_scope"], "local_state_model")
+            self.assertIsNone(report["upstream_reset_verified"])
+            with self.assertRaises(ValueError):
+                backend.run(config, _FailingAdapter())
+        finally:
+            fixture.close()
+
+    def test_credential_shaped_response_text_is_rejected_before_receipt(self):
+        from scripts.workflows import backend
+
+        class CredentialAdapter:
+            offline_only = True
+            network_calls = 0
+
+            def request(self, method, path, *, headers, body, timeout):
+                return backend.HTTPResult(200, {}, {"message": "Bearer CANARY123"})
+
+        report = backend.run(_record_request(requests=[
+            {"method": "GET", "path": "/v1/state"},
+        ]), CredentialAdapter())
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["reason"], "adapter_error")
+        self.assertNotIn("CANARY123", json.dumps(report, sort_keys=True))
 
     def test_adapter_failure_returns_fixed_reason_and_resets_owned_state(self):
         from scripts.workflows.backend import run

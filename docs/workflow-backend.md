@@ -50,7 +50,7 @@ that its private state resets after cleanup.
 
 Recordings contain only canonical method, local path, allow-listed headers,
 JSON body, status and allow-listed response headers/body. Replay compares the
-whole next request, including order and body, and fails closed on a mismatch,
+whole next request, including order and JSON value types, and fails closed on a mismatch,
 missing row or unconsumed row. This makes a race or write conflict reproducible
 without a model, account or service process.
 
@@ -61,6 +61,10 @@ userinfo, query strings and fragments are rejected. Credentials and
 credential-shaped text are rejected before a request is sent and are never
 redacted into a receipt after the fact. The workflow has no public-network or
 SSRF mode.
+
+An explicit upstream reports `loopback_upstream`. Reset verification covers
+only the local state model in that mode. The workflow never resets a service
+it does not own. Replay rejects injected adapters.
 
 The receipt is evidence of a synthetic/loopback backend only. It includes
 `live_execution`, `network_calls: 0`, `external_calls: 0`, reset and cleanup

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import http.client
 import io
@@ -48,6 +49,13 @@ class RecordingAdapter(console.TrustedSessionAdapter):
         if self.barrier is not None:
             self.barrier.wait(timeout=2)
         return {"accepted": True, "authorization": "not-retained", "action": dict(action)}
+
+
+class MarkerlessAdapter(RecordingAdapter):
+    def read_model(self):
+        model = super().read_model()
+        model.pop("snapshot_id", None)
+        return model
 
 
 class WorkflowConsoleTest(unittest.TestCase):
@@ -122,6 +130,66 @@ class WorkflowConsoleTest(unittest.TestCase):
         returned = controller.return_to_agent("alice", 2, now=clock[0])
         self.assertEqual((returned["state"], returned["requires_snapshot"], returned["epoch"]),
                          ("awaiting_snapshot", True, 3))
+
+    def test_older_human_snapshot_cannot_lower_the_resume_threshold(self):
+        adapter = RecordingAdapter()
+        adapter.snapshot_id = 9
+        controller = console.ConsoleController(adapter)
+        controller.snapshot()
+        takeover = controller.request_takeover("alice", "inspect", 30)
+        adapter.snapshot_id = 0
+        controller.snapshot()
+        controller.return_to_agent("alice", takeover["epoch"])
+        with self.assertRaises(console.FreshSnapshotError):
+            controller.snapshot()
+        adapter.snapshot_id = 10
+        self.assertEqual(controller.snapshot()["console"]["state"], "agent_owned")
+
+    def test_markerless_snapshot_cannot_resume_agent_after_handoff(self):
+        adapter = MarkerlessAdapter()
+        controller = console.ConsoleController(adapter)
+        controller.snapshot()
+        takeover = controller.request_takeover("alice", "inspect", 30)
+        controller.return_to_agent("alice", takeover["epoch"])
+        with self.assertRaises(console.FreshSnapshotError):
+            controller.snapshot()
+        with self.assertRaises(console.FreshSnapshotError):
+            controller.queue_action({"kind": "key", "key": "ENTER"}, "agent", controller.epoch)
+
+    def test_takeover_reason_redacts_bearer_credentials(self):
+        controller = console.ConsoleController(RecordingAdapter())
+        controller.snapshot()
+        state = controller.request_takeover("alice", "Bearer CANARY123", 30)
+        serialized = json.dumps(state)
+        self.assertNotIn("CANARY123", serialized)
+        self.assertIn("Bearer <redacted>", serialized)
+
+    def test_large_valid_screenshot_survives_model_bounding(self):
+        payload = base64.b64encode(b"png-payload" * 900).decode("ascii")
+        image = "data:image/png;base64," + payload
+        self.assertGreater(len(image), console.MAX_TEXT)
+        adapter = RecordingAdapter()
+        original_read = adapter.read_model
+
+        def read_model():
+            model = original_read()
+            model["screenshots"] = [{"id": "shot", "src": image}]
+            return model
+
+        adapter.read_model = read_model
+        model = console.ConsoleController(adapter).snapshot()
+        self.assertEqual(model["screenshots"][0]["src"], image)
+        self.assertEqual(model["sections"]["screenshots"][0]["src"], image)
+
+    def test_command_ids_always_satisfy_dispatch_identifier_rules(self):
+        from unittest.mock import patch
+        controller = console.ConsoleController(RecordingAdapter())
+        controller.snapshot()
+        for prefix in ("-", "_"):
+            with patch.object(console.secrets, "token_urlsafe", return_value=prefix + "valid-entropy"):
+                item = controller.queue_action({"kind": "key", "key": "ENTER"}, "agent", controller.epoch)
+                result = controller.dispatch_queued(item["command_id"], "agent", controller.epoch)
+                self.assertEqual(result["status"], "dispatched")
 
     def test_return_requires_fresh_snapshot_before_agent_input(self):
         adapter = RecordingAdapter()

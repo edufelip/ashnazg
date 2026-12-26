@@ -22,7 +22,9 @@ The result includes the old selector, proposed selector, all plausible
 alternatives, confidence and margin, and `assertions_preserved`. The original
 failure and assertion list are never rewritten. A single candidate must score
 at least `0.82` and beat the next plausible candidate by `0.12` before a
-repair can be considered confident.
+repair can be considered confident. The replacement ID must be unique across
+visible nodes. A pinned snapshot or build must match, and disabled actions
+require review.
 
 Only observational operations (`assert_visible`, `assert_enabled`, `observe`,
 `read`, `inspect`, `verify_visible`, `snapshot`, `focus`, and `scroll`) may be
@@ -31,7 +33,8 @@ review`/`unresolved`; `tap`, `click`, `save`, navigation, input, delete, and
 other interactions require review by default. An interaction can be considered
 only with an explicit `allow_interaction_recovery: true` (or
 `auto_recover_interaction: true`) plus `risk: "low"`; the report records the
-opt-in. This is a policy declaration, not proof that the action is harmless.
+opt-in. The caller must also declare `side_effects: false`. Destructive
+operations always require review.
 
 Two equally plausible controls under the same ancestor therefore produce no
 `proposed_selector` and `auto_applied: false`:
@@ -43,7 +46,8 @@ python3 -B -m scripts.workflows repair examples/workflows/controls-ambiguous.jso
 ## Locate a visible control
 
 Use a development-only source index supplied by instrumentation, or generate
-one from a local checkout:
+one from a local checkout. The generated index keeps the build identity
+provided by instrumentation. A plain text scan cannot prove a build match.
 
 ```sh
 python3 -B -m scripts.workflows locate \

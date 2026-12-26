@@ -92,7 +92,9 @@ python3 -B -m scripts.workflows devicepack run --execute --adapter ios \
   --tasks ios.navigation.open-search --output /private/ios-devicepack.json
 ```
 
-Supply an executable that accepts `--udid` and `--bundle-id`, reads one JSON object per line and returns a JSON object per request. An observe response must include visible nodes with identifier and text or value. An act request contains the reviewed action under `action`. The bridge must check the active bundle and session before dispatch. The bridge is not inferred from a fixture or a model command. A missing bridge,
+Supply an executable that accepts `--udid` and `--bundle-id`, reads one JSON object per line and returns a JSON object per request. An observe response must include visible nodes with identifier and text or value
+and an `identity` object containing the observed `bundle_id` and simulator `udid`.
+Missing or mismatched identity invalidates the observation. An act request contains the reviewed action under `action`. The bridge must check the active bundle and session before dispatch. The bridge is not inferred from a fixture or a model command. A missing bridge,
 non-booted UDID, wrong bundle ID, changed target identity, stale action, or
 unverified effect blocks the trial.
 

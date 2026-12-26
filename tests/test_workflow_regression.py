@@ -157,6 +157,69 @@ class WorkflowRegressionTests(unittest.TestCase):
             self.assertIsNone(gap["first_bad"], gap)
             self.assertEqual(gap["reason"], "revision_gap")
 
+    def test_local_adapter_rechecks_fixture_after_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory) / "repo"
+            repo.mkdir()
+            self._git(repo, "init", "-q")
+            self._git(repo, "config", "user.email", "fixture@example.invalid")
+            self._git(repo, "config", "user.name", "Regression Fixture")
+            (repo / "fixture.txt").write_text("stable\n", encoding="utf-8")
+            self._git(repo, "add", "fixture.txt")
+            self._git(repo, "commit", "-qm", "good")
+            good = self._git(repo, "rev-parse", "HEAD").stdout.strip()
+            (repo / "marker.txt").write_text("bad\n", encoding="utf-8")
+            self._git(repo, "add", "marker.txt")
+            self._git(repo, "commit", "-qm", "bad")
+            bad = self._git(repo, "rev-parse", "HEAD").stdout.strip()
+            request = self._request(
+                [good, bad], repo=str(repo), fixture={"path": "fixture.txt"},
+                build={"argv": [sys.executable, "-c", "from pathlib import Path; Path('{fixture}').write_text('changed')"],
+                       "timeout_seconds": 10},
+                check={"argv": [sys.executable, "-c", "raise SystemExit(0)"], "timeout_seconds": 10},
+                repetitions=1,
+            )
+            adapter = regression.LocalGitAdapter(request)
+            adapter.validate_revisions([good, bad])
+            handle = adapter.prepare_revision(good)
+            try:
+                result = adapter.build(handle, request["build"], good)
+            finally:
+                self.assertTrue(adapter.cleanup(handle))
+            self.assertEqual(result["reason"], "fixture_changed")
+            self.assertEqual(result["status"], "inconclusive")
+            self.assertTrue(result["fixture_changed"])
+            self.assertNotEqual(result["fixture_digest_before"], result["fixture_digest_after"])
+
+    def test_local_adapter_rechecks_fixture_after_each_check_and_never_names_bad(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory) / "repo"
+            repo.mkdir()
+            self._git(repo, "init", "-q")
+            self._git(repo, "config", "user.email", "fixture@example.invalid")
+            self._git(repo, "config", "user.name", "Regression Fixture")
+            (repo / "fixture.txt").write_text("stable\n", encoding="utf-8")
+            self._git(repo, "add", "fixture.txt")
+            self._git(repo, "commit", "-qm", "good")
+            good = self._git(repo, "rev-parse", "HEAD").stdout.strip()
+            (repo / "marker.txt").write_text("bad\n", encoding="utf-8")
+            self._git(repo, "add", "marker.txt")
+            self._git(repo, "commit", "-qm", "bad")
+            bad = self._git(repo, "rev-parse", "HEAD").stdout.strip()
+            request = self._request(
+                [good, bad], repo=str(repo), fixture={"path": "fixture.txt"},
+                build={"argv": [sys.executable, "-c", "raise SystemExit(0)"], "timeout_seconds": 10},
+                check={"argv": [sys.executable, "-c", "from pathlib import Path; Path('{fixture}').write_text('changed')"],
+                       "timeout_seconds": 10},
+                repetitions=2,
+            )
+            adapter = regression.LocalGitAdapter(request)
+            report = regression.run(request, adapter, execute=True)
+            self.assertIsNone(report["first_bad"])
+            self.assertEqual(report["reason"], "invalid_endpoint_evidence")
+            self.assertTrue(all(row.get("reason") == "fixture_changed" for row in report["evidence"]))
+            self.assertTrue(all(row["checks"][0]["fixture_changed"] for row in report["evidence"]))
+
     def test_cli_dry_run_is_review_gated_and_does_not_clone(self):
         with tempfile.TemporaryDirectory() as directory:
             request_path = Path(directory) / "request.json"

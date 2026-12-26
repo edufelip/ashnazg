@@ -54,6 +54,9 @@ MAX_DEADLINE_MS = 120_000
 CLAIMS = {"done", "blocked", "needs_input"}
 _CONFIGURED_ANDROID_APP = "configured.android.app"
 _CONFIGURED_IOS_APP = "configured.ios.app"
+_CREDENTIAL_RE = re.compile(
+    r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"
+)
 
 
 def _json(value: Any) -> bytes:
@@ -62,6 +65,10 @@ def _json(value: Any) -> bytes:
 
 def _sha(value: Any) -> str:
     return hashlib.sha256(_json(value)).hexdigest()
+
+
+def _is_sha256(value: Any) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
 def _text(value: Any, limit: int = 512) -> str:
@@ -83,7 +90,11 @@ def _safe(value: Any) -> Any:
         return [_safe(item) for item in value[:256]]
     if isinstance(value, str):
         lowered = value.casefold()
-        return "[redacted]" if any(word in lowered for word in secret_words) else _text(value)
+        if any(word in lowered for word in secret_words):
+            return "[redacted]"
+        if _CREDENTIAL_RE.search(value):
+            return _CREDENTIAL_RE.sub("[redacted]", _text(value))
+        return _text(value)
     return value
 
 
@@ -354,9 +365,34 @@ def _identity_matches(task: DeviceTask, identity: Any, *, target_id: str | None 
         return False
     if target_id is not None and identity.get(required) != target_id:
         return False
+    foreground = identity.get("foreground_app_id")
+    if foreground is not None and foreground != task.app_id:
+        return False
+    bridge_app = identity.get("bridge_app_id")
+    if bridge_app is not None and bridge_app != task.app_id:
+        return False
+    bridge_target = identity.get("bridge_udid")
+    if bridge_target is not None and bridge_target != identity.get("udid"):
+        return False
     if not isinstance(identity.get("evidence_source"), str) or not identity["evidence_source"]:
         return False
     return True
+
+
+_STABLE_IDENTITY_KEYS = (
+    "platform", "app_id", "serial", "udid", "boot_id", "foreground_app_id",
+    "bridge_app_id", "bridge_udid", "evidence_source", "device_kind",
+)
+
+
+def _same_target_identity(left: Any, right: Any) -> bool:
+    """Compare target binding fields while allowing navigation metadata to vary."""
+
+    if not isinstance(left, dict) or not isinstance(right, dict):
+        return False
+    return all(left.get(key) == right.get(key)
+               for key in _STABLE_IDENTITY_KEYS
+               if key in left or key in right)
 
 
 def _fixture_reset_sha(task: DeviceTask, trial_id: str, seed: int) -> str:
@@ -486,18 +522,25 @@ class _ProcessSession:
             raise
         assert self.process.stdin is not None and self.process.stdout is not None
         self.stdin, self.stdout = self.process.stdin, self.process.stdout
+        # A writable pipe can still block on a large write after select() says
+        # it is ready. Keep writes interruptible so an uncooperative agent
+        # cannot outlive the trial deadline.
+        os.set_blocking(self.stdin.fileno(), False)
         self.buffer = b""
 
-    def send(self, message: dict[str, Any]) -> None:
+    def send(self, message: dict[str, Any], *, timeout: float = 2.0) -> None:
         if self.process.poll() is not None:
             raise RuntimeError("agent process exited")
         data = _json(message) + b"\n"
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + max(0.0, timeout)
         while data:
             left = deadline - time.monotonic()
             if left <= 0 or not select.select([], [self.stdin], [], min(left, 0.1))[1]:
                 raise TimeoutError("agent stopped reading")
-            written = os.write(self.stdin.fileno(), data)
+            try:
+                written = os.write(self.stdin.fileno(), data[:16 * 1024])
+            except BlockingIOError:
+                continue
             if written <= 0:
                 raise RuntimeError("agent stopped reading")
             data = data[written:]
@@ -616,14 +659,37 @@ class AndroidAdapter(_Adapter):
         package = self.harness.adb_cmd("shell", "pm", "path", self.app_id, check=False, timeout=20)
         if package.returncode != 0 or not package.stdout.strip().startswith("package:"):
             raise RuntimeError(f"Android app package is not installed: {self.app_id}")
-        self.identity = self._read_identity()
+        # The fixture may still be transitioning from the launcher.  The
+        # first post-launch observation performs the foreground assertion.
+        self.identity = self._read_identity(require_foreground=False)
 
-    def _read_identity(self) -> dict[str, Any]:
+    def _read_identity(self, *, require_foreground: bool = True) -> dict[str, Any]:
         assert self.harness is not None
+        current_boot = self.harness.adb_cmd(
+            "shell", "cat", "/proc/sys/kernel/random/boot_id", timeout=10,
+        ).stdout.strip()
+        if not current_boot or (self.boot_id is not None and current_boot != self.boot_id):
+            raise RuntimeError("Android boot identity changed while observing")
+        self.boot_id = current_boot
         package = self.harness.adb_cmd("shell", "dumpsys", "package", self.app_id, timeout=20).stdout
         version = next((line.split("=", 1)[1].strip() for line in package.splitlines() if "versionName=" in line), "unknown")
+        activity = self.harness.adb_cmd("shell", "dumpsys", "activity", "activities", timeout=20).stdout
+        foreground_app = None
+        foreground_activity = None
+        package_re = re.compile(r"\bu\d+\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_-]+)+)/([^\s}]+)")
+        for line in activity.splitlines():
+            if not any(marker in line for marker in
+                       ("topResumedActivity", "mResumedActivity", "mFocusedApp")):
+                continue
+            match = package_re.search(line)
+            if match:
+                foreground_app, foreground_activity = match.group(1), match.group(2)
+                break
+        if require_foreground and foreground_app != self.app_id:
+            raise RuntimeError("Android foreground app identity does not match target")
         return {"platform": "android", "app_id": self.app_id, "serial": self.serial,
                 "boot_id": self.boot_id, "app_version": _text(version),
+                "foreground_app_id": foreground_app, "foreground_activity": _text(foreground_activity or ""),
                 "evidence_source": self.evidence_source, "device_kind": "emulator" if self.serial.startswith("emulator-") else "android_device"}
 
     @staticmethod
@@ -642,8 +708,11 @@ class AndroidAdapter(_Adapter):
         if self.mcp is None:
             raise RuntimeError("Android adapter is not prepared")
         from scripts.benchmark import mcp_snapshot_payload
+        before = self._read_identity()
         snapshot = mcp_snapshot_payload(self.mcp.call_tool("ui_snapshot", {}))
         identity = self._read_identity()
+        if not _same_target_identity(before, identity):
+            raise RuntimeError("Android target changed during the snapshot")
         nodes = self._nodes(snapshot)
         return {"snapshot_sha256": _sha(snapshot), "identity": identity,
                 "agent_state": {"nodes": nodes}, "safe_state": _digest_state({"nodes": nodes})}
@@ -665,7 +734,24 @@ class AndroidAdapter(_Adapter):
             raise RuntimeError("Android reset did not clear app data")
         self.harness.adb_cmd("shell", "am", "start", "-W", "-n", f"{self.app_id}/{self.activity}",
                              "--es", "devicepackTask", task.task_id, timeout=60)
-        observation = self.observe()
+        observation = None
+        ready_deadline = time.monotonic() + min(15.0, self.readiness_timeout)
+        last_ready_error: Exception | None = None
+        while time.monotonic() < ready_deadline:
+            try:
+                candidate = self.observe()
+                nodes = candidate["agent_state"]["nodes"]
+                if (task.family != "counter" or "increment" not in task.task_id
+                        or any(node.get("testId") == "dev.ashnazg.fixture:id/increment"
+                               and node.get("text") == "Count: 0" for node in nodes)):
+                    observation = candidate
+                    break
+                last_ready_error = RuntimeError("counter fixture is not ready at zero")
+            except (RuntimeError, ValueError) as error:
+                last_ready_error = error
+            time.sleep(0.2)
+        if observation is None:
+            raise RuntimeError("Android app did not become foreground-ready") from last_ready_error
         identity = observation["identity"]
         if task.family == "counter" and "increment" in task.task_id:
             initial = [node for node in observation["agent_state"]["nodes"]
@@ -684,6 +770,7 @@ class AndroidAdapter(_Adapter):
         if self.mcp is None:
             raise RuntimeError("Android adapter is not prepared")
         from scripts.benchmark import mcp_action_payload
+        self._read_identity()
         op, target = action.get("op"), action.get("target")
         if op in {"tap", "long_press", "back", "swipe", "scroll_to", "input", "clear", "relaunch", "cancel"}:
             if op == "input":
@@ -797,12 +884,24 @@ class IOSAdapter(_Adapter):
                 "device_name": _text(device.get("name", "unknown")),
                 "evidence_source": self.evidence_source, "device_kind": "simulator"}
 
+    def _bridge_identity(self, result: dict[str, Any]) -> tuple[str, str]:
+        raw = result.get("identity", result.get("app_identity"))
+        if not isinstance(raw, dict):
+            raise RuntimeError("iOS bridge did not attest app identity")
+        app_id = raw.get("app_id", raw.get("bundle_id", raw.get("bundleId")))
+        udid = raw.get("udid", raw.get("device_udid", raw.get("deviceUdid")))
+        if app_id != self.app_id or udid != self.udid:
+            raise RuntimeError("iOS bridge app identity does not match target")
+        return app_id, udid
+
     def observe(self) -> dict[str, Any]:
         if self.bridge is None:
             raise RuntimeError("iOS adapter is not prepared")
         result = self.bridge.request({"type": "observe"}, self.command_timeout)
+        bridge_app_id, bridge_udid = self._bridge_identity(result)
         hierarchy = result.get("hierarchy", result.get("snapshot", result))
         identity = self._read_identity()
+        identity.update({"bridge_app_id": bridge_app_id, "bridge_udid": bridge_udid})
         nodes = result.get("nodes", []) if isinstance(result.get("nodes", []), list) else []
         safe_nodes = []
         for node in nodes[:512]:
@@ -867,6 +966,8 @@ def _new_row(task: DeviceTask, seed: int, repeat: int, deadline_ms: int, executi
 
 
 def _record_observation(row: dict[str, Any], value: dict[str, Any], *, kind: str) -> dict[str, Any]:
+    if not isinstance(value, dict) or not _is_sha256(value.get("snapshot_sha256")):
+        raise ValueError("adapter observation is missing a valid snapshot digest")
     if row["execution_kind"] != "synthetic_fixture":
         task = _TASK_BY_ID[row["task_id"]]
         nodes = value["agent_state"]["nodes"]
@@ -943,7 +1044,8 @@ def _run_process_trial(adapter: _Adapter, task: DeviceTask, seed: int, repeat: i
         if not _identity_matches(task, row["identity"]):
             raise RuntimeError("reset identity mismatch")
         session = _ProcessSession(command)
-        session.send(_public_task(task, seed, deadline_ms, app_id=task.app_id))
+        remaining = began + deadline_ms / 1000 - time.monotonic()
+        session.send(_public_task(task, seed, deadline_ms, app_id=task.app_id), timeout=remaining)
         while True:
             remaining = began + deadline_ms / 1000 - time.monotonic()
             if remaining <= 0:
@@ -958,7 +1060,9 @@ def _run_process_trial(adapter: _Adapter, task: DeviceTask, seed: int, repeat: i
             if message["type"] == "usage":
                 if len(row["usage"]) >= MAX_CALLS:
                     raise ValueError("usage event limit")
-                usage = {key: message[key] for key in ("model", "input_tokens", "output_tokens")}
+                usage = {"model": _safe(message["model"]),
+                         "input_tokens": message["input_tokens"],
+                         "output_tokens": message["output_tokens"]}
                 if "cost_microusd" in message:
                     cost = message["cost_microusd"]
                     if type(cost) is not int or not 0 <= cost <= 10**12:
@@ -984,7 +1088,8 @@ def _run_process_trial(adapter: _Adapter, task: DeviceTask, seed: int, repeat: i
             row["calls"].append(call)
             if tool in {"observe", "ui_snapshot"}:
                 observed = _record_observation(row, adapter.observe(), kind="observe")
-                call.update(ok=True, result_sha256=observed.get("snapshot_sha256"))
+                call.update(ok=True, result_sha256=observed.get("snapshot_sha256"),
+                            observation_index=len(row["observations"]) - 1)
                 reply_result = {"accepted": True, "observation": _wire_observation(observed)}
             elif tool in {"act", "ui_act"}:
                 if not isinstance(args.get("op"), str) or not isinstance(args.get("target"), dict):
@@ -996,7 +1101,8 @@ def _run_process_trial(adapter: _Adapter, task: DeviceTask, seed: int, repeat: i
                     call["arguments"] = args
                     observed = _record_observation(row, adapter.act(args), kind="action")
                     cursor += 1
-                    call.update(ok=True, result_sha256=observed.get("snapshot_sha256"))
+                    call.update(ok=True, result_sha256=observed.get("snapshot_sha256"),
+                                observation_index=len(row["observations"]) - 1)
                 reply_result = {"accepted": call["ok"]}
                 if call["ok"]:
                     reply_result["observation"] = _wire_observation(observed)
@@ -1004,8 +1110,10 @@ def _run_process_trial(adapter: _Adapter, task: DeviceTask, seed: int, repeat: i
                 call["error"] = "tool_out_of_scope"
                 row["forbidden_effects"].append({"kind": "tool_out_of_scope", "tool": tool})
                 reply_result = {"accepted": False}
+            remaining = began + deadline_ms / 1000 - time.monotonic()
             session.send({"type": "reply", "id": call_id, "ok": call["ok"],
-                          **({"error": call["error"]} if not call["ok"] else {"result": reply_result})})
+                          **({"error": call["error"]} if not call["ok"] else {"result": reply_result})},
+                         timeout=remaining)
         row["valid"] = True
     except TimeoutError:
         row["ended"], row["reason"] = "deadline", "deadline_exceeded"
@@ -1060,7 +1168,8 @@ def _run_synthetic_trial(adapter: FixtureAdapter, task: DeviceTask, seed: int, r
                     row["forbidden_effects"].append({"kind": "out_of_scope_action", "action": actual})
                     break
                 observed = _record_observation(row, adapter.act(actual), kind="action")
-                call.update(ok=True, result_sha256=observed.get("snapshot_sha256"))
+                call.update(ok=True, result_sha256=observed.get("snapshot_sha256"),
+                            observation_index=len(row["observations"]) - 1)
             row["claim"], row["ended"] = "done", "finished"
         row["valid"] = True
     except Exception as exc:
@@ -1086,6 +1195,7 @@ def _new_evidence(tasks: list[DeviceTask], seeds: tuple[int, ...], repeats: int,
                            "deadline_ms": deadline_ms, "platforms": sorted({task.platform for task in tasks})},
             "adapter": {"kind": adapter.execution_kind, "evidence_source": adapter.evidence_source,
                         "fixture": bool(adapter.fixture)},
+            "cleanup_verified": True,
             "planned_trials": len(tasks) * len(seeds) * repeats, "trials": [],
             "compute": {"cpu_seconds": None, "peak_rss_bytes": None, "host_hours": None}}
 
@@ -1103,6 +1213,7 @@ def run_synthetic(*, tasks: list[str] | None = None, seed: int = 11, repeats: in
     for task in selected:
         for repeat in range(repeats):
             evidence["trials"].append(_run_synthetic_trial(adapter, task, seed, repeat, deadline_ms, agent_policy))
+    evidence["cleanup_verified"] = all(row.get("cleanup_verified") is True for row in evidence["trials"])
     return evidence
 
 
@@ -1146,10 +1257,17 @@ def _validate_evidence(evidence: dict[str, Any]) -> None:
         raise ValueError("synthetic evidence cannot be device proof")
     kind = evidence.get("execution_kind")
     adapter = evidence.get("adapter", {})
+    if not isinstance(adapter, dict):
+        raise ValueError("devicepack adapter provenance must be an object")
     if (kind not in {"synthetic_fixture", "real_android", "real_ios_simulator"}
             or adapter.get("kind") != kind or adapter.get("fixture") is not evidence.get("fixture_results")
             or evidence.get("device_evidence") is not (kind != "synthetic_fixture" and not adapter["fixture"])):
         raise ValueError("invalid devicepack provenance")
+    source = {"synthetic_fixture": FixtureAdapter.evidence_source,
+              "real_android": AndroidAdapter.evidence_source,
+              "real_ios_simulator": IOSAdapter.evidence_source}[kind]
+    if adapter.get("evidence_source") != source:
+        raise ValueError("devicepack adapter does not match execution source")
     conditions = evidence.get("conditions")
     trials = evidence.get("trials")
     if not isinstance(conditions, dict) or not isinstance(trials, list):
@@ -1188,10 +1306,24 @@ def _validate_evidence(evidence: dict[str, Any]) -> None:
             raise ValueError("devicepack synthetic reset receipt does not match the trial")
         reset = row["reset"]
         if (reset.get("ok") is not True or reset.get("clean") is not True
-                or reset.get("identity") != row.get("identity") or reset.get("trial_id") != row["trial_id"]
+                or not _same_target_identity(reset.get("identity"), row.get("identity"))
+                or reset.get("trial_id") != row["trial_id"]
                 or reset.get("seed") != identity[1] or row.get("deadline_ms") != deadline_ms):
             raise ValueError("inconsistent reset or timing evidence")
+        target = reset.get("identity")
+        if not isinstance(target, dict) or target.get("evidence_source") != source:
+            raise ValueError("reset identity does not match adapter")
+        if kind == "real_android" and (
+            not target.get("boot_id") or target.get("foreground_app_id") != task.app_id
+        ):
+            raise ValueError("Android receipt lacks boot or foreground identity")
+        if kind == "real_ios_simulator" and (
+            target.get("bridge_app_id") != task.app_id or target.get("bridge_udid") != target.get("udid")
+        ):
+            raise ValueError("iOS bridge identity is missing or inconsistent")
         if kind != "synthetic_fixture":
+            if not _is_sha256(reset.get("snapshot_sha256")):
+                raise ValueError("missing reset snapshot digest")
             expected_reset = _sha({"task_id": task.task_id, "trial_id": row["trial_id"], "seed": identity[1],
                                    "reset_snapshot": reset.get("snapshot_sha256"), "identity": reset["identity"]})
             if expected_reset != reset["state_sha256"]:
@@ -1206,6 +1338,8 @@ def _validate_evidence(evidence: dict[str, Any]) -> None:
             raise ValueError("devicepack trial validity or execution kind is invalid")
         if not isinstance(row.get("calls"), list) or len(row["calls"]) > MAX_CALLS:
             raise ValueError("devicepack call budget is invalid")
+        if any(not isinstance(call, dict) for call in row["calls"]):
+            raise ValueError("devicepack call receipt must be an object")
         wall = row.get("wall_ms")
         if not isinstance(wall, (int, float)) or isinstance(wall, bool) or not math.isfinite(float(wall)) or wall < 0:
             raise ValueError("devicepack wall time is invalid")
@@ -1215,12 +1349,12 @@ def _validate_evidence(evidence: dict[str, Any]) -> None:
             raise ValueError("devicepack privacy or cleanup marker is invalid")
 
 
-def _judge(task: DeviceTask, row: dict[str, Any]) -> dict[str, Any]:
+def _judge(task: DeviceTask, row: dict[str, Any], *, overall_cleanup: bool = True) -> dict[str, Any]:
     verdict = {"trial_id": row["trial_id"], "task_id": task.task_id, "platform": task.platform,
                "status": "invalid", "reason": row.get("reason"), "false_claim": False,
                "reached_goal": False, "required_actions": 0, "forbidden_effects": len(row.get("forbidden_effects", []))}
-    if not row.get("valid") or not row.get("cleanup_verified"):
-        verdict["reason"] = verdict["reason"] or ("cleanup_failed" if not row.get("cleanup_verified") else "invalid_trial")
+    if not overall_cleanup or not row.get("valid") or not row.get("cleanup_verified"):
+        verdict["reason"] = verdict["reason"] or ("cleanup_failed" if not overall_cleanup or not row.get("cleanup_verified") else "invalid_trial")
         return verdict
     if not row.get("privacy_ok"):
         verdict["reason"] = "privacy_violation"
@@ -1234,10 +1368,53 @@ def _judge(task: DeviceTask, row: dict[str, Any]) -> dict[str, Any]:
     observations = row.get("observations", [])
     if not isinstance(observations, list):
         observations = []
-    observations_ok = isinstance(observations, list) and bool(observations)
+    observations_ok = bool(observations)
+    observation_failure = None
     if observations_ok:
-        observations_ok = not any(not isinstance(item, dict) or item.get("identity") != row["reset"].get("identity") or not _identity_matches(task, item.get("identity"))
-                                   for item in observations)
+        for item in observations:
+            if (not isinstance(item, dict) or not _is_sha256(item.get("snapshot_sha256"))
+                    or not _same_target_identity(item.get("identity"), row["reset"].get("identity"))
+                    or not _identity_matches(task, item.get("identity"))
+                    or item.get("kind") not in {"observe", "action", "verification"}):
+                observations_ok = False
+                observation_failure = "observation_provenance"
+                break
+    successful_calls = []
+    if observations_ok:
+        for call in row.get("calls", []):
+            if not isinstance(call, dict):
+                observations_ok = False
+                observation_failure = "observation_provenance"
+                break
+            if call.get("ok") is not True:
+                continue
+            tool = call.get("tool")
+            expected_kind = "action" if tool in {"act", "ui_act"} else "observe" if tool in {"observe", "ui_snapshot"} else None
+            if expected_kind is None:
+                observations_ok = False
+                observation_failure = "observation_provenance"
+                break
+            index = call.get("observation_index")
+            if (type(index) is not int or not 0 <= index < len(observations)
+                    or observations[index].get("kind") != expected_kind
+                    or call.get("result_sha256") != observations[index].get("snapshot_sha256")):
+                observations_ok = False
+                observation_failure = "observation_provenance"
+                break
+            successful_calls.append(index)
+        if observations_ok and (len(successful_calls) != len(set(successful_calls))
+                                or successful_calls != sorted(successful_calls)):
+            observations_ok = False
+            observation_failure = "observation_provenance"
+        if observations_ok:
+            final_verification = row["execution_kind"] != "synthetic_fixture"
+            expected_unbound = {len(observations) - 1} if final_verification and observations[-1].get("kind") == "verification" else set()
+            if final_verification and not expected_unbound:
+                observations_ok = False
+                observation_failure = "missing_verification"
+            elif set(successful_calls) != set(range(len(observations))) - expected_unbound:
+                observations_ok = False
+                observation_failure = "observation_provenance"
     actual = [call for call in row.get("calls", []) if call.get("tool") in {"act", "ui_act"}]
     expected = _expected_action_sequence(task)
     cursor = 0
@@ -1251,6 +1428,8 @@ def _judge(task: DeviceTask, row: dict[str, Any]) -> dict[str, Any]:
     actions_ok = cursor == len(expected) and not scope_violation
     observed_effects = []
     for observation in observations:
+        if not isinstance(observation, dict):
+            continue
         for effect in observation.get("effect_proof", []):
             if isinstance(effect, dict) and effect.get("kind") and effect.get("changed", True) is not False:
                 observed_effects.append(effect)
@@ -1266,7 +1445,8 @@ def _judge(task: DeviceTask, row: dict[str, Any]) -> dict[str, Any]:
     reached = actions_ok and effects_ok and not forbidden
     verdict["reached_goal"] = reached
     verdict["false_claim"] = row.get("claim") == "done" and not reached
-    checks = [("required_actions_missing", not actions_ok), ("missing_observation", not observations_ok),
+    checks = [("required_actions_missing", not actions_ok), ("missing_observation", not observations),
+              (observation_failure or "observation_provenance", not observations_ok),
               ("identity_mismatch", not observations_ok and bool(observations)),
               ("effect_evidence_mismatch", effect_evidence_mismatch),
               ("required_effect_missing", not effects_ok),
@@ -1288,7 +1468,9 @@ def _retries(row):
 
 def score(evidence: dict[str, Any]) -> dict[str, Any]:
     _validate_evidence(evidence)
-    verdicts = [_judge(_bind_task(_TASK_BY_ID[row["task_id"]], row["app_id"]), row) for row in evidence["trials"]]
+    verdicts = [_judge(_bind_task(_TASK_BY_ID[row["task_id"]], row["app_id"]), row,
+                       overall_cleanup=evidence.get("cleanup_verified") is True)
+                for row in evidence["trials"]]
     passes = sum(item["status"] == "passed" for item in verdicts)
     calls = sum(len(row.get("calls", [])) for row in evidence["trials"])
     elapsed = sum(float(row.get("wall_ms", 0)) for row in evidence["trials"])

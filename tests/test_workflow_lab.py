@@ -38,9 +38,13 @@ class LabTest(unittest.TestCase):
             return {"structuredContent": snapshot if tool == "ui_snapshot" else {"snapshot": snapshot}}
 
         def command(*argv, **kwargs):
-            replies = {"cat": "fake-boot", "pm": "package:/fixture.apk" if "path" in argv else "Success",
-                       "dumpsys": "versionName=1.0", "am": "Status: ok"}
-            return subprocess.CompletedProcess(argv, 0, replies[argv[1]], "")
+            if "dumpsys" in argv and "activity" in argv:
+                output = "mResumedActivity: ActivityRecord{1 u0 dev.ashnazg.fixture/.MainActivity t1}"
+            else:
+                replies = {"cat": "fake-boot", "pm": "package:/fixture.apk" if "path" in argv else "Success",
+                           "dumpsys": "versionName=1.0", "am": "Status: ok"}
+                output = replies[argv[1]]
+            return subprocess.CompletedProcess(argv, 0, output, "")
 
         with patch("scripts.harness.DeviceHarness") as harness, patch("scripts.benchmark.McpProcess") as client:
             harness.return_value.adb_cmd.side_effect = command
@@ -58,6 +62,40 @@ class LabTest(unittest.TestCase):
             client.return_value.close.assert_called_once()
             self.assertGreaterEqual(epoch, 3, evidence["trials"][0])
             return devicepack.score(evidence)["trials"][0]
+
+    def test_target_change_during_observation_or_before_action_is_rejected(self):
+        from unittest.mock import Mock
+        adapter = devicepack.AndroidAdapter(
+            binary="test-host", serial="emulator-5562", app_id="com.example.app", execute=True,
+        )
+        adapter.harness = Mock()
+        adapter.mcp = Mock()
+        adapter.mcp.call_tool.return_value = {"structuredContent": {"nodes": [], "truncated": False}}
+        boot = "original"
+        package = "com.example.app"
+
+        def command(*argv, **kwargs):
+            if "activity" in argv:
+                value = f"topResumedActivity=ActivityRecord{{a u0 {package}/.MainActivity t1}}"
+            elif "cat" in argv:
+                value = boot
+            else:
+                value = "versionName=1.0"
+            return subprocess.CompletedProcess(argv, 0, value, "")
+
+        def swap(*args):
+            nonlocal boot
+            boot = "new"
+            return adapter.mcp.call_tool.return_value
+
+        adapter.harness.adb_cmd.side_effect = command
+        adapter.mcp.call_tool.side_effect = swap
+        with self.assertRaisesRegex(RuntimeError, "boot identity"):
+            adapter.observe()
+        boot, package = "original", "com.other.app"
+        with self.assertRaisesRegex(RuntimeError, "foreground"):
+            adapter.act({"op": "tap", "target": {"testId": "submit"}})
+        adapter.mcp.call_tool.assert_called_once_with("ui_snapshot", {})
 
     def test_disposable_emulator_contract(self):
         trial = self.counter_trial(change=True)

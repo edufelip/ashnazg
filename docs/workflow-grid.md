@@ -65,6 +65,10 @@ are not resolved against the local checkout.
 
 ## Leases, fencing, and recovery
 
+Only one scheduler or recovery process can hold a workspace lock at a time.
+An outstanding lease blocks reuse of its host until recovery. Recovery checks
+the recorded lease, session marker and directory before deleting local state.
+
 Every admitted session receives a unique lease ID and monotonically increasing
 fencing token.  A private marker binds the token to the host, session, runner,
 owner PID, and child PID.  The runner must prove the child process group is
