@@ -51,6 +51,9 @@ jobs:
                   for sha in (base, head):
                       if subprocess.run(['git', 'cat-file', '-e', f'{sha}^{{commit}}'], check=False).returncode:
                           sys.exit(f'HWC comparison commit is unavailable: {sha}')
+                  # Exclude unrelated changes that landed on the base branch after the PR forked.
+                  if event == 'pull_request':
+                      base = subprocess.check_output(['git', 'merge-base', base, head], text=True).strip()
                   result = subprocess.run(
                       ['git', 'diff', '--name-only', '--no-renames', base, head],
                       check=False, capture_output=True, text=True)
