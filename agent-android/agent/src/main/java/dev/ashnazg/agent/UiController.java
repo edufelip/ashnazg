@@ -1064,8 +1064,10 @@ final class UiController {
         int rootWindowId = root.getWindowId();
         CharSequence rawPackage = root.getPackageName();
         String packageName = rawPackage == null ? null : rawPackage.toString();
-        String fingerprint = semanticFingerprint(root);
+        NavigationWalk walk = new NavigationWalk(MAX_NODES, MAX_DEPTH, generationBefore, windowEventGeneration::get);
+        String fingerprint = semanticFingerprint(root, walk);
         root.recycle();
+        if (walk.interrupted()) return NavigationPostcondition.State.incoherent(rootWindowId, generationBefore);
 
         List<NavigationPostcondition.Window> windows = new ArrayList<>();
         boolean rootActive = false, rootFocused = false;
@@ -1095,16 +1097,14 @@ final class UiController {
                 rootActive, rootFocused, generationAfter, generationBefore == generationAfter);
     }
 
-    private String semanticFingerprint(AccessibilityNodeInfo root) {
+    private String semanticFingerprint(AccessibilityNodeInfo root, NavigationWalk walk) {
         StringBuilder fingerprint = new StringBuilder();
-        int[] visited = {0};
-        appendSemanticFingerprint(root, fingerprint, visited, 0);
+        appendSemanticFingerprint(root, fingerprint, walk, 0);
         return fingerprint.toString();
     }
 
-    private void appendSemanticFingerprint(AccessibilityNodeInfo node, StringBuilder out, int[] visited, int depth) {
-        if (node == null || depth > MAX_DEPTH || visited[0] >= MAX_NODES) return;
-        visited[0]++;
+    private void appendSemanticFingerprint(AccessibilityNodeInfo node, StringBuilder out, NavigationWalk walk, int depth) {
+        if (node == null || !walk.enter(depth)) return;
         if (node.isVisibleToUser()) {
             boolean password = node.isPassword();
             String text = NodeText.snapshotText(node.getText(), password, node.isShowingHintText());
@@ -1131,10 +1131,10 @@ final class UiController {
                     .append(node.isLongClickable() ? '1' : '0').append(node.isEditable() ? '1' : '0')
                     .append(node.isScrollable() ? '1' : '0').append(password ? '1' : '0').append(';');
         }
-        for (int i = 0; i < node.getChildCount() && visited[0] < MAX_NODES; i++) {
+        for (int i = 0; i < node.getChildCount() && walk.canContinue(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null) {
-                try { appendSemanticFingerprint(child, out, visited, depth + 1); }
+                try { appendSemanticFingerprint(child, out, walk, depth + 1); }
                 finally { child.recycle(); }
             }
         }
