@@ -1,8 +1,10 @@
 # Live display
 
+Paths below use `$R` for the absolute path of your private `ios-sim-linux` research directory. Expand it on the host before passing a path to the guest.
+
 The v2 `fb.shm` file is 25,506,880 bytes: a 64-byte header followed by two 12,753,408-byte BGRA frame slots. Header layout uses little-endian x86-64 fields: `magic` (u64, offset 0), `version,width,height,stride,pixel_format,active_slot` (u32, offsets 8..28), `seq` (u64, offset 32), `timestamp_ns` (u64, offset 40), and 16 reserved bytes. Magic is the eight-byte sequence `SFBLIVE2`; format is BGRA (`0x42475241`). Geometry is 1206×2622, stride 4864. The writer copies into the inactive slot, writes timestamp and active slot, then increments `seq` with a release store. Readers check `seq` and active slot before and after copying.
 
-Set `SFB_LIVE_SHM` in the simulator guest environment to a path visible to both backboardd and Linux, for example `/Volumes/SystemRoot/home/eduwaldo/research/ios-sim-linux/p2/run/fb.shm`. The directory must already exist and be writable by the simulator process. Keep it on a shared `/` mount, not `/mnt/nvme-work`. `SFB_HID_PIPE` is the append-only JSONL touch-command file consumed by the next `SimulatorHID` stand-in step; it defaults to `run/hid.pipe`.
+Set `SFB_LIVE_SHM` in the simulator guest environment to a path visible to both backboardd and Linux, for example `/Volumes/SystemRoot$R/p2/run/fb.shm`. The directory must already exist and be writable by the simulator process. Keep it on a shared `/` mount, not `/mnt/nvme-work`. `SFB_HID_PIPE` is the append-only JSONL touch-command file consumed by the next `SimulatorHID` stand-in step; it defaults to `run/hid.pipe`.
 
 Run from this directory:
 

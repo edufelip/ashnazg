@@ -1,6 +1,8 @@
 # Real app development acceptance
 
-The first selected product app is GuiaBrechó / Meer, at `~/Projects/meer-mono/apps/mobile`. A frozen Meer DEV APK is the workload for the Linux MCP, viewer, session persistence, and AVD comparison runs.
+The first selected product app is supplied as a frozen DEV APK and a separately
+checked-out mobile source tree. Keep the source checkout, build artifact,
+package identifier and daily journey explicit in each run. Omit personal checkout paths from public reports.
 
 ## Before selecting an app
 
@@ -29,18 +31,19 @@ Start and verify the app's developer server separately using the selected app's 
 
 - [Packaged Linux](evidence/packaged-linux-development-2026-11-18/README.md) recorded MCP login-field input with semantic readback, PNG capture, app logs, and scrcpy reconnect.
 - [Paired Android benchmark](evidence/meer-runtime-comparison-2026-11-18/README.md) verified the mock login, Search and Home journey on both Android runtimes.
-- [Native Ashnazg v0.3.0 on Apple Silicon](evidence/meer-apple-silicon-2026-11-18/meer-detox.json) passed the mock login, Search and return-to-Home Detox journey with the ARM64 Meer DEV and AndroidTest APKs. Detox attached to the owned guest's loopback relay through a private ADB server. The run used the login-button and Home feed readiness checks from the [Linux CI pilot](evidence/meer-ci-pilot-2026-11-18/README.md).
+- [Native Ashnazg v0.3.0 on Apple Silicon](evidence/meer-apple-silicon-2026-11-18/meer-detox.json) passed the mock login, Search and return-to-Home Detox journey with the ARM64 DEV and AndroidTest APKs. Detox attached to the owned guest's loopback relay through a private ADB server. The run used the login-button and Home feed readiness checks from the [Linux CI pilot](evidence/meer-ci-pilot-2026-11-18/README.md).
 - [Packaged persistence](evidence/packaged-linux-development-2026-11-18/meer-persistence.json) verified that Home opened without a login action after a fresh guest boot and reinstall of the same APK. A [forward upgrade](evidence/packaged-linux-development-2026-11-18/meer-upgrade.json) from Android version code 1 to 2 preserved Android’s first-install timestamp and reached Home without a login action. Account identity after restart remains unverified.
 - [scrcpy input](evidence/packaged-linux-development-2026-11-18/scrcpy-input.json) verified one operator click in the Linux viewer after reconnect on the native fixture.
 
-## Meer qualification target
+## Selected app qualification target
 
-The existing `.detoxrc.js` builds `:app:assembleDevDebug` and
-`:app:assembleDevDebugAndroidTest`, with the application APK at
-`android/app/build/outputs/apk/dev/debug/app-dev-debug.apk`. Its Android device
-configuration uses `android.emulator` and `GuiaBrecho_API34`, not an attached
-ReDroid serial. Running that unchanged validates the AVD, not Ashnazg. Do not
-silently replace that device configuration or call its green result ReDroid proof.
+The selected app's existing `.detoxrc.js` builds `:app:assembleDevDebug` and
+`:app:assembleDevDebugAndroidTest`, with the application APK under
+`android/app/build/outputs/apk/dev/debug/`. Its Android device configuration
+uses the app's declared emulator profile, not an attached ReDroid serial.
+Running that unchanged validates the configured AVD, not Ashnazg. Do not
+silently replace that device configuration or call its green result ReDroid
+proof.
 
 Use the mock backend and journeys from `e2e/smoke.e2e.js` and
 `e2e/authFlows.e2e.js` to qualify the same app APK on an explicitly selected
@@ -50,7 +53,7 @@ use isolated ports and never adopt an occupied service from another checkout.
 The prepared app's developer-server port must be reversed with this helper,
 not a host-to-device `adb forward`.
 
-For the attached-device Meer DEV run, use `http://localhost:<port>` in the app's
+For an attached-device DEV run, use `http://localhost:<port>` in the app's
 mock API and Expo dev-client URLs, and advertise `localhost` from Metro. The
 Android debug network policy allows that hostname. Expo reports a cleartext
 HTTP error if the dev-client URL uses `127.0.0.1`. The host services can still

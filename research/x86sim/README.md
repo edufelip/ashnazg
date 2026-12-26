@@ -1,8 +1,8 @@
-# Private iOS simulator trial on x86_64 Linux
+# iOS simulator trial on x86_64 Linux
 
 The source-built Ashnazg CLI bundles a Python adapter for the pinned x86Sim engine. No runtime, app, download, credentials or device data belongs in this checkout. Use a host authorized for the runtime and app. Keep the evidence folder private. Device logs and screenshots may contain app data.
 
-For signed-out HouseGains, MyChampions, Comradia and EasyPolitics tests, see [app profiles](APP_PROFILES.md).
+For signed-out profile tests, see [app profiles](APP_PROFILES.md).
 
 See the [rollout results](ROLLOUT.md), [guest-flow qualification](GUEST_QUALIFICATION.md) and the earlier [launch results and matched workload comparison](QUALIFICATION.md) for measurements and limitations.
 
@@ -16,29 +16,33 @@ Run these commands from this directory with Python 3.11 or newer. The package co
 umask 077
 export X86SIM_TRIAL_ROOT=/path/to/short/private-root
 mkdir -m 700 "$X86SIM_TRIAL_ROOT"
+app=/path/to/App.app
 ./engine prepare-engine
 ./engine ctl xip applesim /path/to/XcodeSystemResources.pkg
 systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 ./engine runtime fetch 24B8117
 systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 ./engine aot update
 ./engine check --json
-python3 verify_app.py /path/to/Meer.app
-python3 split_app.py /path/to/Meer.app "$X86SIM_TRIAL_ROOT/paired"
+python3 verify_app.py "$app"
+python3 split_app.py "$app" "$X86SIM_TRIAL_ROOT/paired"
 ```
 
 The wrapper verifies the v0.13.1 AppImage against its pinned SHA-256 before extraction. Use a fresh private root if the extracted files were modified. The split step copies each original Mach-O slice, without platform conversion. It requires a universal DEV simulator app with an embedded JS bundle and matching framework slices. Verify the source signature on the build Mac. The host checks establish architecture and platform only.
 
-For the tested Meer revision, use a disposable copy of the mobile checkout on the build Mac. Apply the private scene adapter in the Meer checkout from the root with `patch -p1 < apps/mobile/scripts/ci/meer-scene.patch` before building DevRelease for the simulator. The original build failed UIKit launch on iOS 27.2 and the manifest alone produced a black screen. Keep the app, provisioning files and build logs outside this repository. See [trial results](REPORT.md) for the tested versions and limitations.
+For the tested Meer DEV revision, use a disposable copy of its mobile checkout on the build Mac. Apply the scene adapter in that checkout from the root with `patch -p1 < apps/mobile/scripts/ci/meer-scene.patch` before building DevRelease for the simulator. The original build failed UIKit launch on iOS 27.2 and the manifest alone produced a black screen. Keep the app, provisioning files and build logs outside this repository. See [trial results](REPORT.md) for the tested versions and limitations.
 
-For Mapbox, supply the project's public client configuration at bundle time. A pod download credential does not enable the map. The trial used a separate copy of the scene build, with an embedded Hermes export from the corresponding mobile sources. In a private copy of the mobile workspace with dependencies installed and `EXPO_PUBLIC_MAPBOX_TOKEN` already set, run the following after splitting the app.
+For Mapbox, supply the project's public client configuration at bundle time. A pod download credential does not enable the map. The trial used a separate copy of the scene build, with an embedded Hermes export from the corresponding mobile sources. In a private copy of the mobile workspace with dependencies installed and `EXPO_PUBLIC_MAPBOX_TOKEN` already set, run the following after splitting the app. Here `App.app` stands for the tested Meer DEV bundle, `com.edufelip.meer.dev`. Use the actual filename throughout. The checkout, scene patch and build settings are specific to that app.
+
+**Network access.** Set `DEV_API_BASE_URL` to the approved Meer DEV endpoint for the app export. Neither that variable nor `EXPO_PUBLIC_API_BASE_URL` redirects the host readiness probes. The smoke and extended guest flows both use `ios-linux-sim-guest-smoke`. Before app launch, [wait_for_dev_api](trial.py#L210-L224) contacts the fixed GuiaBrechó DEV host at `/actuator/health` and `/mobile/config`. Inspect those destinations and obtain authorization for that service before running either flow. Skip both flows if you lack access.
 
 ```sh
 : "${EXPO_PUBLIC_MAPBOX_TOKEN:?missing public client configuration}"
 export EXPO_PUBLIC_ENV=dev EXPO_PUBLIC_API_ENV=dev
-export EXPO_PUBLIC_API_BASE_URL=https://api.dev.guiabrecho.com.br
+export DEV_API_BASE_URL="${DEV_API_BASE_URL:?set the authorized DEV API URL}"
+export EXPO_PUBLIC_API_BASE_URL="$DEV_API_BASE_URL"
 mkdir -m700 "$X86SIM_TRIAL_ROOT/mapapp"
 node_modules/.bin/expo export --platform ios --max-workers 2 --clear --output-dir "$X86SIM_TRIAL_ROOT/map-export"
-copy="$X86SIM_TRIAL_ROOT/mapapp/Meer.app"
-cp -a "$X86SIM_TRIAL_ROOT/paired/arm64/Meer.app" "$copy"
+copy="$X86SIM_TRIAL_ROOT/mapapp/App.app"
+cp -a "$X86SIM_TRIAL_ROOT/paired/arm64/App.app" "$copy"
 cp "$X86SIM_TRIAL_ROOT"/map-export/_expo/static/js/ios/*.hbc "$copy/main.jsbundle"
 "$X86SIM_TRIAL_ROOT/state/data/x86sim/app/0.13.1/bin/rcodesign" sign "$copy"
 ```
@@ -82,7 +86,7 @@ cli=$prefix/bin/ashnazg
 (cd "$prefix" && sha256sum -c --quiet SHA256SUMS)
 "$cli" x86sim check
 "$cli" x86sim list
-"$cli" x86sim trial --app "$X86SIM_TRIAL_ROOT/mapapp/Meer.app" --performance --count 3 --wait-for-host 1200
+"$cli" x86sim trial --app "$X86SIM_TRIAL_ROOT/mapapp/App.app" --performance --count 3 --wait-for-host 1200
 ```
 
 The performance mode times the initial boot, disk copy of a stopped empty device, boot of that copy, reboot of the original, installation, first launch and relaunch after a verified process exit. It never copies a signed-in app or shares devices across trials. The copy is deleted before the original is restarted. Both launches must reach interactive login with the same installation.
@@ -93,7 +97,7 @@ For a single interactive session, the root marker and private device nonce must 
 session() { "$cli" x86sim session "$@"; }
 session start
 trap 'session stop' EXIT
-session install "$X86SIM_TRIAL_ROOT/mapapp/Meer.app"
+session install "$X86SIM_TRIAL_ROOT/mapapp/App.app"
 session launch --target login-guest-cta
 session status
 session tree
@@ -107,8 +111,10 @@ trap - EXIT
 
 ## Run
 
+Choose one trial at a time. The guest commands below require authorization for the [fixed Meer DEV probes](trial.py#L210-L224) even if you change the app’s API settings.
+
 ```sh
-app="$X86SIM_TRIAL_ROOT/mapapp/Meer.app"
+app="$X86SIM_TRIAL_ROOT/mapapp/App.app"
 python3 trial.py --app "$app" --warm
 python3 trial.py --app "$app" --count 10
 python3 trial.py --app "$app" --flow flows/ci-guest-smoke.json
@@ -119,7 +125,7 @@ python3 trial.py --app /path/to/KeyProbe.app
 
 ### Repeated guest check
 
-The guest flow needs `curl` and access to the DEV API. After installation the host probes the HTTPS health endpoint and the DEV configuration endpoint before starting Meer. Each requires HTTP 200 in under two seconds with status UP or environment DEV respectively. Each probe can retry for up to 90 seconds. An unhealthy endpoint fails that trial before launch. Device creation, installation, launch and guest interactions are never retried by this check.
+The guest flow needs `curl` and permission to query the fixed GuiaBrechó DEV API described above. After installation the host probes the HTTPS health endpoint and the DEV configuration endpoint before starting the app. Each requires HTTP 200 in under two seconds with status UP or environment DEV respectively. Each probe can retry for up to 90 seconds. An unhealthy endpoint fails that trial before launch. Device creation, installation, launch and guest interactions are never retried by this check.
 
 Capture begins after the probe. The app must complete its own unmocked HTTPS `GET /mobile/config` with HTTP 200 in under five seconds. Every captured configuration GET must meet that budget. A missing request, timeout in either log or nil Metal layer still fails the trial. The host warms DNS and the DEV service, so this exercise measures app startup against a ready backend.
 
@@ -127,12 +133,12 @@ For the 300-device qualification, prepare and enable the [DNS launcher](#dns-cac
 
 ```sh
 umask 077
-app="$X86SIM_TRIAL_ROOT/mapapp/Meer.app"
+app="$X86SIM_TRIAL_ROOT/mapapp/App.app"
 log=$(mktemp "$X86SIM_TRIAL_ROOT/guest.XXXXXXXX")
 python3 trial.py --app "$app" --flow flows/ci-guest-smoke.json \
   --count 300 --wait-for-host 7200 --quiet-host >"$log" 2>&1 &&
 python3 qualify.py "$log" --count 300 --guest --require-dev-ready \
-  --expect-meer-sha256 "${MEER_SHA256:?set the expected Meer digest}" \
+  --expect-meer-sha256 "${APP_SHA256:?set the expected app digest}" \
   --expect-hermes-sha256 "${HERMES_SHA256:?set the expected JS bundle digest}"
 ```
 
@@ -152,9 +158,9 @@ The [cache](guest_dns.rs) lives only in the device's mDNS service. It refreshes 
 
 ### Extended guest and mock authentication
 
-Use `--flow flows/ci-guest-extended.json` and `qualify.py LOG --count 1 --extended-guest` for the 55-step Meer canary. The verifier checks the eight tab cycles, five distinct screenshots and DEV readiness. Where VoiceOver omits the Favorites or Profile wrapper, the receipt identifies a visible app-specific login control and two ordered localized texts. It never records a wrapper match for this alternative. The Profile scroll view still requires the exact ID or a verified ancestor path.
+Use `--flow flows/ci-guest-extended.json` and `qualify.py LOG --count 1 --extended-guest` for the 55-step guest canary. The verifier checks the eight tab cycles, five distinct screenshots and DEV readiness. Where VoiceOver omits the Favorites or Profile wrapper, the receipt identifies a visible app-specific login control and two ordered localized texts. It never records a wrapper match for this alternative. The Profile scroll view still requires the exact ID or a verified ancestor path.
 
-From the repository root use `ASHNAZG_BIN="$cli" bash research/x86sim/mock-auth.sh /path/to/meer/apps/mobile` with the project's dependencies installed. This stages and signs a disposable DEV bundle and starts the project's local mock server. It requires a successful loopback configuration request before entering synthetic fixture text. The local server and staged app are removed on exit. No signup or email flow is used. Other SDKs in the app may still contact their services.
+From the repository root use `ASHNAZG_BIN="$cli" bash research/x86sim/mock-auth.sh /path/to/mobile-checkout/apps/mobile` with the project's dependencies installed. This stages and signs a disposable DEV bundle and starts the project's local mock server. It requires a successful loopback configuration request before entering synthetic fixture text. The local server and staged app are removed on exit. No signup or email flow is used. Other SDKs in the app may still contact their services.
 
 ### Keychain control
 
@@ -167,7 +173,7 @@ mkdir "$X86SIM_TRIAL_ROOT/entitled"
 python3 trial.py --app "$X86SIM_TRIAL_ROOT/entitled/KeyProbe.app" --warm
 ```
 
-The probe uses a random test value, a separate bundle ID and a hash in preferences. The trial requires a confirmed first write, a terminated process and matching read after relaunch. This checks process persistence in the probe's own access group. Meer sign-in and persistence across device reboot need separate tests.
+The probe uses a random test value, a separate bundle ID and a hash in preferences. The trial requires a confirmed first write, a terminated process and matching read after relaunch. This checks process persistence in the probe's own access group. App sign-in and persistence across device reboot need separate tests.
 
 ### Run boundaries and evidence
 
@@ -175,11 +181,11 @@ Every invocation takes a nonblocking lock, requires an empty private device list
 
 Evidence goes under `$X86SIM_TRIAL_ROOT/runs/ax*/`. Stage times in `result.json` are cumulative monotonic seconds from the start of that trial. Use differences for durations. `commands.jsonl` records per-command timing. `metrics.jsonl` samples cgroup memory, swap, CPU and readable process PSS. Graphics helper PSS is reported separately and can overlap the scope. Missing samples are unknown. Keep all failures when summarizing attempts. Exit 0 requires all automated checks to pass. Exit 2 can indicate inconclusive flow evidence or invalid arguments. Check the result file.
 
-Search dispatches zero-padded decimal HID usages individually and waits for exact case-insensitive field equality before each next key. Single-digit CLI arguments type literal digits. For a populated Categories list, VoiceOver may expose only its cards. In that case the adapter verifies the exact list identifier on the inspector path of a visible Meer card.
+Search dispatches zero-padded decimal HID usages individually and waits for exact case-insensitive field equality before each next key. Single-digit CLI arguments type literal digits. For a populated Categories list, VoiceOver may expose only its cards. In that case the adapter verifies the exact list identifier on the inspector path of a visible app card.
 
 The search flow checks the localized suggestion that is present, then requires both language variants to be absent from a full snapshot after Enter. The trial additionally verifies a single successful unmocked DEV store request with the exact case-insensitive query. The map test verifies the native view, swipes, taps Search Here and checks that the control disappears. It exits 2 pending visual review of the tiles, even after successful interaction.
 
-DNS checks require both a launcher query with a positive answer and a real app HTTP 2xx for the same host. The resolver may use a local hosts file. Stream checks count HTTP 200s from the bundle's completed, error-free, unmocked requests. They check for timeouts in network and app logs and nil Metal layers in Meer's log. Missing resolver or Metal evidence makes those checks inconclusive. Inspect both map screenshots for actual map tiles, changes in landmarks and the Search Here control before accepting map rendering.
+DNS checks require both a launcher query with a positive answer and a real app HTTP 2xx for the same host. The resolver may use a local hosts file. Stream checks count HTTP 200s from the bundle's completed, error-free, unmocked requests. They check for timeouts in network and app logs and nil Metal layers in the app log. Missing resolver or Metal evidence makes those checks inconclusive. Inspect both map screenshots for actual map tiles, changes in landmarks and the Search Here control before accepting map rendering.
 
 Stop and deletion are scoped to the created device. After an interrupted host process, inspect the run's name, `./engine device list --json`, the scope and current owner before using `./engine stop NAME` and `./engine device delete NAME --stop`. Do not remove a shared GPU helper or another run's state.
 

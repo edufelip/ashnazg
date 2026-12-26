@@ -1,10 +1,12 @@
 # Simulator HID contract: RuntimeRoot static-analysis findings
 
+Paths below use `$R` for the absolute path of your private `ios-sim-linux` research directory. Expand it on the host before passing a path to the guest.
+
 ## Scope and evidence
 
 This analysis used the iOS 26.5 RuntimeRoot read-only at:
 
-`/home/eduwaldo/research/ios-sim-linux/iOS-26.5-universal.simruntime/Contents/Resources/RuntimeRoot`
+`$R/iOS-26.5-universal.simruntime/Contents/Resources/RuntimeRoot`
 
 The inspected binaries were `usr/libexec/backboardd`, `System/Library/PrivateFrameworks/SimulatorClient.framework/SimulatorClient`, `BackBoardHIDEventFoundation.framework/BackBoardHIDEventFoundation`, `BackBoardServices.framework/BackBoardServices`, and `System/Library/Frameworks/IOKit.framework/Versions/A/IOKit`. Commands included `/usr/bin/llvm-objdump-21 --macho --syms`, `--dylibs-used`, `--disassemble`, `--exports-trie`, plus `strings -a` and `rg -a`. The scan found no `SimulatorHID.framework` file in RuntimeRoot. The only RuntimeRoot binary containing the exact string `SIMULATOR_HID_SYSTEM_MANAGER` is `SimulatorClient`.
 

@@ -1,0 +1,72 @@
+name: Feature request
+description: Suggest a focused improvement to Ashnazg
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion. Keep this request focused on a public,
+        reproducible use case. Do not include credentials, customer data,
+        private URLs, or details of a security vulnerability.
+  - type: input
+    id: summary
+    attributes:
+      label: Feature summary
+      description: Describe the requested capability in one sentence.
+      placeholder: "Add a bounded wait for a selector to become enabled"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Android agent or external device
+        - macOS native VM
+        - MCP or HTTP transport
+        - CLI or workflow tools
+        - iOS experimental path
+        - ReDroid or HWC experimental path
+        - Build, tests, or CI
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: Explain the user or developer problem and who is affected. Use a synthetic example where possible.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: |
+        Describe the behavior or interface you would like, including any
+        platform or evidence boundary that matters.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: What workaround or existing command did you try? Keep paths, logs, and links public-safe.
+  - type: textarea
+    id: scope
+    attributes:
+      label: Platform and compatibility considerations
+      description: |
+        State the host/device/runtime combinations this would affect. Do not
+        assume experimental paths are generally supported.
+      placeholder: |
+        External Android on Linux and macOS, API 34+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: |
+            I have not included credentials, tokens, personal data, private
+            URLs, device identifiers, or private app data.
+          required: true
