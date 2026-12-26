@@ -15,6 +15,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
+import android.util.Base64;
 import android.util.Log;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.InputDevice;
@@ -416,12 +417,15 @@ final class UiController {
             width = cropRect.width();
             height = cropRect.height();
         }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Bitmap.CompressFormat compression = format.equals("png") ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.WEBP_LOSSY;
         PhaseTrace.Scope encodePhase = beginPhase(trace, "screenshot.encode");
-        byte[] image = format.equals("png") ? encodePng(bitmap, marks.length()) : compress(bitmap, Bitmap.CompressFormat.WEBP_LOSSY, 82);
+        ImageResponse.Image fast = format.equals("png") ? fastPng(bitmap, ImageResponse.safeImageBytes(RpcServer.MAX_MESSAGE, marks.length())) : null;
+        if (fast == null && !bitmap.compress(compression, format.equals("png") ? 100 : 82, out)) throw new IllegalStateException("screenshot encoding failed");
         encodePhase.close();
         bitmap.recycle();
         String mime = format.equals("png") ? "image/png" : "image/webp";
-        JSONObject response = new JSONObject().put("mimeType", mime).put("data", new ImageResponse.Image(image))
+        JSONObject response = new JSONObject().put("mimeType", mime).put("data", fast != null ? fast : Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
                 .put("snapshotId", snap.id).put("marks", marks).put("width", width).put("height", height);
         if (cropRect != null) response.put("frameId", nextFrameId.incrementAndGet())
                 .put("cropRect", new JSONArray().put(cropRect.left).put(cropRect.top).put(cropRect.right).put(cropRect.bottom));
@@ -429,27 +433,13 @@ final class UiController {
         return response;
     }
 
-    private static byte[] compress(Bitmap bitmap, Bitmap.CompressFormat format, int quality) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        if (!bitmap.compress(format, quality, out)) throw new IllegalStateException("screenshot encoding failed");
-        return out.toByteArray();
-    }
-
-    private static byte[] encodePng(Bitmap bitmap, int marks) {
-        if (fastPngSupports(bitmap)) {
-            int width = bitmap.getWidth();
-            byte[] png = FastPng.encode(width, bitmap.getHeight(), ImageResponse.safeImageBytes(RpcServer.MAX_MESSAGE, marks),
-                    (argb, offset, y, rows) -> bitmap.getPixels(argb, offset, width, 0, y, width, rows));
-            if (png != null) return png;
-            // The fast file is somewhat larger. Android's encoder may still fit the response limit.
-        }
-        return compress(bitmap, Bitmap.CompressFormat.PNG, 100);
-    }
-
-    /** Everything else (transparency, wide colour, F16, 565, hardware) keeps Android's encoder. */
-    static boolean fastPngSupports(Bitmap bitmap) {
-        return bitmap.getConfig() == Bitmap.Config.ARGB_8888 && !bitmap.hasAlpha()
-                && ColorSpace.get(ColorSpace.Named.SRGB).equals(bitmap.getColorSpace());
+    /** Null means that Android's encoder must be used: for any bitmap but opaque sRGB, a large file, or a failure. */
+    static ImageResponse.Image fastPng(Bitmap bitmap, int maxBytes) {
+        if (bitmap.getConfig() != Bitmap.Config.ARGB_8888 || bitmap.hasAlpha()
+                || !ColorSpace.get(ColorSpace.Named.SRGB).equals(bitmap.getColorSpace())) return null;
+        int width = bitmap.getWidth();
+        return FastPng.encode(width, bitmap.getHeight(), maxBytes,
+                (argb, offset, y, rows) -> bitmap.getPixels(argb, offset, width, 0, y, width, rows));
     }
 
     JSONObject logs(JSONObject params) throws JSONException {
