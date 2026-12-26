@@ -243,6 +243,8 @@ final class UiController {
         Record selected = null;
         if (pointerAction || "type".equals(action) || "clear".equals(action)) {
             selected = selectRecord(before == null ? capturePointerSnapshot(pointerDeadline) : before, target);
+            // The two seconds bound the geometry check. On a big screen the read above can take most of them.
+            if (before == null) pointerDeadline = SystemClock.elapsedRealtime() + 2000;
         }
         resolvePhase.close();
 

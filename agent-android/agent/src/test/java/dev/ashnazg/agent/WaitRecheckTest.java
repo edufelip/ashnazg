@@ -16,6 +16,11 @@ public class WaitRecheckTest {
         assertEquals(30, WaitRecheck.sleepMs(30, 400, false));
     }
 
+    @Test public void leavesTheLastReadToTheDeadline() {
+        assertEquals(400, WaitRecheck.sleepMs(801, 400, false));
+        assertEquals(800, WaitRecheck.sleepMs(800, 400, false));
+    }
+
     @Test public void numericTargetKeepsItsSnapshot() {
         assertEquals(5000, WaitRecheck.sleepMs(5000, 3, true));
     }
