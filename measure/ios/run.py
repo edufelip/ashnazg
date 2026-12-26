@@ -1,0 +1,303 @@
+"""Throwaway iOS measurement driver (macOS runner). Modes: startup | fixture | app."""
+import argparse, base64, hashlib, json, os, pathlib, plistlib, queue, random, shutil, subprocess, sys, threading, time
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+ARM_FILE = "/tmp/ashnazg-m-arm"
+
+
+def sh(*a, **k):
+    return subprocess.run(a, check=True, capture_output=True, text=True, **k).stdout
+
+
+def host_state():
+    return {"load": os.getloadavg(), "t": time.time()}
+
+
+class Session:
+    def __init__(self, binary, args, env):
+        self.t0 = time.time()
+        self.events = [("spawn", self.t0)]
+        self.ops, self.err, self.udid, self.work = queue.Queue(), [], None, None
+        self.p = subprocess.Popen([binary, "mcp", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, env={**os.environ, "RUST_LOG": "info", "NO_COLOR": "1",
+                                                              "TEST_RUNNER_ASHNAZG_M_ARM_FILE": ARM_FILE, **env})
+        self.out = queue.Queue()
+        self.done = False
+        self.id = 0
+        threading.Thread(target=self._out, daemon=True).start()
+        threading.Thread(target=self._err, daemon=True).start()
+
+    def _out(self):
+        for line in self.p.stdout:
+            self.out.put(json.loads(line))
+        self.out.put(None)
+
+    def _err(self):
+        for raw in self.p.stderr:
+            line = raw.decode("utf-8", "replace").rstrip()
+            if line.startswith("M-OP "):
+                self.ops.put(json.loads(line[5:]))
+            elif line.startswith("M-MARK "):
+                _, name, at = line.split()
+                self.events.append((name, float(at)))
+            else:
+                self.err.append(line)
+                if "-session {" in line:
+                    d = json.loads(line[line.index("-session {") + 9:])
+                    self.udid, self.work = d["simulator"]["udid"], d["workDir"]
+                    self.events.append(("xcodebuild-spawned", time.time()))
+                    threading.Thread(target=self._tail, daemon=True).start()
+                    threading.Thread(target=self._boot, daemon=True).start()
+
+    def _boot(self):
+        plist = pathlib.Path.home() / f"Library/Developer/CoreSimulator/Devices/{self.udid}/device.plist"
+        last = None
+        while not self.done:
+            try:
+                state = plistlib.loads(plist.read_bytes()).get("state")
+                if state != last:
+                    self.events.append((f"device-state-{state}", time.time()))
+                    last = state
+            except Exception:
+                pass
+            time.sleep(0.5)
+
+    def _tail(self):
+        self.log = []
+        with open(self.work + "/xcodebuild.log", errors="replace") as f:
+            while not self.done:
+                line = f.readline()
+                if not line:
+                    time.sleep(0.05)
+                    continue
+                self.log.append((round(time.time() - self.t0, 2), line.rstrip()[:600]))
+
+    def request(self, method, params, timeout=900):
+        self.id += 1
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.id, "method": method, "params": params}).encode() + b"\n")
+        self.p.stdin.flush()
+        while True:
+            m = self.out.get(timeout=timeout)
+            if m is None:
+                raise RuntimeError("server closed stdout")
+            if m.get("id") == self.id:
+                return m
+
+    def start(self):
+        r = self.request("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
+                                        "clientInfo": {"name": "measure", "version": "1"}})
+        assert "result" in r, r
+        self.events.append(("initialized", time.time()))
+        self.p.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+        self.p.stdin.flush()
+
+    def call(self, name, args, arm=""):
+        pathlib.Path(ARM_FILE).write_text(arm)
+        while not self.ops.empty():
+            self.ops.get()
+        t = time.perf_counter()
+        r = self.request("tools/call", {"name": name, "arguments": args}, 300)
+        ms = (time.perf_counter() - t) * 1e3
+        try:
+            op = self.ops.get(timeout=2)
+        except queue.Empty:
+            op = {}
+        ok = "result" in r and not r["result"].get("isError")
+        return {"tool": name, "args": args, "arm": arm, "ms": ms, "ok": ok, "op": op, "error": None if ok else str(r)[:400]}, r.get("result")
+
+    def close(self):
+        self.events.append(("close", time.time()))
+        self.p.stdin.close()
+        code = self.p.wait(timeout=400)
+        self.events.append(("exited", time.time()))
+        self.done = True
+        return code
+
+    def record(self):
+        return {"events": [(n, round(t - self.t0, 2)) for n, t in sorted(self.events, key=lambda e: e[1])],
+                "log": [l for l in getattr(self, "log", []) if keep(l[1])], "stderr": self.err[-12:]}
+
+
+def keep(line):
+    return any(k in line for k in ("t = ", "Test ", "** ", "Testing", "error", "Error", "Failed", "Restarting", "CompileSwift ", "SwiftDriver ", "Ld ", "Command line"))
+
+
+def nodes_of(result):
+    c = result["structuredContent"]
+    return (c.get("snapshot") or c)["nodes"]
+
+
+def digest(nodes):
+    return hashlib.sha256(json.dumps(nodes, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def prebuild(out, env=None):
+    """What a cached runner build costs once, and the session products it yields."""
+    work = pathlib.Path(os.environ["RUNNER_TEMP"]) / "prebuilt"
+    shutil.copytree(ROOT / "platform/ios", work / "src")
+    sh("xcodegen", "generate", cwd=work / "src")
+    t = time.time()
+    with open(out / "prebuild.log", "w") as log:
+        subprocess.run(["xcodebuild", "build-for-testing", "-project", "AshnazgSimulatorProbe.xcodeproj", "-scheme",
+                        "AshnazgSimulatorProbe", "-destination", "generic/platform=iOS Simulator", "ONLY_ACTIVE_ARCH=YES",
+                        "ARCHS=arm64", "-derivedDataPath", str(work / "dd")], cwd=work / "src", check=True, stdout=log, stderr=log)
+    seconds = time.time() - t
+    run = next((work / "dd/Build/Products").glob("*.xctestrun"))
+    plist = plistlib.loads(run.read_bytes())
+    (out / "xctestrun.json").write_text(json.dumps(plist, indent=1, default=str))
+    # Same run without the automatic screen recording.
+    for config in plist.get("TestConfigurations", []):
+        for target in config["TestTargets"]:
+            target["SystemAttachmentLifetime"] = "keepNever"
+            target["PreferredScreenCaptureFormat"] = "screenshots"
+    for key, value in plist.items():
+        if isinstance(value, dict) and "TestBundlePath" in value:
+            value["SystemAttachmentLifetime"] = "keepNever"
+            value["PreferredScreenCaptureFormat"] = "screenshots"
+    quiet = run.with_name("quiet.xctestrun")
+    quiet.write_bytes(plistlib.dumps(plist))
+    return seconds, str(run), str(quiet)
+
+
+def startup(binary, out, arms, rounds):
+    seconds, run, quiet = prebuild(out)
+    print(f"prebuild {seconds:.1f}s", flush=True)
+    (out / "prebuild.json").write_text(json.dumps({"seconds": seconds}))
+    envs = {"base": {}, "bootfirst": {"ASHNAZG_M_BOOT_FIRST": "1"},
+            "prebuilt": {"ASHNAZG_M_XCTESTRUN": run},
+            "prebuilt-boot": {"ASHNAZG_M_XCTESTRUN": run, "ASHNAZG_M_BOOT_FIRST": "1"},
+            "prebuilt-boot-quiet": {"ASHNAZG_M_XCTESTRUN": quiet, "ASHNAZG_M_BOOT_FIRST": "1"}}
+    rows = []
+    for r in range(rounds):
+        order = arms[r % len(arms):] + arms[:r % len(arms)]
+        for arm in order:
+            before = host_state()
+            row = {"arm": arm, "round": r, "before": before, "calls": []}
+            s = Session(binary, ["--ios-fixture"], envs[arm])
+            try:
+                s.start()
+                for name, args in (("ui_snapshot", {}), ("ui_screenshot", {"format": "png"}),
+                                   ("ui_act", {"action": "tap", "target": {"testId": "fixture-increment"}}),
+                                   ("ui_act", {"action": "type", "target": {"testId": "fixture-input"}, "text": "abc"}),
+                                   ("ui_snapshot", {})):
+                    row["calls"].append(s.call(name, args)[0])
+                row["result_kb"] = int(sh("du", "-sk", s.work).split()[0])
+                row["code"] = s.close()
+            except Exception as e:  # keep the failure, it is data
+                row["failure"] = repr(e)[:500]
+                try:
+                    s.p.wait(timeout=400)
+                except Exception:
+                    s.p.kill()
+                s.done = True
+                if s.work and os.path.exists(s.work + "/xcodebuild.log"):
+                    shutil.copy(s.work + "/xcodebuild.log", out / f"failed-{arm}-{r}.log")
+            row.update(s.record())
+            row["after"] = host_state()
+            rows.append(row)
+            ev = dict(reversed(row["events"]))
+            print(arm, r, "init", ev.get("initialized"), "exit", ev.get("exited"), row.get("failure"),
+                  [round(c["ms"]) for c in row["calls"]], flush=True)
+            (out / "startup.json").write_text(json.dumps(rows, indent=1))
+
+
+def tool_loop(s, out, name, plan, rounds):
+    """plan: (label, tool, args, arms, check). Arms alternate, order flips each round."""
+    rows = []
+    for r in range(rounds):
+        for label, reset, tool, args, arms in plan:
+            for arm in (arms if r % 2 == 0 else arms[::-1]):
+                if reset:
+                    x, _ = s.call(*reset, arm="poll")
+                    if not x["ok"]:
+                        print("reset failed", x["error"], flush=True)
+                    time.sleep(0.6)
+                row, result = s.call(tool, args(r, arm) if callable(args) else args, arm)
+                row.update(label=label, round=r)
+                if row["ok"] and tool != "ui_screenshot":
+                    nodes = nodes_of(result)
+                    row["nodes"] = len(nodes)
+                    row["digest"] = digest(nodes)
+                    if tool == "ui_act":
+                        # What a caller sees once everything has finished.
+                        time.sleep(1.5)
+                        _, later = s.call("ui_snapshot", {})
+                        row["final_digest"] = digest(nodes_of(later))
+                elif row["ok"]:
+                    png = base64.b64decode(result["content"][0]["data"])
+                    row["png_bytes"] = len(png)
+                    row["png_sha"] = hashlib.sha256(png).hexdigest()[:16]
+                rows.append(row)
+        (out / f"{name}.json").write_text(json.dumps(rows, indent=1))
+        print(name, "round", r, f"{time.time() - s.t0:.0f}s load {os.getloadavg()[0]:.1f}", flush=True)
+    return rows
+
+
+def fixture(binary, out, rounds):
+    s = Session(binary, ["--ios-fixture"], {})
+    s.start()
+    tap = {"action": "tap", "target": {"testId": "fixture-increment"}}
+    typ = {"action": "type", "target": {"testId": "fixture-input"}, "text": "abc"}
+    try:
+        tool_loop(s, out, "fixture", [
+            ("snapshot", None, "ui_snapshot", {}, [""]),
+            ("screenshot", None, "ui_screenshot", {"format": "png"}, [""]),
+            ("tap", None, "ui_act", tap, ["", "poll"]),
+        ], rounds)
+        # Separate loop: only consecutive types to one field may append.
+        tool_loop(s, out, "fixture-type", [("type-append", None, "ui_act", typ, ["", "poll"])], max(3, rounds // 2))
+    finally:
+        code = s.close()
+        (out / "fixture-session.json").write_text(json.dumps({"code": code, **s.record()}, indent=1))
+
+
+def app(binary, out, rounds):
+    from scripts.ios_session_benchmark import app_tree_sha256
+    built = sorted((pathlib.Path(os.environ["RUNNER_TEMP"]) / "measure-dd").glob("Build/Products/*/MeasureApp.app"))[0]
+    sha = app_tree_sha256(built)
+    sha = sha[0] if isinstance(sha, tuple) else sha
+    runtimes = [r for r in json.loads(sh("xcrun", "simctl", "list", "-j", "runtimes"))["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]]
+    runtime = max(runtimes, key=lambda r: [int(x) for x in r["version"].split(".")])
+    device = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
+    sizes = [20, 200, 1000]
+    links = [f"ashmeasure://n/{n}" for n in sizes]
+    manifest = out / "manifest.json"
+    manifest.write_text(json.dumps({"appPath": str(built), "appSha256": sha, "bundleId": "dev.ashnazg.measure",
+                                    "runtime": runtime["identifier"], "deviceType": device,
+                                    "readySelector": {"testId": "inc"}, "deepLinks": links}))
+    s = Session(binary, ["--ios-app", str(manifest)], {})
+    s.start()
+    try:
+        link = lambda n: ("ui_act", {"action": "deep_link", "text": f"ashmeasure://n/{n}"})
+        t = lambda i: {"action": "tap", "target": {"testId": i}}
+        fast = "poll,prompts,stable"
+        for n in sizes:
+            k = rounds if n < 1000 else max(3, rounds // 3)
+            x, _ = s.call(*link(n))
+            print("size", n, x["ok"], x["error"], flush=True)
+            tool_loop(s, out, f"app-{n}", [
+                ("snapshot", None, "ui_snapshot", {}, ["", "prompts"]),
+                ("screenshot", None, "ui_screenshot", {"format": "png"}, [""]),
+                ("tap", None, "ui_act", t("inc"), ["", "poll", fast]),
+                ("tap-late", None, "ui_act", t("inc-later"), ["", "poll", fast]),
+                ("tap-push", link(n), "ui_act", t("push"), ["", "poll", fast]),
+                ("deep_link", None, "ui_act", link(n)[1], ["", "poll", fast]),
+                ("type", link(n), "ui_act", {"action": "type", "target": {"testId": "field"}, "text": "hello"}, ["", "poll,prompts"]),
+                ("scroll", link(n), "ui_act", {"action": "scroll_to", "direction": "down", "target": {"testId": "below"}}, ["", "poll,prompts"]),
+            ], k)
+    finally:
+        code = s.close()
+        (out / "app-session.json").write_text(json.dumps({"code": code, **s.record()}, indent=1))
+
+
+if __name__ == "__main__":
+    a = argparse.ArgumentParser()
+    a.add_argument("mode"); a.add_argument("--binary", required=True); a.add_argument("--out", required=True)
+    a.add_argument("--rounds", type=int, default=3); a.add_argument("--arms", default="")
+    a = a.parse_args()
+    out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    if a.mode == "startup":
+        startup(a.binary, out, a.arms.split(","), a.rounds)
+    else:
+        {"fixture": fixture, "app": app}[a.mode](a.binary, out, a.rounds)
