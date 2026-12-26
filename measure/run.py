@@ -10,7 +10,7 @@ from scripts.ci_emulator import EmulatorSupervisor, sdk_root
 
 SUITE, SERIAL, TREE = sys.argv[1], "emulator-5554", "dev.ashnazg.bigtree"
 ADB = str(sdk_root() / "platform-tools" / "adb")
-AGENTS = sorted(p.stem for p in BUILT.glob("*.apk") if re.fullmatch(r"(base|fix|json|lab)[dn]", p.stem))
+AGENTS = sorted(p.stem for p in BUILT.glob("*.apk") if re.fullmatch(r"(base|fix)[dn]", p.stem))
 ARMS = [a for a in AGENTS if not a.startswith("lab")]
 BUDGET, STARTED = 2700, time.monotonic()
 rows, problems, facts = [], [], {}
@@ -145,45 +145,36 @@ def fidelity(images):
 
 
 def lab_suite():
-    for arm in ("labd", "labn"):
+    # A request id that looks like the start of the image, on Android's own JSON classes.
+    for arm in ("fixd", "fixn"):
         agent = Agent(arm)
         try:
-            show("feed"); result = agent.rpc("lab"); facts[f"selftest {arm}"] = result
-            bad = [c for c in result["checks"] + result["limits"] if not c["ok"]]
-            if bad: problems.append(f"{arm} selftest: {bad}")
-            # A request id that looks like the start of the image, on Android's own JSON classes.
+            show("feed")
             for kind, start in (("png", b"\x89PNG"), ("webp", b"RIFF")):
                 reply = agent.rpc("ui_screenshot", {"format": kind, "somOverlay": True, "trace": True})
                 image = base64.b64decode(reply["data"], validate=True)
                 facts[f"hostile request id {arm} {kind}"] = {"valid": image.startswith(start), "bytes": len(image), "fields": sorted(reply)}
-            for screen in ("text", "feed", "photo"):
-                show(screen); agent.rpc("lab", {"rounds": 3})
-                for name, data in agent.rpc("lab", {"rounds": 20}).items():
-                    rows.extend({"case": f"{screen}: {name}", "arm": arm, "ms": ms, "bytes": data["bytes"]} for ms in data["ms"])
         finally: agent.close()
-    # Largest memory of the agent process while it answers five PNG calls, from the kernel's own mark.
-    adb("root"); time.sleep(10); adb("wait-for-device"); facts["heap"] = shell("getprop | grep dalvik.vm.heap"); memory = {}
-    for i in range(len(ARMS)):
+    # Largest memory of the agent process while it answers PNG calls, from the kernel's own mark.
+    adb("root"); time.sleep(10); adb("wait-for-device"); memory = {}
+    for i in range(6):
         for arm in order(i):
-            for screen in ("feed", "photo") if i % 2 else ("photo", "feed"):
+            for case, screen, kind in (("feed PNG", "feed", "png"), ("photo PNG", "photo", "png"), ("feed WebP", "feed", "webp"))[::-1 if i % 2 else 1]:
                 show(screen); agent = Agent(arm)
                 try:
                     pid = shell(f"pidof {agent.package}").strip()
-                    read = lambda name: int(re.search(name + r":\s+(\d+)", shell(f"cat /proc/{pid}/status"))[1])
-                    agent.rpc("ui_snapshot"); shell(f"echo 5 > /proc/{pid}/clear_refs"); before = read("VmRSS")
-                    shell("logcat -c", check=False)
-                    try:
-                        for n in range(5):
-                            agent.shot({"format": "png"})
-                            if n == 0: once = read("VmHWM")
-                        memory.setdefault(f"{screen} {arm}", []).append([before, once, read("VmHWM")])
-                    except RuntimeError as error:
-                        log = shell("logcat -d -b main,system,crash,events | grep -iE 'ashnazg|OutOfMemory|lowmemorykiller|am_kill|am_crash|AndroidRuntime|adbd' | tail -60", check=False)
-                        facts.setdefault("agent lost during the memory check", []).append({"arm": arm, "screen": screen, "round": i, "call": n + 1, "error": str(error)[:200], "log": log[-5000:]})
+                    def read(): return {k: int(v) for k, v in re.findall(r"(VmHWM|VmRSS|RssAnon|RssFile|RssShmem):\s+(\d+)", shell(f"cat /proc/{pid}/status"))}
+                    agent.rpc("ui_snapshot"); shell(f"echo 5 > /proc/{pid}/clear_refs"); seen = [read()]
+                    for n in range(1, 21):
+                        agent.shot({"format": kind})
+                        if n in (1, 5, 20): seen.append(read())
+                    memory.setdefault(f"{case} {arm}", []).append(seen)
+                    rows.append({"case": f"memory {case}: peak KiB after 5 calls", "arm": arm, "ms": seen[2]["VmHWM"], "bytes": 0})
                 finally: agent.close()
-    facts["agent memory KiB [before, peak after 1 call, peak after 5]"] = memory
-    facts["agent memory, median rise in MiB after 1 call and after 5"] = {k: [round(statistics.median(x[n] - x[0] for x in v) / 1024, 1) for n in (1, 2)] for k, v in memory.items()}
-    facts["agent memory, median peak in MiB after 5"] = {k: round(statistics.median(x[2] for x in v) / 1024, 1) for k, v in memory.items()}
+    facts["agent memory KiB, before and after 1, 5 and 20 calls"] = memory
+    middle = lambda v, n, k: round(statistics.median(x[n][k] for x in v) / 1024)
+    facts["median MiB"] = {c: {"peak after 1, 5, 20": [middle(v, n, "VmHWM") for n in (1, 2, 3)], "before": middle(v, 0, "VmRSS"),
+                               "after 5: anon, file, shmem": [middle(v, 2, k) for k in ("RssAnon", "RssFile", "RssShmem")]} for c, v in memory.items()}
 
 
 def report():
@@ -203,6 +194,11 @@ class Supervisor(EmulatorSupervisor):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
         for name in AGENTS + ["bigtree"]: adb("install", "-r", str(BUILT / f"{name}.apk"))
+        if SUITE == "lab":
+            here = os.getcwd()
+            for kind in ("d", "n"):
+                os.chdir(BUILT / f"device-{kind}"); self.run_agent_device_tests(); facts[f"device tests {kind}"] = "passed"
+            os.chdir(here); shell("am force-stop dev.ashnazg.agent")
         # A still status bar, so that whole pictures can be compared.
         shell("settings put global sysui_demo_allowed 1")
         for extra in ("enter", "clock -e hhmm 1200", "notifications -e visible false", "battery -e level 100 -e plugged false", "network -e wifi show -e level 4 -e mobile hide"):

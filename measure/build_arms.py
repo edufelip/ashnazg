@@ -11,34 +11,6 @@ out.mkdir(exist_ok=True)
 def change(path, old, new):
     text = path.read_text(); assert text.count(old) == 1, (path, old, text.count(old)); path.write_text(text.replace(old, new))
 
-def json_arm(tree):
-    """Write the base64 next to the JSON. Nothing is searched for, so no label can be mistaken for the key."""
-    change(tree / JAVA / "RpcServer.java", '                    byte[] bytes = (response.toString() + "\\n").getBytes(StandardCharsets.UTF_8);',
-           '                    byte[] bytes = wire(response);')
-    change(tree / JAVA / "RpcServer.java", "    JSONObject dispatch(String raw) {", '''    static byte[] wire(JSONObject response) {
-        JSONObject result = response.optJSONObject("result");
-        if (result == null || !result.has("mimeType")) return (response.toString() + "\\n").getBytes(StandardCharsets.UTF_8);
-        try {
-            String image = (String) result.remove("data");
-            String head = new JSONObject().put("jsonrpc", "2.0").put("id", response.get("id")).toString(), rest = result.toString();
-            return new StringBuilder(head.length() + image.length() + rest.length() + 32).append(head, 0, head.length() - 1)
-                    .append(",\\"result\\":{\\"data\\":\\"").append(image).append("\\",").append(rest, 1, rest.length()).append("}\\n").toString().getBytes(StandardCharsets.UTF_8);
-        } catch (JSONException e) { throw new IllegalStateException(e); }
-    }
-
-    JSONObject dispatch(String raw) {''')
-
-def lab(tree):
-    for name in ("Lab", "ProtoPng"): shutil.copy(here / f"{name}.java", tree / JAVA / f"{name}.java")
-    ui, rpc = tree / JAVA / "UiController.java", tree / JAVA / "RpcServer.java"
-    change(ui, "    private static byte[] encodePng(", "    static byte[] encodePng(")
-    change(ui, "    JSONObject logs(JSONObject params)", '''    synchronized JSONObject lab(JSONObject params) throws Exception {
-        return params.has("rounds") ? Lab.variants(automation, params.getInt("rounds")) : Lab.selftest(automation);
-    }
-
-    JSONObject logs(JSONObject params)''')
-    change(rpc, '            case "ui_wait":', '            case "lab": return ui.lab(params);\n            case "ui_wait":')
-
 def build(tree, name, debuggable):
     gradle, manifest = tree / "agent-android/agent/build.gradle", tree / "agent-android/agent/src/main/AndroidManifest.xml"
     old = gradle.read_text(), manifest.read_text()
@@ -52,9 +24,13 @@ def build(tree, name, debuggable):
 
 for debuggable, kind in ((True, "d"), (False, "n")): build(base, "base" + kind, debuggable)
 for debuggable, kind in ((True, "d"), (False, "n")): build(fix, "fix" + kind, debuggable)
-if "json" in sys.argv[4:]:
-    json_arm(fix)
-    for debuggable, kind in ((True, "d"), (False, "n")): build(fix, "json" + kind, debuggable)
+# The PR's own device tests, with the agent exactly as committed and then only with `debuggable false`.
+for kind in ("d", "n"):
+    gradle = fix / "agent-android/agent/build.gradle"
+    if kind == "n": change(gradle, "    testOptions {", "    buildTypes { debug { debuggable false } }\n    testOptions {")
+    subprocess.run([sys.executable, str(root / "scripts/ci_gradle.py"), "--workdir", str(fix / "agent-android"), "--", ":agent:assembleDebug", ":agent:assembleDebugAndroidTest"], check=True)
+    outputs = "agent-android/agent/build/outputs/apk"
+    for apk in ("debug/agent-debug.apk", "androidTest/debug/agent-debug-androidTest.apk"):
+        (out / f"device-{kind}" / outputs / apk).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(fix / outputs / apk, out / f"device-{kind}" / outputs / apk)
 subprocess.run(["git", "checkout", "--", "."], cwd=fix, check=True)
-lab(fix)
-build(fix, "labd", True); build(fix, "labn", False)
