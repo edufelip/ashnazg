@@ -1,6 +1,6 @@
-"""Measure performance leads on one CI emulator. Records samples only; it never asserts a timing.
+"""Measure how the agent reads the accessibility tree. Records samples only; it never asserts a timing.
 
-usage: run.py SUITE   (logs | install | install-load | snapshot-grid | snapshot-scroll | screenshot | startup)
+usage: run.py SUITE   (cause | screens | change | flow, with -load, -debuggable or -api34 behind it)
 Environment: SOURCE_ROOT, APK_DIR (built files), OUT_DIR.
 """
 import base64, json, multiprocessing, os, random, re, secrets, select, socket, statistics, subprocess, sys, time, traceback, zipfile
@@ -15,7 +15,7 @@ from scripts.ci_emulator import EmulatorSupervisor, sdk_root
 SUITE = sys.argv[1]
 BUDGET = float(os.environ.get("BUDGET_SECONDS", "1620"))
 STARTED = time.monotonic()
-MEASURE, PLAIN, SHIPPED, TREE = "dev.ashnazg.agentm", "dev.ashnazg.agentr", "dev.ashnazg.agent", "dev.ashnazg.bigtree"
+DEBUGGABLE, MEASURE, SHIPPED, TREE = "dev.ashnazg.agentm", "dev.ashnazg.agentr", "dev.ashnazg.agent", "dev.ashnazg.bigtree"
 SERIAL = "emulator-5554"
 ADB = str(sdk_root() / "platform-tools" / "adb")
 rows, problems, facts = [], [], {}
@@ -142,7 +142,10 @@ class Agent:
 
     def bench(self, **settings):
         time.sleep(0.003)  # the agent notes the write time just after the reply arrives
-        return {k: round(v[0], 3) for k, v in self.rpc.call("bench", settings).items()}
+        self.counts = {}
+        found = self.rpc.call("bench", settings)
+        self.counts = {k: v[1] for k, v in found.items()}
+        return {k: round(v[0], 3) for k, v in found.items()}
 
     def close(self):
         if hasattr(self, "rpc"): self.rpc.close()
@@ -157,183 +160,12 @@ def quantile(values, part):
     return values[min(len(values) - 1, round(part * (len(values) - 1)))]
 
 
-# ---------------------------------------------------------------- logs
 
-ODD_TAGS = ["plain", "My Tag", "a/b", "I/x", "x:", "x::", "I", "", " ", "sp ", "a\u00a0b", "\u00a0lead", "a\u2003b", "caf\u00e9", "\u65e5\u672c",
-            ".*", "[", "(", "a+b", "\\s+", "tab\there", "vt\u000bx", "ff\u000cx", "fs\u001cx", "nel\u0085x"]
-FILTERS = ["", " ", "sh", "SH", "sh:", "sh ", " sh", "s h", ".*", "s.", "[", "(", "*", "\\s+", "^sh$", "(?i)SH", "a|b", "Rare", "Rare.Tag", "plain", "My", "My Tag", "a/b", "b", "x",
-           "I/x", "x:", "x::", "I", "a", "a\u00a0b", "a\u2003b", "caf\u00e9", "\u65e5\u672c", "\u0000", "\u00a0", "\ud83d\ude00", "z" * 10000]
+# ---------------------------------------------------------------- the ways to read a child
 
+ARMS = {"base": 0, "depth": 1, "depth whole": 2, "hybrid whole": 3, "breadth whole": 4, "depth whole + siblings": 5, "candidate": 6}  # candidate: depth whole, plain read after null
+COMPOSE, NATIVE_RN = "com.ashnazg.fixture.compose", "com.ashnazg.fixture.reactnative"
 
-def quote(text):
-    return "'" + text.replace("'", "'\\''") + "'"
-
-
-def fill(lines, width):
-    """`lines` numbered log lines with tag sh, with 20 lines of tag Rare spread through them."""
-    part = max(1, lines // 20)
-    script = ("j=0; while [ $j -lt 20 ]; do logwrapper sh -c 'i=0; while [ $i -lt %d ]; do echo \"line $1 $i $2\"; i=$((i+1)); done' x $j %s >/dev/null; log -t Rare \"rare $j\"; j=$((j+1)); done"
-              % (part, "x" * width))
-    shell(script)
-    time.sleep(1.5)
-
-
-def logs_suite():
-    cases = {"no filter": {}, "matches none": {"tagFilter": "Nope"}, "matches 20 lines": {"tagFilter": "Rare"}, "matches almost all": {"tagFilter": "sh"},
-             "matches almost all, last moment only": {"tagFilter": "sh", "sinceMs": None}}
-    # The first filtered call of a session runs cold code, which is what an occasional caller gets.
-    for session in range(10):
-        arm = ("base", "fix")[(session + session // 2) % 2]
-        agent = Agent(MEASURE)
-        try:
-            fill(2100, 90)
-            agent.bench(flags=0 if arm == "base" else 8)
-            for i in range(4):
-                took, result, size = agent.rpc.full("app_logs", {"tagFilter": "Rare"})
-                rows.append({"case": f"call {i + 1} of a new session, full buffer, matches 20 lines", "arm": arm, "via": "rpc", "ms": took,
-                             "lines": len(result["lines"]), "bytes": size, "phases": agent.bench()})
-        finally:
-            agent.close()
-    agent = Agent(MEASURE)
-    host = Mcp("ashnazg-base", agent.port, agent.token)
-    compared, unequal, moving = 0, [], 0
-    try:
-        for buffer, lines, width, count in (("small buffer", 60, 90, 40), ("full buffer, short lines", 2100, 90, 40), ("full buffer, 3,000-character lines", 2100, 3000, 20)):
-            shell("logcat -c"); fill(lines, width)
-            held = agent.rpc.call("app_logs")["lines"]
-            facts[buffer] = {"lines": len(held), "characters": sum(map(len, held))}
-            cases["matches almost all, last moment only"]["sinceMs"] = int(float(shell("echo $EPOCHREALTIME")) * 1000)
-            for i in range(count + 8):
-                for case, params in cases.items():
-                    for arm in (("base", "fix") if i % 2 else ("fix", "base")):
-                        agent.bench(flags=0 if arm == "base" else 8)
-                        took, result, size = agent.rpc.full("app_logs", params)
-                        phases = agent.bench()
-                        mcp, _, mcp_size = host.tool("app_logs", params)
-                        if i >= 8:
-                            rows.append({"case": f"{buffer}: {case}", "arm": arm, "via": "rpc", "ms": took, "lines": len(result["lines"]), "bytes": size, "phases": phases})
-                            rows.append({"case": f"{buffer}: {case}", "arm": arm, "via": "mcp", "ms": mcp, "bytes": mcp_size, "phases": agent.bench()})
-            if buffer.startswith("full buffer, short"):
-                for i in range(40):
-                    for name, params in (("ping", {}), ("ui_snapshot", {})):
-                        rows.append({"case": f"reference: {name}", "arm": "base", "via": "rpc", "ms": agent.rpc.raw(name, params)[0]})
-                    rows.append({"case": "reference: ui_snapshot", "arm": "base", "via": "mcp", "ms": host.tool("ui_snapshot", {})[0]})
-        # Same results: unusual tags in the buffer, unusual filters, and wrong types.
-        shell("logcat -c")
-        for tag in ODD_TAGS:
-            for level in "vdiwe":
-                shell(f"log -p {level} -t {quote(tag)} 'message for the tag'", check=False)
-        time.sleep(1)
-        held = agent.rpc.call("app_logs")["lines"]
-        facts["odd tags in the buffer"] = sorted({line[33:60] for line in held if "message for the tag" in line})
-        for name in FILTERS + [5, None, True, [], {"a": 1}]:
-            seen = []
-            for flags in (0, 8, 0):
-                agent.bench(flags=flags)
-                seen.append(json.loads(agent.rpc.raw("app_logs", {"tagFilter": name})[1]))
-            for s in seen: s.pop("id")
-            if seen[0] != seen[2]: moving += 1; continue
-            compared += 1
-            if seen[0] != seen[1]:
-                unequal.append({"filter": name, "base": str(seen[0])[:400], "fix": str(seen[1])[:400]})
-            facts.setdefault("lines matched by filter", {})[str(name)[:20]] = len(seen[0].get("result", {}).get("lines", [])) if "result" in seen[0] else seen[0]["error"]["message"]
-        # Generated lines, parsed on the device by both versions.
-        rng = random.Random(10)
-        alphabet = [" ", "  ", "\t", "\u000b", "\u000c", "\r", "\u001c", "\u001f", "\u0000", "\u0085", "\u00a0", "\u2003", "\u3000", "\u2028", "/", ":", "I", "E", "W/", "X", "tag", "1234", "1794749001.125", "\u00e9"]
-        different, checked = [], 0
-        plain = [" ", "  ", "\t", "\r", "\u000c", "/", ":", "I", "E", "W/", "X", "tag", "1234", "1794749001.125", "\u00e9"]
-        for name, choose in (("ASCII", plain), ("control and Unicode spaces", alphabet)):
-            different, checked = [], 0
-            for _ in range(20):
-                batch = ["".join(rng.choice(choose) for _ in range(rng.randint(0, 16))) for _ in range(1000)]
-                reply = agent.rpc.call("bench_tags", {"lines": batch})
-                checked += reply["checked"]; different += reply["different"]
-            facts[f"generated lines, {name}"] = {"checked": checked, "different": len(different), "examples": different[:8]}
-        real = agent.rpc.call("bench_tags", {"lines": held})
-        facts["real lines with odd tags"] = {"checked": real["checked"], "different": len(real["different"]), "examples": real["different"][:12]}
-    finally:
-        facts["filter comparison"] = {"equal": compared - len(unequal), "different": unequal, "skipped because the buffer moved": moving}
-        host.close(); agent.close()
-
-
-# ---------------------------------------------------------------- app_install
-
-def make_apks():
-    work = Path(os.environ["RUNNER_TEMP"]) / "apks"; work.mkdir(exist_ok=True)
-    tools = sdk_root() / "build-tools" / "35.0.0"
-    key = work / "key.ks"
-    subprocess.run(["keytool", "-genkeypair", "-keystore", str(key), "-storepass", "android", "-keypass", "android", "-alias", "k", "-dname", "CN=bench",
-                    "-keyalg", "RSA", "-validity", "100"], check=True, capture_output=True)
-    made = {}
-    for name, megabytes in (("small", 0), ("100 MB", 100)):
-        raw, out = work / "raw.apk", work / f"app{megabytes}.apk"
-        with zipfile.ZipFile(BUILT / "fixture.apk") as source, zipfile.ZipFile(raw, "w") as target:
-            for entry in source.infolist():
-                if not entry.filename.startswith("META-INF/"):
-                    target.writestr(entry.filename, source.read(entry), compress_type=entry.compress_type)
-            for i in range(megabytes // 25):
-                target.writestr(f"assets/pad{i}.bin", os.urandom(25 << 20), compress_type=0)
-        subprocess.run([str(tools / "zipalign"), "-f", "-p", "4", str(raw), str(out)], check=True)
-        subprocess.run([str(tools / "apksigner"), "sign", "--ks", str(key), "--ks-pass", "pass:android", str(out)], check=True)
-        raw.unlink(); made[name] = str(out); facts[f"{name} APK bytes"] = out.stat().st_size
-    return made
-
-
-def direct_install(apk):
-    """The same adb commands with a blocking wait: the floor, split by step."""
-    package, steps, began = "dev.ashnazg.fixture", {}, time.perf_counter()
-    def run(name, *command):
-        t = time.perf_counter()
-        subprocess.run(command, check=True, stdin=subprocess.DEVNULL, capture_output=True)
-        steps[name] = round(ms_since(t), 2)
-    aapt = sorted((sdk_root() / "build-tools").glob("*/aapt"))[-1]
-    run("aapt", str(aapt), "dump", "badging", apk)
-    run("adb install", ADB, "-s", SERIAL, "install", "-r", apk)
-    intent = ["--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-p", package]
-    run("query-activities", ADB, "-s", SERIAL, "shell", "cmd", "package", "query-activities", *intent)
-    run("resolve-activity", ADB, "-s", SERIAL, "shell", "cmd", "package", "resolve-activity", *intent)
-    run("am start -W", ADB, "-s", SERIAL, "shell", "am", "start", "-W", "-n", package + "/.MainActivity")
-    return ms_since(began), steps
-
-
-def install_suite():
-    apks = make_apks()
-    arms = ["base", "poll", "direct"]
-    hosts = {arm: Mcp(f"ashnazg-{arm}", 9, "unused") for arm in arms[:2]}
-    replies = {}
-    try:
-        for size, count in (("small", 40 if SUITE.endswith("load") else 60), ("100 MB", 12 if SUITE.endswith("load") else 24)):
-            adb("uninstall", "dev.ashnazg.fixture", check=False)
-            adb("install", apks[size])
-            for i in range(count + 1):
-                if left() < 60: problems.append(f"time budget: stopped {size} at {i}"); break
-                order = arms[i % 3:] + arms[:i % 3]
-                if i % 6 >= 3: order = order[::-1]
-                for arm in order:
-                    row = {"case": f"{size}: install and launch", "arm": arm, "round": i, "via": "mcp"}
-                    if arm == "direct":
-                        row["ms"], row["phases"] = direct_install(apks[size]); row["via"] = "adb"
-                    else:
-                        row["ms"], result, _ = hosts[arm].tool("app_install", {"path": apks[size], "launch": True})
-                        replies.setdefault(arm, set()).add(json.dumps(result["structuredContent"], sort_keys=True))
-                    if i: rows.append(row)
-                if size == "small" and i % 2 == 0:
-                    for arm in [a for a in order if a in ("base", "poll")]:
-                        took = hosts[arm].tool("app_install", {"path": apks[size]})[0]
-                        if i: rows.append({"case": f"{size}: install only", "arm": arm, "round": i, "via": "mcp", "ms": took})
-        facts["replies by arm"] = {arm: sorted(found) for arm, found in replies.items()}
-        # Failures must still fail in the same way.
-        broken = Path(apks["small"]).with_name("broken.apk"); broken.write_bytes(b"not an apk")
-        for arm in arms[:2]:
-            for launch in (False, True):
-                try: outcome = str(hosts[arm].tool("app_install", {"path": str(broken), "launch": launch}))
-                except RuntimeError as exc: outcome = str(exc)
-                facts.setdefault("broken APK", {})[f"{arm}, launch {launch}"] = outcome.replace(str(broken), "<apk>")[-220:]
-    finally:
-        for host in hosts.values(): host.close()
-
-
-# ---------------------------------------------------------------- snapshot size
 
 class Tree:
     def __init__(self):
@@ -343,207 +175,187 @@ class Tree:
 
     def send(self, line):
         self.sock.sendall(line.encode() + b"\n")
-        if self.file.readline() != b"ok\n": raise RuntimeError("tree app did not answer")
+        reply = self.file.readline().split()
+        if len(reply) != 2 or reply[0] != b"ok": raise RuntimeError("tree app did not answer")
+        return int(reply[1])
 
 
-def snapshot_suite(mode):
-    agent, tree = Agent(MEASURE), None
-    host = Mcp("ashnazg-base", agent.port, agent.token)
-    sizes = {50: 11, 500: 122, 2000: 492, 10000: 2440}
-    try:
-        tree = Tree()
-        for nodes, count in sizes.items():
-            tree.send(f"build {mode} {count}"); time.sleep(1 + nodes / 2000); tree.send("tick 0")
-            for _ in range(6): agent.rpc.raw("ui_snapshot")
-            agent.bench()
-            samples = 25 if nodes < 10000 else 20
-            for i in range(samples):
-                if left() < 90: problems.append(f"time budget: stopped {nodes} nodes at {i}"); break
-                plan = [("nothing changed", 0, "rpc"), ("nothing changed", 0, "mcp"), ("all titles changed", 0, "mcp"),
-                        ("new screen (cache empty)", 0, "rpc"), ("new screen (cache empty)", 0, "mcp"), ("new screen (cache empty)", 1, "rpc")]
-                for case, flags, via in (plan if i % 2 else plan[::-1]):
-                    if case.startswith("new"): agent.rpc.call("bench_clear")
-                    if case.startswith("all"): tree.send("tick 100000"); time.sleep(0.25); tree.send("tick 0")
-                    agent.bench(flags=flags)
-                    if via == "rpc":
-                        took, line = agent.rpc.raw("ui_snapshot"); size = len(line); result = json.loads(line)["result"]
-                    else:
-                        took, reply, size = host.tool("ui_snapshot", {}); result = reply["structuredContent"]
-                    rows.append({"case": f"{nodes} nodes: {case}", "arm": "prefetch" if flags else "base", "via": via, "ms": took, "bytes": size,
-                                 "nodes": len(result["nodes"]), "truncated": result["truncated"], "phases": agent.bench()})
-                rows.append({"case": "reference: ping", "arm": "base", "via": "rpc", "ms": agent.rpc.raw("ping")[0]}); agent.bench()
-        host.close(); agent.close()
-        # Control: the shipped agent without timers.
-        agent = Agent(SHIPPED); host = Mcp("ashnazg-base", agent.port, agent.token)
-        tree.sock.close(); tree = Tree()
-        for nodes in (500, 2000):
-            tree.send(f"build {mode} {sizes[nodes]}"); time.sleep(2); tree.send("tick 0")
-            for i in range(26):
-                took, reply, size = host.tool("ui_snapshot", {})
-                if i >= 6: rows.append({"case": f"{nodes} nodes: nothing changed", "arm": "shipped agent, no timers", "via": "mcp", "ms": took, "bytes": size, "nodes": len(reply["structuredContent"]["nodes"])})
-    finally:
-        host.close(); agent.close(); shell(f"am force-stop {TREE}")
+def binder_sent(pid):
+    """Binder calls sent by one process so far, from the kernel's own counters."""
+    text = shell("su 0 sh -c 'cat /dev/binderfs/binder_logs/stats || cat /sys/kernel/debug/binder/stats'", check=False)
+    block = re.search(r"^proc %d\n(.*?)(?=^proc |\Z)" % pid, text, re.M | re.S)
+    if not block: return None
+    return sum(int(n) for n in re.findall(r"^\s*BC_TRANSACTION(?:_SG)?: (\d+)", block[1], re.M))
 
 
-def scale_suite():
-    """How the cost of an uncached walk grows, and how much of it is a few slow child reads."""
+def still(agent, least=2, limit=25):
+    """Wait until the same tree is read three times."""
+    end, seen = time.monotonic() + limit, []
+    while time.monotonic() < end:
+        seen.append(agent.rpc.call("bench_dump"))
+        if len(seen) > 2 and seen[-1] == seen[-2] == seen[-3] and len(seen[-1]["nodes"]) >= least: return seen[-1]
+        time.sleep(0.4)
+    raise RuntimeError(f"screen did not come to rest: {[len(s['nodes']) for s in seen][-5:]}")
+
+
+def differences(a, b):
+    left_, right = a["nodes"], b["nodes"]
+    return {"visited": [a["visited"], b["visited"]], "nodes": [len(left_), len(right)], "examples": [[x[:200], y[:200]] for x, y in zip(left_, right) if x != y][:3]}
+
+
+def equal_output(agent, case, arms):
+    """Every arm against base on a screen at rest, hidden nodes included. Base is read before and after."""
+    for arm in arms:
+        agent.bench(strategy=0); before = agent.rpc.call("bench_dump")
+        agent.bench(strategy=ARMS[arm]); found = agent.rpc.call("bench_dump")
+        agent.bench(strategy=0); after = agent.rpc.call("bench_dump")
+        tally = facts.setdefault("same output as base", {}).setdefault(arm, {"same": 0, "screen moved": 0, "different": []})
+        if before != after: tally["screen moved"] += 1
+        elif found == before: tally["same"] += 1
+        else: tally["different"].append({"case": case, **differences(before, found)})
+
+
+def sample_arms(agent, case, arms, count, tree=None, host=None, also=()):
+    pid = int(shell(f"pidof {agent.package}").split()[0])
+    calls = {}
+    for arm in arms:
+        for _ in range(2):
+            agent.rpc.call("bench_clear"); agent.bench(strategy=ARMS[arm])
+            sent = binder_sent(pid); agent.rpc.raw("ui_snapshot"); now = binder_sent(pid)
+            if sent is not None and now is not None: calls.setdefault(arm, []).append(now - sent)
+    facts.setdefault("binder calls sent in one uncached snapshot", {})[case] = calls or "unavailable"
+    rng = random.Random(count)
+    for i in range(count):
+        if left() < 60: problems.append(f"time budget: stopped {case} at {i}"); break
+        order = list(arms); rng.shuffle(order)
+        for arm in order:
+            agent.rpc.call("bench_clear"); agent.bench(strategy=ARMS[arm])
+            if tree: tree.send("tick 0")
+            took, line = agent.rpc.raw("ui_snapshot")
+            row = {"case": f"{case}: new screen", "arm": arm, "via": "rpc", "ms": took, "bytes": len(line), "phases": agent.bench()}
+            if tree: row["phases"]["app nodes built (count)"] = tree.send("tick 0")
+            rows.append(row)
+            if host and arm in ("base", "candidate"):
+                agent.rpc.call("bench_clear"); agent.bench()
+                took, _, size = host.tool("ui_snapshot", {})
+                rows.append({"case": f"{case}: new screen", "arm": arm, "via": "mcp", "ms": took, "bytes": size, "phases": agent.bench()})
+                took, _, size = host.tool("ui_snapshot", {})
+                rows.append({"case": f"{case}: nothing changed", "arm": arm, "via": "mcp", "ms": took, "bytes": size, "phases": agent.bench()})
+
+
+def cause_suite():
     agent, tree = Agent(MEASURE), Tree()
     try:
-        for mode in ("scroll", "grid"):
-            for nodes in (500, 1000, 2000, 4000, 6000, 8000, 10000):
-                tree.send(f"build {mode} {nodes * 61 // 250}"); time.sleep(1 + nodes / 2000); tree.send("tick 0")
-                for i in range(10):
-                    agent.rpc.call("bench_clear"); agent.bench()
-                    took, line = agent.rpc.raw("ui_snapshot")
-                    rows.append({"case": f"{mode}, {nodes} nodes: new screen (cache empty)", "arm": "base", "via": "rpc", "ms": took, "bytes": len(line), "phases": agent.bench()})
+        for mode, sizes in (("cards", (4, 9, 18, 45)), ("scroll", (122, 492, 2440)), ("scrollnoid", (122, 492, 2440)), ("grid", (122, 492, 2440)), ("gridnoid", (122, 492, 2440))):
+            for size in sizes:
+                tree.send(f"build {mode} {size}"); time.sleep(1 + size / 500)
+                agent.bench(strategy=2); nodes = still(agent, limit=120)["visited"]
+                case = f"{mode} {nodes} nodes"
+                arms = list(ARMS)[:6] if nodes < 3000 else ["base", "depth whole", "depth whole + siblings"]
+                equal_output(agent, case, arms[1:])
+                sample_arms(agent, case, arms, 20 if nodes < 700 else 8 if nodes < 3000 else 4, tree)
     finally:
         agent.close(); shell(f"am force-stop {TREE}")
 
 
-# ---------------------------------------------------------------- screenshot
+SCREENS = {
+    "settings home": ("am start -W -S -a android.settings.SETTINGS", 10), "settings network": ("am start -W -S -a android.settings.WIRELESS_SETTINGS", 5),
+    "compose lazy feed": (f"am start -W -S -n {COMPOSE}/.MainActivity --ei cards 60 --ez lazy true", 20), "compose 20 cards": (f"am start -W -S -n {COMPOSE}/.MainActivity --ei cards 20", 60),
+    "compose 50 cards": (f"am start -W -S -n {COMPOSE}/.MainActivity --ei cards 50", 150), "react native 10 cards": (f"am start -W -S -n {NATIVE_RN}/.MainActivity --ei cards 10", 30),
+    "react native 40 cards": (f"am start -W -S -n {NATIVE_RN}/.MainActivity --ei cards 40", 120), "web 10 stories": (f"am start -W -S -n {TREE}/.WebActivity --ei cards 10", 40),
+    "web 30 stories": (f"am start -W -S -n {TREE}/.WebActivity --ei cards 30", 120)}
 
-def screenshot_suite():
-    crop = {"crop": {"target": {"text": "Checkout"}, "paddingPx": 24}, "somOverlay": True}
-    variants = {  # name: (request, agent settings, also through the host)
-        "webp": ({"format": "webp"}, {}, True), "webp, spliced JSON": ({"format": "webp"}, {"splice": True}, True),
-        "jpeg 82": ({"format": "webp"}, {"enc": "jpeg:82"}, False), "jpeg 90": ({"format": "webp"}, {"enc": "jpeg:90"}, False),
-        "png": ({"format": "png"}, {}, True), "png, fast 1 thread": ({"format": "png"}, {"enc": "pngfast:1:2:1"}, True),
-        "png, fast 4 threads": ({"format": "png"}, {"enc": "pngfast:1:2:4"}, True),
-        "webp crop with marks": ({"format": "webp", **crop}, {}, True), "webp crop with marks, crop first": ({"format": "webp", **crop}, {"cropFirst": True}, True),
-        "png crop with marks": ({"format": "png", **crop}, {}, False), "png crop with marks, crop first": ({"format": "png", **crop}, {"cropFirst": True}, False)}
-    plain = {"enc": "base", "splice": False, "cropFirst": False}
-    (OUT / "images").mkdir(parents=True, exist_ok=True)
+
+def screens_suite():
     agent = Agent(MEASURE); host = Mcp("ashnazg-base", agent.port, agent.token)
-    rng = random.Random(4)
+    arms = ["base", "depth", "depth whole", "depth whole + siblings", "candidate"]
+    def one(case, least):
+        try:
+            nodes = still(agent, least)["visited"]
+            equal_output(agent, case, arms[1:]); equal_output(agent, case, arms[1:])
+            sample_arms(agent, f"{case}, {nodes} nodes", arms, 20, host=host)
+        except RuntimeError as exc: problems.append(f"{case}: {exc}")
     try:
-        for screen in ("text", "feed", "photo"):
-            shell(f"am start -W -n {TREE}/.FeedActivity --es mode {screen}"); time.sleep(4)
-            facts[f"{screen} nodes"] = [n["text"][:40] for n in agent.rpc.call("ui_snapshot")["nodes"]][-4:]
-            for i in range(22):
-                if left() < 60: problems.append(f"time budget: stopped {screen} at {i}"); break
-                names = list(variants); rng.shuffle(names)
-                for name in names:
-                    request, settings, through_host = variants[name]
-                    agent.bench(**{**plain, **settings})
-                    took, line = agent.rpc.raw("ui_screenshot", request)
-                    reply = json.loads(line)
-                    if "error" in reply: raise RuntimeError(f"{name}: {reply['error']}")
-                    image = base64.b64decode(reply["result"]["data"])
-                    row = {"case": f"{screen}: {name}", "arm": "base" if not settings else "prototype", "via": "rpc", "ms": took, "bytes": len(line), "image_bytes": len(image), "phases": agent.bench()}
-                    if i >= 2: rows.append(row)
-                    if i in (2, 21): (OUT / "images" / f"{screen}-{re.sub('[^a-z0-9]+', '_', name)}-{i}.{'jpg' if image[:2] == bytes([255, 216]) else request['format']}").write_bytes(image)
-                    if through_host:
-                        took, _, size = host.tool("ui_screenshot", request)
-                        if i >= 2: rows.append({**row, "via": "mcp", "ms": took, "bytes": size, "phases": agent.bench()})
+        tree = Tree()
+        for count in (4, 9, 18, 45):
+            tree.send(f"build cards {count}"); time.sleep(1); one(f"native {count} cards", 20)
+        tree.sock.close()
+        for name, (command, least) in SCREENS.items():
+            shell(command); time.sleep(3); one(name, least)
+    finally:
+        host.close(); agent.close()
+
+
+def change_suite():
+    agent, tree = Agent(MEASURE), Tree()
+    try:
+        # Screens that never stop changing. A tick changes every title in one step, so two ticks in one snapshot mean a torn read.
+        for mode, size in (("scroll", 30), ("scroll", 122), ("grid", 122)):
+            tree.send(f"build {mode} {size}"); time.sleep(1); nodes = still(agent)["visited"]
+            for every in (16, 100):
+                for i in range(30):
+                    for arm in (("base", "candidate") if i % 2 else ("candidate", "base")):
+                        agent.bench(strategy=ARMS[arm]); tree.send(f"storm {every} 100000")
+                        time.sleep(0.05)
+                        took, result, size_ = agent.rpc.full("ui_snapshot", {"includeInvisible": True})
+                        phases = agent.bench()
+                        dump = agent.rpc.call("bench_dump", {"clear": False})
+                        texts = [n["text"] for n in result["nodes"]]
+                        ticks = {t.split()[1] for t in texts if t.startswith("Changed ")}
+                        paths = [n.split("|")[0] for n in dump["nodes"]]
+                        items = [t.split()[-1] for t in texts if t.startswith("Changed ")]
+                        tree.send("calm"); time.sleep(0.4)
+                        # Warm cache against a fresh read by base: anything else is a stale answer.
+                        warm = agent.rpc.call("bench_dump", {"clear": False}); agent.bench(strategy=0); fresh = agent.rpc.call("bench_dump")
+                        rows.append({"case": f"{mode} {nodes} nodes, changes every {every} ms", "arm": arm, "via": "rpc", "ms": took, "bytes": size_, "phases": {**phases,
+                                     "ticks in one snapshot (count)": len(ticks), "torn (0 or 1)": int(len(ticks) > 1), "rows seen twice": len(items) - len(set(items)),
+                                     "rows missing": size - len(set(items)), "repeated paths": len(paths) - len(set(paths)), "stale after calm (0 or 1)": int(warm != fresh)}})
+                        if warm != fresh: facts.setdefault("stale examples", {}).setdefault(arm, []).append(differences(fresh, warm))
+        for key in ("torn (0 or 1)", "rows seen twice", "rows missing", "repeated paths", "stale after calm (0 or 1)"):
+            facts.setdefault("snapshots with", {})[key] = {arm: f"{sum(r['phases'][key] > 0 for r in rows if r['arm'] == arm)} of {sum(r['arm'] == arm for r in rows)}" for arm in ("base", "candidate")}
+        # A batch travels in one binder message, which has a size limit.
+        for chars in (600, 2000, 4000, 6000, 10000, 60000):
+            count = 60
+            tree.send(f"text {count} {chars}"); time.sleep(3)
+            agent.bench(strategy=0); expected = agent.rpc.call("bench_dump")
+            for i in range(4):
+                for arm in ("base", "depth whole", "candidate"):
+                    if left() < 90: break
+                    agent.rpc.call("bench_clear"); agent.bench(strategy=ARMS[arm])
+                    took, line = agent.rpc.raw("bench_dump")
+                    found = json.loads(line).get("result", {"nodes": [], "visited": 0})
+                    rows.append({"case": f"{count} texts of {chars} characters", "arm": arm, "via": "rpc", "ms": took, "bytes": len(line), "phases": {**agent.bench(), "missing nodes": len(expected["nodes"]) - len(found["nodes"]), "same as base (0 or 1)": int(found == expected)}})
+    finally:
+        agent.close(); shell(f"am force-stop {TREE}")
+
+
+def flow_suite():
+    """Open a screen, read it, change it, go back, wait: the real tool calls through the real host."""
+    agent = Agent(DEBUGGABLE if "debuggable" in SUITE else MEASURE); host = Mcp("ashnazg-base", agent.port, agent.token)
+    tree = Tree()
+    seen = lambda text: {"condition": "visible", "target": {"text": text}, "timeoutMs": 5000}
+    steps = [("tap to open, expect", "ui_act", {"action": "tap", "target": {"text": "Open 0"}, "expect": {"visible": {"text": "Detail header"}, "timeoutMs": 5000}}), ("snapshot", "ui_snapshot", {}),
+             ("tap that changes one text", "ui_act", {"action": "tap", "target": {"text": "Like 0"}}), ("back", "ui_act", {"action": "back"}),
+             ("wait visible", "ui_wait", seen("Main header")), ("deep link", "ui_act", {"action": "deep_link", "text": "bigtree://detail"}), ("back again", "ui_act", {"action": "back"})]
+    try:
+        for cards in (9, 18, 45):
+            tree.send(f"build cards {cards}"); time.sleep(1); nodes = still(agent)["visited"]
+            for i in range(21):
+                if left() < 60: problems.append(f"time budget: stopped {cards} at {i}"); break
+                for arm in (("base", "candidate") if i % 2 else ("candidate", "base")):
+                    agent.bench(strategy=ARMS[arm]); total, walks, reads = 0, 0, 0
+                    for name, tool, arguments in steps:
+                        took, reply, size = host.tool(tool, arguments)
+                        phases = agent.bench(); counts = agent.counts
+                        content = reply["structuredContent"]
+                        read = phases.get("walk", 0) + phases.get("navigation walk", 0)
+                        phases["tree walks (count)"] = counts.get("walk", 0) + counts.get("navigation walk", 0); phases["all walks"] = read
+                        phases["settled (0 or 1)"] = int(content.get("settled", True)); phases["matched (0 or 1)"] = int((content.get("postcondition") or content).get("matched", True))
+                        total += took; walks += phases["tree walks (count)"]; reads += read
+                        if i: rows.append({"case": f"{nodes} nodes: {name}", "arm": arm, "via": "mcp", "ms": took, "bytes": size, "phases": phases})
+                    if i: rows.append({"case": f"{nodes} nodes: whole flow of {len(steps)} calls", "arm": arm, "via": "mcp", "ms": total, "phases": {"all walks": reads, "tree walks (count)": walks}})
     finally:
         host.close(); agent.close(); shell(f"am force-stop {TREE}")
-
-
-# ---------------------------------------------------------------- debuggable build or not
-
-def debuggable_suite():
-    """The same timed agent source, built debuggable (as shipped) and not debuggable. Blocks alternate."""
-    plain = {"enc": "base", "splice": False, "cropFirst": False, "flags": 0}
-    shots = {"screenshot webp": ("webp", {}), "screenshot png": ("png", {}), "screenshot png, fast 1 thread + spliced JSON": ("png", {"enc": "pngfast:1:2:1", "splice": True}),
-             "screenshot webp, spliced JSON": ("webp", {"splice": True})}
-    tree = None
-    try:
-        for block in range(8):
-            if left() < 150: problems.append(f"time budget: stopped at block {block}"); break
-            for package in ((MEASURE, PLAIN) if block % 2 == 0 else (PLAIN, MEASURE)):
-                arm = "debuggable" if package == MEASURE else "not debuggable"
-                agent = Agent(package, poll=0.02)
-                host = Mcp("ashnazg-base", agent.port, agent.token)
-                def sample(case, name, arguments, settings=None, keep=True):
-                    agent.bench(**{**plain, **(settings or {})})
-                    took, reply, size = host.tool(name, arguments)
-                    if keep: rows.append({"case": case, "arm": arm, "via": "mcp", "block": block, "ms": took, "bytes": size, "phases": agent.bench()})
-                    return reply
-                try:
-                    rows.append({"case": "agent start: instrument to first ping", "arm": arm, "via": "adb", "ms": agent.marks["instrument to ping"]})
-                    if tree: tree.sock.close()
-                    tree = Tree()
-                    for nodes in (50, 500):
-                        tree.send(f"build grid {nodes * 61 // 250}"); time.sleep(1); tree.send("tick 0")
-                        sample(f"first snapshots of a session, {nodes} nodes", "ui_snapshot", {})
-                        for i in range(9):
-                            sample(f"{nodes} nodes: nothing changed", "ui_snapshot", {}, keep=i >= 3)
-                            agent.rpc.call("bench_clear")
-                            sample(f"{nodes} nodes: new screen (cache empty)", "ui_snapshot", {}, keep=i >= 3)
-                    fill(2100, 90)
-                    for i in range(8):
-                        for case, filters in (("logs, no filter", {}), ("logs, filter matches 20 lines", {"tagFilter": "Rare"})):
-                            sample(case, "app_logs", filters, keep=i >= 2)
-                            sample(case + ", new tag parser", "app_logs", filters, {"flags": 8}, keep=i >= 2 and bool(filters))
-                    for screen in ("text", "feed"):
-                        shell(f"am start -W -n {TREE}/.FeedActivity --es mode {screen}"); time.sleep(3)
-                        for i in range(5):
-                            for case, (kind, settings) in shots.items():
-                                sample(f"{screen}: {case}", "ui_screenshot", {"format": kind}, settings, keep=i >= 1)
-                        for i in range(3):
-                            sample(f"{screen}: tap", "ui_act", {"action": "tap", "target": {"text": "Checkout"}}, keep=i >= 1)
-                finally:
-                    host.close(); agent.close()
-    finally:
-        shell(f"am force-stop {TREE}")
-
-
-# ---------------------------------------------------------------- startup
-
-def device_points(log_text, package):
-    """Device-clock moments of the last agent start, in ms after the shell command began."""
-    began = float(re.findall(r"DEVICE_START ([\d.]+)", log_text)[-1])
-    text = shell("logcat -d -v epoch -b main,system,events")
-    points = {}
-    for line in text.splitlines():
-        stamp = re.match(r"\s*([\d.]+)\s", line)
-        if not stamp or float(stamp[1]) < began: continue
-        at = round((float(stamp[1]) - began) * 1000, 1)
-        if "am_proc_start" in line and package + "," in line: points.setdefault("process start asked", at)
-        if "am_proc_bound" in line and package + "," in line: points.setdefault("process attached", at)
-        if "listening on loopback" in line: points["listening"] = at
-    return points
-
-
-def startup_suite():
-    shell("am start -W -n dev.ashnazg.fixture/.MainActivity")
-    states = ["agent installed", "agent reinstalled first", "agent not installed"]
-    for i in range(11):
-        if left() < 60: problems.append(f"time budget: stopped at {i}"); break
-        for state in states[i % 3:] + states[:i % 3]:
-            shell(f"am force-stop {SHIPPED}")
-            if state == "agent not installed": adb("uninstall", SHIPPED)
-            shell("logcat -c -b main,system,events"); time.sleep(1)
-            phases, began = {}, time.perf_counter()
-            if state != "agent installed":
-                t = time.perf_counter(); adb("install", "-r", str(BUILT / "agent.apk")); phases["adb install"] = ms_since(t)
-            agent = Agent(SHIPPED, poll=0.02)
-            try:
-                phases.update(agent.marks)
-                host_began = time.perf_counter()
-                host = Mcp("ashnazg-base", agent.port, agent.token)
-                try:
-                    phases.update(host.times)
-                    phases["first ui_snapshot"], first, _ = host.tool("ui_snapshot", {})
-                    total, host_total = ms_since(began), ms_since(host_began)
-                    if not first["structuredContent"]["nodes"]: raise RuntimeError("empty first snapshot")
-                    second = host.tool("ui_snapshot", {})[0]
-                finally: host.close()
-                # The host alone, against an agent that is already warm.
-                t = time.perf_counter(); host = Mcp("ashnazg-base", agent.port, agent.token)
-                try: warm = host.times; warm["first ui_snapshot"] = host.tool("ui_snapshot", {})[0]; warm_total = ms_since(t)
-                finally: host.close()
-                agent.log.flush(); agent.log.seek(0)
-                points = device_points(agent.log.read().decode("utf-8", "replace"), SHIPPED)
-            finally: agent.close()
-            if i:
-                rows.append({"case": f"{state}: everything to the first result", "arm": "base", "via": "mcp", "ms": total, "phases": phases, "device": points})
-                rows.append({"case": f"{state}: ashnazg launch to the first result", "arm": "base", "via": "mcp", "ms": host_total})
-                rows.append({"case": "ashnazg launch to the first result, agent already used", "arm": "base", "via": "mcp", "ms": warm_total, "phases": warm})
-                rows.append({"case": "second ui_snapshot", "arm": "base", "via": "mcp", "ms": second})
-        for name, command in (("process spawn: true", ["true"]), ("process spawn: ashnazg --version", [str(BUILT / "ashnazg-base"), "--version"]), ("process spawn: adb shell true", [ADB, "-s", SERIAL, "shell", "true"])):
-            for _ in range(3):
-                t = time.perf_counter(); subprocess.run(command, check=True, capture_output=True); rows.append({"case": name, "arm": "base", "via": "-", "ms": ms_since(t)})
 
 
 # ---------------------------------------------------------------- report
@@ -571,17 +383,16 @@ class Supervisor(EmulatorSupervisor):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
         OUT.mkdir(parents=True, exist_ok=True)
-        for name in ("agentm", "agentr", "agent", "bigtree", "fixture"):
+        for name in ("agentm", "agentr", "bigtree", "compose", "reactnative"):
             adb("install", "-r", str(BUILT / f"{name}.apk"))
         time.sleep(20)  # late boot work
         workers = []
-        if SUITE.endswith("load"):
+        if "load" in SUITE:
             workers = [multiprocessing.get_context("fork").Process(target=spin, daemon=True) for _ in range(os.cpu_count())]
             for worker in workers: worker.start()
         load = os.getloadavg()
         try:
-            {"logs": logs_suite, "install": install_suite, "install-load": install_suite, "screenshot": screenshot_suite, "startup": startup_suite, "snapshot-scale": scale_suite, "debuggable": debuggable_suite, "debuggable-load": debuggable_suite,
-             "snapshot-grid": lambda: snapshot_suite("grid"), "snapshot-scroll": lambda: snapshot_suite("scroll")}[SUITE]()
+            {"cause": cause_suite, "screens": screens_suite, "change": change_suite, "flow": flow_suite}[SUITE.split("-")[0]]()
         except Exception:
             problems.append(traceback.format_exc()[-3000:]); traceback.print_exc()
         finally:

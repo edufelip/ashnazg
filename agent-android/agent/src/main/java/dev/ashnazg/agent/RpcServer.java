@@ -159,7 +159,7 @@ final class RpcServer implements Closeable {
         switch (method) {
             case "ping": return new JSONObject().put("version", "0.1.0").put("apiLevel", Build.VERSION.SDK_INT);
             case "bench": {
-                JSONObject d = Bench.drain(); Bench.flags = params.optInt("flags", Bench.flags);
+                JSONObject d = Bench.drain(); Bench.flags = params.optInt("flags", Bench.flags); Bench.strategy = params.optInt("strategy", Bench.strategy);
                 Bench.enc = params.optString("enc", Bench.enc); Bench.cropFirst = params.optBoolean("cropFirst", Bench.cropFirst);
                 Bench.splice = params.optBoolean("splice", Bench.splice); return d;
             }
@@ -171,6 +171,7 @@ final class RpcServer implements Closeable {
                 }
                 return new JSONObject().put("checked", lines.length()).put("different", different);
             }
+            case "bench_dump": return ui.benchDump(params.optBoolean("clear", true));
             case "bench_clear": ui.benchClear(); return new JSONObject();
             case "scope_foreground": return ui.scopeForeground(params);
             case "scoped_ui_snapshot": return ui.scopedSnapshot(params);

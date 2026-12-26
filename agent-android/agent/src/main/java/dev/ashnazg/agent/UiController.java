@@ -501,7 +501,10 @@ final class UiController {
             ActionScope.Foreground foreground = foregroundRoot(root);
             ActionScope.requireForeground(expectedPackage, foreground);
             snap.windowId = foreground.windowId;
+            batchOff = false;
+            long w0 = Bench.now();
             walk(root, 0, snap, includeInvisible, 0, "0", expectedPackage, foreground.windowId);
+            Bench.add("walk", w0);
             snap.json = toJson(snap, maxBytes, keyed);
             remember(snap, includeInvisible);
             current = snap;
@@ -516,6 +519,43 @@ final class UiController {
 
     synchronized void benchClear() { automation.clearCache(); }
 
+    /** Set after a batched read timed out: the rest of this walk reads node by node. */
+    private boolean batchOff;
+
+    /** Bench.strategy: 0 as shipped, 1 depth first, 2 depth first uninterruptible, 3 hybrid uninterruptible,
+     *  4 breadth first uninterruptible, 5 as 2 plus siblings for a first child, 6 as 2 with a plain read after null. */
+    private AccessibilityNodeInfo childOf(AccessibilityNodeInfo node, int i) {
+        int strategy = Bench.strategy;
+        if (strategy == 0 || batchOff) return node.getChild(i);
+        int whole = AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE, depth = AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_DEPTH_FIRST;
+        switch (strategy) {
+            case 1: return node.getChild(i, depth);
+            case 3: return node.getChild(i, whole | AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID);
+            case 4: return node.getChild(i, whole | AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_BREADTH_FIRST);
+            case 5: return node.getChild(i, whole | depth | (i == 0 && node.getChildCount() > 1 ? AccessibilityNodeInfo.FLAG_PREFETCH_SIBLINGS : 0));
+            case 6: {
+                long began = SystemClock.elapsedRealtime();
+                AccessibilityNodeInfo child = node.getChild(i, whole | depth);
+                if (child != null) return child;
+                if (SystemClock.elapsedRealtime() - began > 1000) { batchOff = true; Bench.addNanos("batch timeouts", 1000000L); }
+                return node.getChild(i);
+            }
+            default: return node.getChild(i, whole | depth);
+        }
+    }
+
+    /** Everything the walk keeps for each node, hidden nodes included, for comparing two ways of reading. */
+    synchronized JSONObject benchDump(boolean clear) throws JSONException {
+        if (clear) automation.clearCache();
+        Snapshot snap = capture(true);
+        JSONArray out = new JSONArray();
+        for (Record r : snap.records)
+            out.put(r.path + "|" + r.parentId + "|" + r.windowId + "|" + r.rect.toShortString() + "|" + r.role + "|" + r.packageName + "|" + r.testId + "|" + r.text + "|" + r.hint + "|"
+                    + r.contentDescription + "|" + r.enabled + r.focused + r.clickable + r.editable + r.password + r.checkable + r.checked + r.selected + r.scrollable + r.longClickable
+                    + r.node.isVisibleToUser() + r.node.getChildCount());
+        return new JSONObject().put("visited", snap.visited).put("truncated", snap.truncated).put("nodes", out);
+    }
+
     private Snapshot capture(boolean includeInvisible, Long maxBytes, boolean keyed) throws JSONException {
         invalidateExploration();
         long b0 = Bench.now();
@@ -526,6 +566,7 @@ final class UiController {
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) throw new NoActiveWindowException();
         Bench.add("root", b0); b0 = Bench.now();
+        batchOff = false;
         walk(root, 0, snap, includeInvisible, 0, "0", null, -1);
         root.recycle();
         Bench.add("walk", b0); Bench.addNanos("walk.getChild", snap.childNanos); Bench.addNanos("walk.getChild over 0.2 ms", snap.slowNanos); Bench.addNanos("count over 0.2 ms", snap.slowCount * 1000000L); Bench.addNanos("visited", snap.visited * 1000000L); b0 = Bench.now();
@@ -577,7 +618,7 @@ final class UiController {
         }
         for (int i = 0; i < node.getChildCount(); i++) {
             long childBegan = Bench.now();
-            AccessibilityNodeInfo child = Bench.on(1) ? node.getChild(i, AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_DEPTH_FIRST) : node.getChild(i);
+            AccessibilityNodeInfo child = childOf(node, i);
             childBegan = Bench.now() - childBegan;
             snap.childNanos += childBegan;
             if (childBegan > 200000) { snap.slowNanos += childBegan; snap.slowCount++; }
@@ -1124,7 +1165,10 @@ final class UiController {
         int rootWindowId = root.getWindowId();
         CharSequence rawPackage = root.getPackageName();
         String packageName = rawPackage == null ? null : rawPackage.toString();
+        batchOff = false;
+        long f0 = Bench.now();
         String fingerprint = semanticFingerprint(root);
+        Bench.add("navigation walk", f0);
         root.recycle();
 
         List<NavigationPostcondition.Window> windows = new ArrayList<>();
@@ -1192,7 +1236,7 @@ final class UiController {
                     .append(node.isScrollable() ? '1' : '0').append(password ? '1' : '0').append(';');
         }
         for (int i = 0; i < node.getChildCount() && visited[0] < MAX_NODES; i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
+            AccessibilityNodeInfo child = childOf(node, i);
             if (child != null) {
                 try { appendSemanticFingerprint(child, out, visited, depth + 1); }
                 finally { child.recycle(); }
