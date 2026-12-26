@@ -50,6 +50,16 @@ jobs:
           python3 scripts/ci_gradle.py --workdir agent-android -- :agent:assembleDebug :bigtree:assembleDebug
           apk() { cp "$1/build/outputs/apk/debug/$(basename "$1")-debug.apk" "out/$2.apk"; }
           apk arms/base/agent-android/agent agent
+          # The same two agents under their own names, so that both can be installed.
+          git worktree add --detach arms/fix origin/10wh/navigation-walks
+          for arm in base:agentb fix:agentf; do
+            dir=arms/${arm%:*}/agent-android; name=${arm#*:}
+            sed -i "s/applicationId 'dev.ashnazg.agent'/applicationId 'dev.ashnazg.$name'/" $dir/agent/build.gradle
+            sed -i 's/android:name=".AgentInstrumentation" android:targetPackage="dev.ashnazg.agent"/android:name="dev.ashnazg.agent.AgentInstrumentation" android:targetPackage="${applicationId}"/' $dir/agent/src/main/AndroidManifest.xml
+            grep -q "dev.ashnazg.$name" $dir/agent/build.gradle; grep -q applicationId $dir/agent/src/main/AndroidManifest.xml
+            python3 scripts/ci_gradle.py --workdir $dir -- :agent:assembleDebug
+            apk $dir/agent $name
+          done
           apk agent-android/agent agentm
           apk agent-android/bigtree bigtree
           (cd fixtures/reactnative && npm ci --no-audit --no-fund)
@@ -87,7 +97,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [nav, nav-load, navbig-load, nav-api34, nav-load-api34, navbig-load-api34, truth, truth-load, kinds, kinds-load]
+        suite: [nav, nav-load, navbig-load, navbig-load-api34, truth, truthb, truth-load, truthb-load, kinds-load, ship, ship-load]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
