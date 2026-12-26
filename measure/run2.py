@@ -343,26 +343,14 @@ def run_proof(lab):
     import importlib.util
     spec = importlib.util.spec_from_file_location("pr_integration", APKS / "integration.py")
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
-    for i in range(4):
-        for arm in turn(["base", "limited"], i):
+    for i in range(6):
+        for arm in turn(["base", "edge"], i):
             lab.use(arm)
             lab.shell("am", "force-stop", lab.package)
-            lab.shell("am", "start", "-W", "-n", f"{lab.package}/{lab.activity}"); time.sleep(3)
             began, error = time.perf_counter(), None
-            try: passed = module.verify_compose_late_changes(lab.c)
-            except Exception as exc: passed, error = [], f"{type(exc).__name__}: {exc}"
-            rows.append({"env": "idle", "app": "compose", "case": "device test of the pull request", "arm": arm, "ms": round((time.perf_counter() - began) * 1000), "error": error, "settled": None, "ok": error is None, "passed": passed})
-            began, error = time.perf_counter(), None
-            lab.shell("am", "force-stop", lab.package)
-            try: module.verify_compose_in_native_screen(lab.c, lab.h)
+            try: module.verify_taps_at_the_edge(lab.c, lab.h)
             except Exception as exc: error = f"{type(exc).__name__}: {exc}"
-            rows.append({"env": "idle", "app": "compose", "case": "device test: Compose in a native screen", "arm": arm, "ms": round((time.perf_counter() - began) * 1000), "error": error, "settled": None, "ok": error is None})
-            if not hasattr(module, "verify_change_during_snapshot"): continue
-            began, error, seen = time.perf_counter(), None, None
-            lab.shell("am", "force-stop", "dev.ashnazg.fixture")
-            try: seen = module.verify_change_during_snapshot(lab.c, lab.h)
-            except Exception as exc: error = f"{type(exc).__name__}: {exc}"
-            rows.append({"env": "idle", "app": "native", "case": "device test of #95", "arm": arm, "ms": round((time.perf_counter() - began) * 1000), "error": error, "settled": None, "ok": error is None, "seen": seen})
+            rows.append({"env": "idle", "app": "compose", "case": "device test of the pull request", "arm": arm, "ms": round((time.perf_counter() - began) * 1000), "error": error, "settled": None, "ok": error is None})
 
 
 CASES = ["control", "empty", "emptybare", "wrap", "added", "gone", "swap", "list", "listscroll", "dialog", "popup", "composedialog", "replace", "interop", "custom", "webview"]
@@ -463,8 +451,8 @@ class Supervisor(EmulatorSupervisor):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
         if KIND == "proof": APP, ENV = "compose", "idle"
-        arms = {"cost": ["base", "fresh", "limited", "base.dbg", "limited.dbg"], "late": ["base", "limited", "sig"], "edge": ARMS, "scroll": ["base", "scroll", "both"], "taps": ["base", "edge"], "proof": ["base", "limited"], "nested": ["base", "scroll"], "race": ["base", "scroll", "old"], "pause": ["base", "scroll"], "tick": ["base", "limited"]}[KIND]
-        for name in [f"agent.{a}" for a in arms] + (["compose-pr", "fixture"] if KIND == "proof" else [FIXTURES[APP][3]]):
+        arms = {"cost": ["base", "fresh", "limited", "base.dbg", "limited.dbg"], "late": ["base", "limited", "sig"], "edge": ARMS, "scroll": ["base", "scroll", "both"], "taps": ["base", "edge"], "proof": ["base", "edge"], "nested": ["base", "scroll"], "race": ["base", "scroll", "old"], "pause": ["base", "scroll"], "tick": ["base", "limited"]}[KIND]
+        for name in [f"agent.{a}" for a in arms] + (["compose-pr"] if KIND == "proof" else [FIXTURES[APP][3]]):
             self._run("install", "-r", str(APKS / f"{name}.apk"), timeout=240)
         for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
             self._run("shell", "settings", "put", "global", key, "1" if ENV == "anim" else "0")
