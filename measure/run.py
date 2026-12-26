@@ -67,13 +67,13 @@ def device():
 
 def shape(spec):
     dev = device()
-    sh(f'sudo tc qdisc del dev {dev} ingress; sudo ip link del ifb9', check=False)
+    sh(f'sudo tc filter del dev {dev} ingress pref 1; sudo ip link del ifb9', check=False)
     if not spec:
         return
     sh('sudo modprobe ifb numifbs=0; sudo modprobe sch_tbf; sudo modprobe sch_netem', check=False)
     sh('sudo ip link add ifb9 type ifb && sudo ip link set ifb9 up')
-    sh(f'sudo tc qdisc add dev {dev} handle ffff: ingress')
-    sh(f'sudo tc filter add dev {dev} parent ffff: protocol ip u32 match ip sport 443 0xffff '
+    sh(f'sudo tc qdisc add dev {dev} clsact', check=False)  # the runner may have one already
+    sh(f'sudo tc filter add dev {dev} ingress pref 1 protocol ip u32 match ip sport 443 0xffff '
        'action mirred egress redirect dev ifb9')
     sh(f'sudo tc qdisc add dev ifb9 root {spec}')
     print(sh('tc qdisc show dev ifb9'))
@@ -81,6 +81,12 @@ def shape(spec):
 
 def rate(mbit):
     return f'tbf rate {mbit}mbit burst {max(64, mbit * 2)}kb latency 60ms' if mbit else None
+
+
+def speed_check(mbit):
+    text = sh('curl -fsSL -r 0-%d -o /dev/null -w "%%{speed_download}" https://github.com/edufelip/ashnazg/releases/download/v0.3.1/'
+              'ashnazg-microvm-v0.3.1-linux-aarch64.tar.xz' % (min(mbit, 200) * 1000000))
+    note({'suite': SUITE, 'arm': 'link-check', 'code': 0, 'mbit': mbit, 'phases': {'curl_mbit_per_s': float(text) * 8 / 1e6}})
 
 
 def rotate(arms, count):
@@ -116,6 +122,7 @@ def rates_suite(mbit):
     arms = [('base', 'base', {}), ('new-liblzma+thread+nosync', 'new', {'P_HASHTHREAD': '1', 'P_NOGUESTSYNC': '1'}),
             ('all', 'new', ALL)]
     shape(rate(mbit))
+    speed_check(mbit)
     for arm, build, switches in rotate(arms, counts[mbit]):
         acquire(arm, build, switches, mbit=mbit)
     shape(None)
@@ -124,7 +131,7 @@ def rates_suite(mbit):
 def window_suite():
     url = ('https://github.com/edufelip/ashnazg/releases/download/v0.3.1/ashnazg-microvm-v0.3.1-linux-aarch64.tar.xz')
     arms = [('base', {}), ('adaptive', {'P_ADAPTIVE': '1'}), ('window16', {'P_WINDOW16': '1'}), ('curl', None)]
-    for delay in (0, 50, 150):
+    for delay in (50, 150):
         shape(f'netem delay {delay}ms limit 200000' if delay else None)
         for arm, switches in rotate(arms, 5):
             if switches is None:
@@ -158,9 +165,13 @@ int fsync(int fd){struct stat s;fstat(fd,&s);if(s.st_size>100000000&&s.st_size<1
             thread.join()
 
 
-def faults_suite():
+def cut_suite():
+    faults_suite(True)
+
+
+def faults_suite(cut_only=False):
     # Two processes, one empty cache. The second must wait, then reuse.
-    for _ in range(3):
+    for _ in range(0 if cut_only else 3):
         shared = pathlib.Path(tempfile.mkdtemp(dir=WORK)); (shared / 'r').mkdir(mode=0o700)
         threads = [threading.Thread(target=acquire, args=(f'pair-{i}',), kwargs={'root': shared, 'keep': True}) for i in range(2)]
         for thread in threads:
@@ -169,7 +180,7 @@ def faults_suite():
             thread.join()
         shutil.rmtree(shared)
     # Little disk space.
-    for mib in (150, 1500, 4300, 4700):
+    for mib in () if cut_only else (150, 1500, 4300, 4700):
         for arm, build, switches in (('disk-base', 'base', {}), ('disk-all', 'new', ALL)):
             image, mount = WORK / 'disk.img', WORK / 'mnt'
             mount.mkdir(exist_ok=True)
@@ -221,6 +232,6 @@ try:
         rates_suite(int(SUITE[5:]))
     else:
         {'extract': extract_suite, 'parts': parts_suite, 'window': window_suite, 'stale': stale_suite,
-         'faults': faults_suite}[SUITE]()
+         'faults': faults_suite, 'cut': cut_suite}[SUITE]()
 finally:
     summary()

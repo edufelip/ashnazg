@@ -8,8 +8,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: measure-runtime
-  cancel-in-progress: true
+  group: measure-runtime-${{ github.sha }}
+  cancel-in-progress: false
 
 env:
   BIN: ${{ github.workspace }}/bin
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -64,13 +64,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        suite: [extract, parts, rate-10, rate-100, rate-1000, window, stale, faults]
-        include:
-          - {os: ubuntu-24.04-arm, suite: extract}
-          - {os: ubuntu-24.04-arm, suite: parts}
-          - {os: macos-latest, suite: extract}
-          - {os: macos-latest, suite: parts}
-          - {os: macos-latest, suite: mac}
+        suite: [rate-10, rate-100, rate-1000, window, cut]  # the others ran on the first commit
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -106,9 +100,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, suite: boot}
-          - {os: ubuntu-24.04-arm, suite: boot}
-          - {os: ubuntu-24.04-arm, suite: pull}
           - {os: ubuntu-24.04-arm, suite: deadline-10}
           - {os: ubuntu-24.04-arm, suite: deadline-25}
     steps:
