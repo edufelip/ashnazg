@@ -292,6 +292,17 @@ class FailureTimelineTests(unittest.TestCase):
         self.assertEqual(tl_login["outcome"], "passed")
         self.assertIsNone(tl_login["first_discrepancy"])
 
+        # Whatever another planned case did, it is its own result.
+        for others in ([], [{"id": "search", "status": "skipped"}], [{"id": "search", "status": "passed", "attempt": 1}] * 2,
+                       [{"id": "search", "status": "failed", "attempt": 1}, {"id": "search", "status": "passed", "attempt": 2}]):
+            imported = evaluate_external({
+                "schema": 1, "runner": "detox", "run_id": "r1", "expected_cases": ["login", "search"], "exit_code": 0,
+                "cleanup": "verified", "report_records": [{"id": "login", "status": "passed"}, *others]})
+            self.assertNotEqual(imported["outcome"], "passed")
+            with self.subTest(others=others):
+                report = evaluate({"schema": 1, "imported_results": imported, "identity": tl_login["identity"]})
+                self.assertEqual((report["outcome"], report["discrepancies"]), ("passed", []))
+
         with self.assertRaisesRegex(ValueError, "mixed attempt"):
             evaluate({
                 "schema": 1,

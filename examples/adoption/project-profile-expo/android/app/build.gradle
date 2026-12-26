@@ -1,0 +1,23 @@
+apply plugin: "com.android.application"
+
+// applicationId "com.example.comment" is not a declaration.
+def note = 'applicationIdSuffix ".text" is not a declaration either.'
+
+android {
+    namespace "com.example.fieldnotes"
+    compileSdk 35
+    defaultConfig {
+        applicationId "com.example.fieldnotes"
+        minSdk 24
+    }
+    flavorDimensions "channel"
+    productFlavors {
+        preview {
+            dimension "channel"
+            applicationIdSuffix ".preview"
+        }
+        shop {
+            dimension "channel"
+        }
+    }
+}

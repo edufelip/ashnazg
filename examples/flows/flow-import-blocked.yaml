@@ -1,0 +1,13 @@
+appId: org.example.parcels
+---
+- tapOn:
+    id: "parcel_add"
+- runScript: seed-parcels.js
+- tapOn:
+    id: "parcel_save"
+- extendedWaitUntil:
+    visible:
+        id: "parcel_status"
+    timeout: 30000
+- assertVisible:
+    id: "parcel_status"

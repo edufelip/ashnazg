@@ -2,6 +2,7 @@
 //! Drive the actual CLI and MCP transports against an owned recording guest.
 use serde_json::{Value, json};
 use std::{
+    net::SocketAddr,
     process::Stdio,
     sync::{Arc, Mutex},
     time::Duration,
@@ -9,7 +10,7 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
-    process::Command,
+    process::{Child, Command},
     time::{sleep, timeout},
 };
 
@@ -330,21 +331,45 @@ async fn body(response: reqwest::Response) -> Value {
     serde_json::from_str(payload.trim()).unwrap()
 }
 
+/// Reads the address that the server logs once it listens, then keeps draining
+/// its log so that a full pipe cannot stop it.
+async fn listening_address(child: &mut Child) -> SocketAddr {
+    let mut log = BufReader::new(child.stderr.take().unwrap()).lines();
+    let mut seen = String::new();
+    let addr = timeout(WAIT, async {
+        while let Some(line) = log.next_line().await.unwrap() {
+            if line.contains("MCP Streamable HTTP listening") {
+                let field = line
+                    .split_whitespace()
+                    .find_map(|word| word.strip_prefix("address="));
+                return field.unwrap().parse().unwrap();
+            }
+            seen.push_str(&line);
+            seen.push('\n');
+        }
+        panic!("MCP stopped before it listened: {seen}");
+    })
+    .await
+    .unwrap();
+    tokio::spawn(async move { while let Ok(Some(_)) = log.next_line().await {} });
+    addr
+}
+
 #[tokio::test]
 async fn http_denies_cross_app_actions_and_unverified_links() {
     let mut fixture = Fixture::new("fixture", &["tap"], false).await;
-    let addr = TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    // The server picks the port itself, so no other test can take it first.
     let mut child = fixture
         .mcp
         .env("ASHNAZG_HTTP_TOKEN", "http-secret")
-        .args(["--http", &addr.to_string()])
+        .env("RUST_LOG", "ashnazg::mcp=info")
+        .env("NO_COLOR", "1")
+        .args(["--http", "127.0.0.1:0"])
         .stdout(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let addr = listening_address(&mut child).await;
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(WAIT)
