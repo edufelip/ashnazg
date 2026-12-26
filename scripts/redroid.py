@@ -328,8 +328,11 @@ def holds_pinned_image(inspect_raw: str, image: str, architecture: str) -> bool:
     """
     try:
         found, = json.loads(inspect_raw)
+        digests = found["RepoDigests"]
         return (re.fullmatch(r"[a-z0-9./-]+@sha256:[0-9a-f]{64}", image) is not None
-                and image in found["RepoDigests"]
+                and isinstance(digests, list)
+                and all(isinstance(digest, str) for digest in digests)
+                and image in digests
                 and (found["Os"], found["Architecture"]) == ("linux", architecture))
     except (ValueError, KeyError, TypeError):
         return False
