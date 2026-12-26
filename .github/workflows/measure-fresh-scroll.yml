@@ -19,8 +19,9 @@ env:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
-        part: [agent, fixtures, late]
+        part: [agent, fixtures, late-1.0.5, late-1.2.1, late-1.4.3, late-1.7.6, late-1.9.4, late-debug]
     name: build ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -79,14 +80,14 @@ jobs:
           git checkout -q "$LIMITED" -- fixtures/compose
           python3 scripts/ci_gradle.py --workdir fixtures -- :compose:assembleDebug
           cp fixtures/compose/build/outputs/apk/debug/compose-debug.apk out/compose-pr.apk
-      - if: matrix.part == 'late'
+      - if: startsWith(matrix.part, 'late-')
+        env:
+          PART: ${{ matrix.part }}
         run: |
-          for v in 1.0.5 1.2.1 1.4.3 1.7.6 1.9.4; do
-            fixtures/gradlew -p measure/late -q "-PcomposeVersion=$v" :lateapp:assembleRelease || { echo "::warning::Compose $v did not build"; continue; }
-            cp measure/late/lateapp/build/outputs/apk/release/lateapp-release.apk "out/late-$v.apk"
-          done
-          fixtures/gradlew -p measure/late -q :lateapp:assembleDebug && cp measure/late/lateapp/build/outputs/apk/debug/lateapp-debug.apk out/late-debug.apk
-          ls out
+          set -eu
+          v=${PART#late-}
+          if [ "$v" = debug ]; then fixtures/gradlew -p measure/late :lateapp:assembleDebug; else fixtures/gradlew -p measure/late "-PcomposeVersion=$v" :lateapp:assembleRelease; fi
+          cp measure/late/lateapp/build/outputs/apk/*/lateapp-*.apk "out/$PART.apk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: measure-build-${{ matrix.part }}
@@ -96,6 +97,7 @@ jobs:
   measure:
     name: ${{ matrix.suite }}
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
