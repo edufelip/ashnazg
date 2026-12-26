@@ -34,43 +34,9 @@ The accepted iOS record is a qualification-compatible observation with:
   `assertions`/`actions`/`checkpoints` list of `{id, status}` objects; and
 - optional strict `tree` and `frame` evidence.
 
-The legacy x86Sim qualifier's `visible_targets` and lifecycle `stages` are not
+Visible targets and lifecycle stages alone are not
 assertion receipts. A record containing only those fields is reported as
 `blocked`, even if its qualification flag is true.
-
-## Producing an iOS action receipt from an x86Sim trial
-
-The built-in signed-out x86Sim profiles write a `result.json` and a matching
-`journey-evidence.json`, but their rows use legacy `tap_id` target names rather
-than the shared flow step IDs. The offline adapter maps one already-completed
-trial to the shared contract only when every row matches the explicitly
-supplied schema-1 iOS flow in order, operation, target, name, status, and
-bounded observation details:
-
-```bash
-python3 -m scripts.experience.ios_observation \
-  /path/to/x86sim-trial-directory \
-  --flow examples/flows/profile-housegains.json \
-  > /path/to/ios-record.json
-```
-
-The command is read-only. It does not start x86Sim, inspect a live session, or
-write into the trial directory. `compare-retained` can also receive the trial
-directory directly with `--flow`; the loader invokes the same adapter in
-memory. It requires the profile's bundle and executable hashes, exact
-`result.json`/`journey-evidence.json` agreement, all shared steps, and ordered
-`test_ready` → `flow_done` → `stopped` → `cleaned` stages. A missing, truncated,
-reordered, or target-mismatched row is rejected; no action is inferred from
-`visible_targets` or a lifecycle summary. Non-passing rows are retained as
-non-passing and cannot qualify a comparison.
-
-The adapter currently covers the signed-out profile action set (`assert_visible`
-and `tap`) and validates optional legacy absence, text, and retained PNG rows;
-unsupported flow operations are rejected. The resulting action receipt proves
-the shared action IDs and statuses, not a semantic tree. A real matched
-Android+iOS comparison still needs an independently retained iOS tree and,
-for visual comparison, a retained frame whose bytes are rechecked by the
-comparison loader.
 
 ## Report semantics
 

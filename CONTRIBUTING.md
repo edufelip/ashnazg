@@ -16,7 +16,7 @@ Ashnazg's primary control path is an authenticated Android UiAutomation agent.
   and notarization.
 - The macOS iOS fixture and external-app bridge are separate experimental
   macOS-only paths that require Xcode and an installed simulator runtime.
-- `linux-sim`/`x86sim` on Linux x86_64, the ReDroid pool, and HWC image work are
+- The ReDroid pool and HWC image work are
   opt-in experimental or host-dependent paths. They require their own runtime,
   host admission, and evidence. They do not establish general iOS, Android, or
   app compatibility.
@@ -91,9 +91,8 @@ For platform-specific changes, also use the documented checks.
 - `swift test --package-path platform/macos` for the Apple Silicon helper.
 - the `xcodebuild` commands in `platform/ios/README.md` for the macOS iOS
   fixture.
-- the explicitly authorized, private setup in `research/x86sim/` for the Linux
-  iOS experiment. Do not add runtimes, apps, credentials, or device data to
-  this repository.
+
+Keep runtimes, apps, credentials and device data out of this repository.
 
 ## Device ownership and cleanup
 

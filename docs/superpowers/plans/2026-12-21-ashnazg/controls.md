@@ -34,7 +34,7 @@ Out of scope
 - Display governance in `pool.md`.
 - Any VM, device, display, release, receipt or external research work.
 
-Commit boundaries follow the latest repository style with `fix(android)` or `fix(x86sim)` prefixes. The current branch has no ticket number, so the plan does not invent one. Each task below is one revertible commit and touches only its listed files. Roll back a task by reverting its recorded commit hash, then rerun the legacy contract checks.
+Commit boundaries follow the latest repository style with `fix(android)` prefixes. The current branch has no ticket number, so the plan does not invent one. Each task below is one revertible commit and touches only its listed files. Roll back a task by reverting its recorded commit hash, then rerun the legacy contract checks.
 
 ## Shared contract decisions
 

@@ -1,11 +1,11 @@
 # Ashnazg wave verification · 21 December 2026
 
-[All 80 acceptance checks](audit.md) · [Implementation plan](../../superpowers/plans/2026-12-21-ashnazg.md) · [Reproduction guide](../../parallel-testing.md)
+[Public acceptance checks](audit.md) · [Implementation plan](../../superpowers/plans/2026-12-21-ashnazg.md) · [Reproduction guide](../../parallel-testing.md)
 
 The release decision is **limited to dedicated Android fixture testing**. Two API 35 x86_64 emulators ran the same checkout concurrently. The [register](audit.md) identifies open work in every wave. Automatic backend selection, platform parity and throughput improvements have no qualification from these results.
 
-The audit covers **80 items in seven waves**. The [per-item register](audit.md)
-records 24 live observations, 23 bounded checks, 25 partial results, five
+The audit covers **77 public items in seven waves**. The [per-item register](audit.md)
+records 24 live observations, 23 bounded checks, 23 partial results, four
 blocked items and three deliberate deferrals. Read the scope of each row
 before relying on a result. The [checks after the review fixes](review-fixes.json)
 cover one and two guests on the CLI built from this source. The
@@ -24,7 +24,7 @@ has a separate eight-case run, 33 RPC checks, 21 MCP checks and seven images.
 | 1 | Delayed input rejection, dropped replies, guest marker isolation, socket isolation and signed ABI comparison | Exercise guest recovery, full reset persistence and disjoint private Binderfs instances. Calibrate admission. |
 | 2 | Concurrent owners, separate Metro builds and mocks, worker progress during cold startup and service process accounting | Measure matched workloads, warm pools and iOS status on real targets. |
 | 3 | Android framework ladder through Expo and Meer, cold and snapshot starts, crash recording and replay checks | Complete hosted runtime comparisons, live session continuity and guest recovery. |
-| 4 | Failure localization, fresh replays, compatibility checks and isolated iOS startup attempts | Demonstrate real pool erase, reacquisition, recovery and signed app cache reuse. |
+| 4 | Failure localization, fresh replays and compatibility checks | Verify recovery on real devices. |
 | 5 | Simulated handoff, profile matrix, viewer traffic samples, comparison and recovered selection miss | Verify interactive use, native map movement, service-backed scenarios, viewer traffic savings and matched fleet costs. |
 | 6 | Screen graph, failure minimization and retained platform comparison checks | Compare matching observations from both platforms and revisit runtime ownership only for a measured recurring gap. |
 
@@ -262,7 +262,6 @@ only once. No change was made to the original Meer source or installation.
 - The separate [coverage recovery](coverage-recovery.json) added the missed case to a new path map and mandatory smoke list. The next shadow audit of the same complete run selected both relevant cases and missed none. This remains advisory.
 - The capacity deadline returned exit 2 without touching a fixture. The original coordinator classified this run as an infrastructure error. The revised verifier calls the same unassigned manifest incomplete. Both verdicts are retained. A later successful run has a separate ID.
 - An earlier React Native run exposed an inset and selector issue. A scoped-button trial exposed Android's automatic capitalization. The fixture now preserves case. Control checks require the two identical labels before attempting a tap. One must remain after the scoped action.
-- The [pinned Linux iOS preflight](x86sim-preflight.json) verified version and command spelling. Earlier [quiet-host checks](../../../research/x86sim/ROLLOUT.md) repeatedly held admission while CI workers were active. An [eventual admitted attempt](ios-pool-attempts.json) had zero active CI workers, one-minute load of 6.06 and 19,355,816 KiB available. The runtime first needed to write a LaunchAngels template. A private writable copy reached the next step, where Darling could not create a user namespace. The stock engine also failed its namespace preflight in the isolated environment. The host policy and shared pool were unchanged. No new allocation, erase, reacquisition, second member or signed-out iOS journey was verified. Historical runs retain their original scope.
 - [Mock checkpoints](checkpoint.json) used two concurrent CLI processes with the same pinned Home screen and visible counter. The original stayed at zero when branches wrote one and two. A wrong generation produced no branch. The [reproduction steps](../../experience.md#branch-a-mock-checkpoint) concern synthetic data only.
 - [Platform comparison](../../platform-comparison.md) requires matching case, flow and action identities and distinguishes behavior, semantics and pixels. An older iOS report without action receipts cannot establish a match.
 - No private Binderfs launcher or qualified ReDroid image was available for a live reset, restore, quarantine or HWC trial. Display governance remains off by default. No qualifying Apple Silicon APKSim host or same-host comparison with the independent implementation was available. The [runtime ownership decision](../../research/owned-runtime-decision.md) keeps the proposed runtime deferred.
@@ -288,7 +287,6 @@ cargo test --locked --release
 make android-quality
 make framework-fixtures
 make hermes-fixture
-python3 -B -m unittest discover -s research/x86sim -p 'test*.py'
 git diff --check
 ```
 
@@ -297,7 +295,6 @@ git diff --check
 - The [previous build checks](isolation-quality.json) passed all 984 Python tests, including nine admission process tests. A previous run skipped eight of those tests under memory pressure. The complete rerun had zero skips. All 98 Android debug unit tests passed, along with lint and debug assembly. Rust formatting and Clippy with warnings denied also passed.
 - The [earlier build checks](quality.json) passed 910 Python tests without skips. Seven admission tests also passed independently against the release binary. Android passed 95 debug unit tests, lint and assembly. The Compose, React Native and standalone Hermes APKs built successfully.
 - On that build the default Rust tests passed 421 checks in each of debug and release. The five opt-in systemd checks passed separately, including owner death during startup and cleanup of a detached helper. A separate stress check repeated four overlapping launches 75 times per build profile across creation masks `0000`, `0022` and `0077`. Each trial held 12 distinct live sockets and tested the surviving owners after one drain.
-- The Linux iOS research suite ran 377 tests. Five historical checks initially skipped without the original logs. Both historical test classes passed on a separate run with those logs mounted read-only and `X86SIM_TRIAL_ROOT` set. The archived comparison audits also recomputed 40 timing and memory endpoints and eight boot identities, and checked the four archived agent-session runs.
 - The pool boundary test requested zero ready members, verified an authenticated grant through the embedded Python worker and read the resulting idle state in Rust. This checks process arguments, state format and ownership without starting ReDroid.
 
 ### Live Android reproduction

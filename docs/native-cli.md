@@ -44,27 +44,3 @@ python3 scripts/native_cli_acceptance.py --candidate-dir "$CANDIDATE" \
 ```
 
 Prepublication qualification uses an explicitly staged verified cache as described in [runtime acquisition](runtime-acquisition.md). Public cold acquisition later requires a fresh home without staging. Fake-process tests qualify the driver only; actual VM and public acquisition receipts are separate evidence.
-
-## Linux iOS Simulator backend (`linux-sim`)
-
-`ashnazg linux-sim` drives the [Linux/iOS Simulator research backend](../research/ios-sim-linux/REPORT.md) from a Linux/x86_64 host. Every verb is argv-only; no shell string is ever built. The host gate is strict: any other OS or architecture is refused before any script runs.
-
-The backend checkout is found at `research/ios-sim-linux` by default. Set `--root DIR` or `ASHNAZG_LINUX_IOS_ROOT` to point at another checkout; a missing `p2/run-sim.sh`, `p2/sim-ctl.sh` or `p2/live-display/ctl.py` is reported by name.
-
-Each session runs as a transient systemd user service. The host needs a working systemd user manager, cgroup v2, `systemd-run` with `--expand-environment=no`, and Python 3 with pidfd support. The managed service is required for startup.
-
-Ashnazg stores the service name, canonical backend root and readiness in `$XDG_STATE_HOME/ashnazg/linux-sim/session.json` (default `~/.local/state/ashnazg/linux-sim/session.json`). The adjacent `session.pid` is diagnostic. The next `start` recovers interrupted or drained sessions, preserves a ready running session, and refuses to proceed if a legacy PID is ambiguous or untracked simulator files remain. If cleanup cannot be proved, the command fails and retains the session state.
-
-After a crash, the bundled backend’s ownership marker lets Ashnazg move leftover session files and the disposable device clone into private `.ashnazg-quarantine-*` directories alongside them. This requires a drained service and the exclusive Darling lock. Older backends without this marker require manual inspection of any leftover files.
-
-Sessions labeled `ci-canary-*` are tied to the calling shell. Other SSH sessions are tied to the SSH session leader. Regular local sessions continue after `start` returns.
-
-- `start [--app PATH] [--no-app] [--inspector] [--metal-guard] [--label L] [--port N] [--timeout S]` waits for simulator readiness and confirms a successful app launch when applicable. The timeout defaults to 900 seconds and the port to 8765. `--inspector` enables the UIKit accessibility bridge for `tree`, `tap-id` and `tap-text`. `--metal-guard` lets an app survive a host without Metal. The backend uses its probe app by default.
-- `stop` stops the recorded service and clears the session state after verifying the service has stopped and its cgroup has drained.
-- `status` prints the live session descriptor and framebuffer age.
-- `install APP` and `reset APP` act on the warm session through `p2/sim-ctl.sh`, skipping the cold boot: `install` reinstalls and relaunches, `reset` also wipes the app's data container first.
-- `screenshot PATH` writes a PNG of the current framebuffer.
-- `tap X Y`, `swipe X1 Y1 X2 Y2 [--ms N]`, `tap-id ID`, `tap-text TEXT` and `type TEXT` inject input. Points are validated against the 402x874 point screen; swipes accept 1..=60000 ms; `type` accepts printable ASCII plus `\n` and `\t`.
-- `tree` prints the guest's real UIKit accessibility tree as JSON.
-
-Unit tests cover host gating, root discovery, label and coordinate validation, argv construction and session state handling. Run the isolated lifecycle tests with `cargo test --locked --test cli_bootstrap linux_sim -- --include-ignored`. They require a working systemd user manager and use disposable backends only.

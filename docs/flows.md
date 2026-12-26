@@ -10,8 +10,7 @@ or `timeout_ms`.
 
 The Android fixture IDs used by the checked-in smoke are the IDs exported by
 `agent-android/fixture`: `frame_marker`, `increment`, `input`, and `password`.
-The profile matrix below preserves the existing iOS IDs from
-`research/x86sim/app_profiles.py`; Android profile evidence is intentionally
+The profile matrix lists iOS selectors. Android profile evidence is intentionally
 unqualified until a verified Android tree supplies those IDs.
 
 ## Fixture counter smoke

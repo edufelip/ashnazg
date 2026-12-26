@@ -6,7 +6,7 @@
 
 **Architecture:** Rust is the canonical lease authority. It writes private metadata under one owner-only state root and returns a non-secret handle containing an opaque `session_id`, a positive `generation`, `owner_id`, `backend`, `mode`, `expires_at` and actual bound endpoints. Swift, Linux and Python backends consume that handle and must check the fence before and after every operation.
 
-**Tech Stack:** Rust 2024 with Tokio, Clap, serde, descriptor-relative filesystem checks and loopback `TcpListener`. Swift with Darwin sockets and Virtualization.framework. Python 3 with `fcntl`, process groups, cgroups where available and the existing x86Sim and Linux simulator adapters.
+**Tech Stack:** Rust 2024 with Tokio, Clap, serde, descriptor-relative filesystem checks and loopback `TcpListener`. Swift with Darwin sockets and Virtualization.framework. Python 3 with `fcntl`, process groups, cgroups where available.
 
 ---
 
@@ -25,17 +25,10 @@ This plan is the sessions slice of the [main Ashnazg plan](../2026-12-21-ashnazg
 | `platform/macos/Sources/AshnazgVM/Runtime.swift` | Bind loopback relays atomically, read the actual socket ports and publish those values in the receipt and credential |
 | `platform/macos/Sources/AshnazgVM/AgentSession.swift` | Keep credentials private and reset only the current session credential |
 | `platform/macos/Tests/AshnazgVMTests/NativeSessionTests.swift` | Test automatic ports, actual endpoint readback, credential reset and foreign sentinel preservation |
-| `src/linux_sim.rs` | Pass the lease fence to the Linux simulator adapter and publish the descriptor's actual endpoints |
-| `src/linux_sim/owner.py` and `src/linux_sim/unit.rs` | Bind process ownership to the lease and make drain and cleanup fence-aware |
-| `research/ios-sim-linux/p2/run-sim.sh` | Use session roots, stop trusting a preflight port probe and persist actual viewer and inspector endpoints |
-| `research/ios-sim-linux/p2/live-display/viewer.py` | Bind port zero atomically and print the kernel-selected endpoint |
-| `research/ios-sim-linux/p2/test-run-sim-stop.sh` | Exercise endpoint publication and targeted cleanup with a foreign sentinel |
 | `scripts/dev_session.py`, `scripts/redroid.py` and `scripts/harness.py` | Consume lease roots and actual ADB or agent forwarding endpoints without rebinding a foreign mapping |
 | `scripts/dev_app.py` | Scope Metro, mock and ADB reverse data to the lease and remove only mappings created by that lease |
 | `scripts/session_data.py` | Store session data under the lease root with the existing contract and identity checks |
 | `fixtures/reactnative/metro.config.js` | Use the lease-specific Metro cache root when the fixture is used as a development server |
-| `research/x86sim/session.py`, `research/x86sim/trial.py` and `research/x86sim/test_session.py` | Require a Rust fence for every operation and isolate app data, bundle identity and process cleanup |
-| `research/x86sim/mock-auth.sh` | Use the lease's mock root and actual mock endpoint and leave no cross-session synthetic data |
 
 ## Shared setup for I02 and I01
 
@@ -479,75 +472,14 @@ Run `git add platform/macos/Sources/AshnazgVM/Runtime.swift platform/macos/Sourc
 
 If rollback is needed, use a targeted revert of the recorded task revision. Do not keep a helper running while reverting this task.
 
-#### Task 5 Bind Linux endpoints atomically and publish them through Rust
+#### Task 5 Publish the actual Android endpoints
 
-**Files:**
-- Modify `src/session.rs`
-- Modify `src/linux_sim.rs`
-- Modify `research/ios-sim-linux/p2/run-sim.sh`
-- Modify `research/ios-sim-linux/p2/live-display/viewer.py`
-- Modify `research/ios-sim-linux/p2/test-run-sim-stop.sh`
-- Modify `scripts/redroid.py`
-- Modify `scripts/harness.py`
-
-- [ ] **Step 1 Add failing Python and Rust endpoint tests**
-
-```python
-import unittest
-
-class ViewerEndpointTests(unittest.TestCase):
-    def test_viewer_port_zero_reports_bound_port(self):
-        server = viewer.make_server("127.0.0.1", 0, self.shm, self.pipe)
-        try:
-            self.assertGreater(server.server_port, 1023)
-            self.assertLessEqual(server.server_port, 65535)
-        finally:
-            server.server_close()
-```
-
-```rust
-#[test]
-fn published_endpoints_replace_requested_auto_ports() {
-    let root = tempfile::tempdir().unwrap();
-    let authority = LeaseAuthority::for_test(root.path());
-    let lease = authority.acquire(test_request()).unwrap();
-    let published = authority
-        .publish_endpoints(
-            &lease.fence,
-            vec![BoundEndpoint { name: "viewer".into(), address: "127.0.0.1:43127".into() }],
-        )
-        .unwrap();
-    assert_eq!(published.endpoints[0].address, "127.0.0.1:43127");
-}
-```
-
-- [ ] **Step 2 Run the tests and verify the old preflight behavior is exposed**
-
-Run `python3 -B -m unittest discover -s research/ios-sim-linux/p2/live-display -p 'test_live_display.py' -v` and `cargo test --locked --offline --test session published_endpoints_replace_requested_auto_ports`.
-
-Expected result is a Python failure if the server reports the requested port instead of `server.server_port`, or a Rust failure if endpoint publication is not implemented.
-
-- [ ] **Step 3 Remove check-then-bind races**
-
-In `viewer.py`, construct `ThreadingHTTPServer((host, port), Handler)`, read `server.server_address`, and print the actual port. In `run-sim.sh`, pass `--port 0` for automatic selection, parse the ready line, assign the parsed value to `PORT`, and write it into `session.env` only after the viewer is listening. Never use `ss` as proof that a future bind will succeed.
-
-In `scripts/redroid.py`, request a Docker published port with `127.0.0.1::5555`, wait for the owned container, read `docker port <owned-name> 5555/tcp`, and set the receipt serial to the returned `127.0.0.1:<actual>` endpoint. In `scripts/harness.py`, retain the existing `adb forward --no-rebind tcp:0 tcp:7777` path and make the returned port the only `agent_addr` value. In `src/linux_sim.rs`, read `PORT` and `INSPECTOR_PORT` from the owned descriptor and call `publish_endpoints` with those actual values.
+In `scripts/redroid.py`, request a Docker published port with `127.0.0.1::5555`, wait for the owned container, read `docker port <owned-name> 5555/tcp`, and set the receipt serial to the returned `127.0.0.1:<actual>` endpoint. In `scripts/harness.py`, retain the existing `adb forward --no-rebind tcp:0 tcp:7777` path and make the returned port the only `agent_addr` value.
 
 The authority rejects duplicate endpoint names, non-loopback addresses and ports outside `1024..=65535`. The backend keeps listeners alive until the session is published. A bind failure closes only listeners held by that lease and leaves the requested endpoint field unchanged.
 
-- [ ] **Step 4 Run the isolated adapter tests**
-
-Run `python3 -B -m unittest discover -s research/ios-sim-linux/p2/live-display -p 'test_live_display.py' -v`, `bash research/ios-sim-linux/p2/test-run-sim-stop.sh`, and `cargo test --locked --offline --test cli_bootstrap linux_sim`.
-
-Expected result is a passing Python viewer suite, a passing cleanup fixture, and a Linux simulator suite that records the actual port instead of the requested default. Keep ignored systemd tests separate for a host with a user manager, delegated cgroups and pidfd support.
-
-- [ ] **Step 5 Commit atomic endpoint publication**
-
-Run `git add src/session.rs src/linux_sim.rs research/ios-sim-linux/p2/run-sim.sh research/ios-sim-linux/p2/live-display/viewer.py research/ios-sim-linux/p2/live-display/test_live_display.py research/ios-sim-linux/p2/test-run-sim-stop.sh scripts/redroid.py scripts/harness.py && git commit -m "feat(session): allocate and publish Linux endpoints"`.
-
-If rollback is needed, use a targeted revert of the recorded task revision. Re-run the viewer test and expect the old fixed-port behavior to fail before proceeding.
-
 <a id="i04"></a>
+
 ### I04 Private roots, credential reset and sentinel isolation
 
 #### Task 6 Make root and credential ownership explicit
@@ -558,7 +490,6 @@ If rollback is needed, use a targeted revert of the recorded task revision. Re-r
 - Modify `src/native_session.rs`
 - Modify `platform/macos/Sources/AshnazgVM/AgentSession.swift`
 - Modify `scripts/session_data.py`
-- Modify `research/x86sim/session.py`
 - Modify `rust-tests/session.rs`
 - Modify `platform/macos/Tests/AshnazgVMTests/NativeSessionTests.swift`
 
@@ -614,13 +545,13 @@ pub fn cleanup_target(&self, fence: &LeaseFence, target: CleanupTarget) -> anyho
 
 - [ ] **Step 4 Run Rust, Swift and Python isolation tests**
 
-Run `cargo test --locked --offline --test session targeted_cleanup_removes_owned_credential_but_preserves_foreign_sentinel`, `swift test --package-path platform/macos --filter NativeSessionTests.testOwnedCredentialResetPreservesReplacement`, and `python3 -B -m unittest discover -s research/x86sim -p 'test_session.py' -v`.
+Run the session cleanup tests and verify the foreign sentinel survives.
 
 Expected result is a passing test in each suite. A replacement credential or an unrelated sentinel must remain untouched and must make cleanup fail closed.
 
 - [ ] **Step 5 Commit private-root ownership**
 
-Run `git add src/session.rs src/session_credentials.rs src/native_session.rs platform/macos/Sources/AshnazgVM/AgentSession.swift platform/macos/Tests/AshnazgVMTests/NativeSessionTests.swift scripts/session_data.py research/x86sim/session.py rust-tests/session.rs && git commit -m "feat(session): fence private roots and credentials"`.
+Commit the credential and private-root changes with their tests.
 
 If rollback is needed, use a targeted revert of the recorded task revision. Preserve any observed replacement credential when reverting and do not run cleanup against a live backend.
 
@@ -632,10 +563,6 @@ If rollback is needed, use a targeted revert of the recorded task revision. Pres
 **Files:**
 - Modify `src/session.rs`
 - Modify `src/main.rs`
-- Modify `src/linux_sim.rs`
-- Modify `src/x86sim.rs`
-- Modify `research/x86sim/session.py`
-- Modify `research/x86sim/test_session.py`
 - Modify `rust-tests/session.rs`
 
 - [ ] **Step 1 Write the stale delayed action test**
@@ -686,7 +613,7 @@ impl OperationGuard {
 
 Derive `Copy` for the operation enum. Hold a per-lease dispatch permit from the final check through submission. Revocation blocks new permits and waits for admitted calls to end or be contained before returning the worker. Never hold the global registry lock across I/O. Simulate a pause between pre-check and submission, revoke the generation and verify zero late frames. Simulate a pause after submission and require an uncertain terminal result and no replay. Use the original owned channel for the Python child or pass a scoped proof by inherited descriptor. A standalone assertion on public labels cannot authorize a side effect.
 
-Wrap every Rust backend action with `begin_operation` and call `check` immediately before the child spawn, ADB command, simulator command, input write, screenshot write, app install, app reset, endpoint publication and cleanup. `src/main.rs` requires fence arguments for `session renew`, `session drain`, `session cleanup` and `run --execute` attachments. `research/x86sim/session.py` calls the Rust binary with `session assert` before `start`, `install`, `launch`, `tap`, `swipe`, `type`, `key`, `openurl`, `screenshot`, `tree` and `stop`, then calls it again after each command returns.
+Call `begin_operation` before each backend action. Check the generation immediately before dispatch and before publishing results.
 
 ```python
 def fence_check(binary, fence, operation):
@@ -704,13 +631,13 @@ The Python adapter never treats a successful child exit as proof that the lease 
 
 - [ ] **Step 4 Run stale and operation coverage tests**
 
-Run `cargo test --locked --offline --test session delayed_action_cannot_run_after_generation_changes`, `cargo test --locked --offline --test cli_bootstrap session_fence_rejects_stale_linux_sim_action`, and `python3 -B -m unittest discover -s research/x86sim -p 'test_session.py' -v`.
+Run `cargo test --locked --offline --test session delayed_action_cannot_run_after_generation_changes`.
 
-Expected result is a passing Rust stale-generation test, a passing fake Linux simulator test and a Python test showing that a delayed input is not replayed after the authority changes generation.
+The stale generation must be refused before dispatch.
 
 - [ ] **Step 5 Commit the generation fence**
 
-Run `git add src/session.rs src/main.rs src/linux_sim.rs src/x86sim.rs rust-tests/session.rs research/x86sim/session.py research/x86sim/test_session.py && git commit -m "feat(session): fence delayed backend operations"`.
+Commit the operation guard and regression tests together.
 
 If rollback is needed, use a targeted revert of the recorded task revision. Do not run the rollback against a live simulator because the old adapters would not understand the new fence arguments.
 
@@ -726,9 +653,6 @@ If rollback is needed, use a targeted revert of the recorded task revision. Do n
 - Modify `scripts/redroid.py`
 - Modify `scripts/session_data.py`
 - Modify `fixtures/reactnative/metro.config.js`
-- Modify `research/x86sim/mock-auth.sh`
-- Modify `research/x86sim/session.py`
-- Modify `research/x86sim/test_session.py`
 
 - [ ] **Step 1 Write the isolation test**
 
@@ -750,8 +674,6 @@ class MockSessionIsolationTests(unittest.TestCase):
 ```
 
 - [ ] **Step 2 Run the test and verify shared data is still possible**
-
-Run `python3 -B -m unittest discover -s research/x86sim -p 'test_session.py' -v`.
 
 Expected result is a failure until every server, cache, reverse manifest and app staging path is derived from the lease root.
 
@@ -786,17 +708,15 @@ module.exports = mergeConfig(config, process.env.ASHNAZG_METRO_CACHE ? {
 } : {});
 ```
 
-`research/x86sim/mock-auth.sh` stages the app and mock server below `mock/`, requests a listener port from the server with port zero, reads the server's actual ready endpoint, and stores only the endpoint and synthetic-data epoch in the lease receipt. The server and app bundle must carry the same `session_id` epoch. `research/x86sim/session.py` verifies the declared bundle ID before install and launch and refuses to operate if the installed bundle identity differs. No mock credential is placed in lease metadata or a CLI handle.
-
 - [ ] **Step 4 Run development isolation tests**
 
-Run `python3 -B -m unittest discover -s research/x86sim -p 'test_session.py' -v`, `python3 -B -m unittest discover -s tests -p 'test_dev_app.py' -v`, and `cargo test --locked --offline --test session run_plan_rejects_bundle_identity_mismatch`.
+Run the development-session isolation tests and check the lease identity in each receipt.
 
 Expected result is passing tests for distinct Metro, mock and reverse roots, no-rebind reverse setup, bundle mismatch refusal and app identity validation before install.
 
 - [ ] **Step 5 Commit development data isolation**
 
-Run `git add src/session.rs scripts/dev_app.py scripts/dev_session.py scripts/redroid.py scripts/session_data.py fixtures/reactnative/metro.config.js research/x86sim/mock-auth.sh research/x86sim/session.py research/x86sim/test_session.py && git commit -m "feat(session): isolate development data and app identity"`.
+Commit the session data changes and isolation tests.
 
 If rollback is needed, use a targeted revert of the recorded task revision. Remove only the new lease-specific test roots after the rollback and retain any existing user data.
 
@@ -808,10 +728,6 @@ If rollback is needed, use a targeted revert of the recorded task revision. Remo
 **Files:**
 - Modify `src/session.rs`
 - Modify `src/main.rs`
-- Modify `src/linux_sim/owner.py`
-- Modify `src/linux_sim/unit.rs`
-- Modify `research/x86sim/session.py`
-- Modify `research/x86sim/test_lifecycle.py`
 - Modify `rust-tests/session.rs`
 
 - [ ] **Step 1 Write active-owner and abandoned-owner tests**
@@ -864,17 +780,17 @@ pub fn recover_abandoned(&self, session_id: &str, new_owner_id: &str)
 }
 ```
 
-On Linux, `owner_binding` includes PID, `/proc/<pid>/stat` start time and the owned cgroup path. On macOS, it includes PID and process start time from `proc_pidinfo`. A reused PID never satisfies the binding. `linux_sim::unit` must report a drained cgroup before recovery. `owner.py` and `research/x86sim/session.py` must report an owned marker plus process identity and never adopt a path based only on a name. If drain or identity proof fails, recovery leaves the record and all data in place.
+Validate the owner process identity before reclaiming any expired lease. Preserve unrelated processes and data.
 
 - [ ] **Step 4 Run recovery and lifecycle tests**
 
-Run `cargo test --locked --offline --test session recovery_requires_expiry_and_dead_owner`, `python3 -B -m unittest discover -s research/x86sim -p 'test_lifecycle.py' -v`, and `cargo test --locked --offline --test cli_bootstrap linux_sim`.
+Run `cargo test --locked --offline --test session recovery_requires_expiry_and_dead_owner`.
 
-Expected result is a passing dead-owner recovery test, a passing Python lifecycle fixture and a Linux simulator recovery suite that refuses an active owner and an unverified leftover.
+Recovery requires both expiration and proof that the owner is gone.
 
 - [ ] **Step 5 Commit abandoned lease recovery**
 
-Run `git add src/session.rs src/main.rs src/linux_sim/owner.py src/linux_sim/unit.rs research/x86sim/session.py research/x86sim/test_lifecycle.py rust-tests/session.rs && git commit -m "feat(session): recover only proven abandoned leases"`.
+Commit the recovery implementation and tests together.
 
 If rollback is needed, use a targeted revert of the recorded task revision. If recovery was tested with a fake owner, reap that child before reverting. Do not delete a retained lease root as part of rollback.
 
@@ -886,8 +802,6 @@ If rollback is needed, use a targeted revert of the recorded task revision. If r
 **Files:**
 - Modify `src/main.rs`
 - Modify `src/session.rs`
-- Modify `src/linux_sim.rs`
-- Modify `src/x86sim.rs`
 - Create `rust-tests/session_cli.rs`
 - Modify `Cargo.toml`
 
@@ -960,7 +874,7 @@ Expected result is all session and existing lifecycle tests passing, formatting 
 
 - [ ] **Step 5 Commit the command surface**
 
-Run `git add src/main.rs src/session.rs src/linux_sim.rs src/x86sim.rs rust-tests/session_cli.rs Cargo.toml Cargo.lock && git commit -m "feat(session): add explicit lease lifecycle CLI"`.
+Commit the session CLI and its tests together.
 
 If rollback is needed, use a targeted revert of the recorded task revision. Before rollback, run `ashnazg session drain` on every fixture lease and verify `status` reports no active child. Never use rollback as a reason to remove a user-selected state root.
 
@@ -968,6 +882,6 @@ If rollback is needed, use a targeted revert of the recorded task revision. Befo
 
 Start with the I02 authority, then finish I01 offline routing once I27 and I33 are available. Implement I03 before backend startup work because the endpoint fields in the handle must be actual bound addresses. Implement I04 before any reset or cleanup path. Implement I05 before exposing delayed operations. Implement I06 after the fence is stable because Metro, mock, reverse mappings and app bundles need the same session epoch. Implement I07 after process bindings and drain are available. Implement I08 last so the CLI cannot expose a partial lifecycle.
 
-The offline doctor has no lease. A live Android backend in [android.md](android.md) must call `assert_current`, bind or report its actual ADB and agent endpoints, and return its runtime and API identity. The warm worker pool in [pool.md](pool.md) must retain one `SessionHandle` per worker and call `authorize_pool` before checkout and return. [controls.md](controls.md) must use `OperationGuard` for input, install, screenshot, log and shutdown. [scheduler.md](scheduler.md) must renew before expiry and drain on cancellation. [evidence.md](evidence.md) must record session ID, generation, owner ID, backend, mode, client kind, endpoint names and safe identities without secrets. [experience.md](experience.md) must render the I01 explanation and safe status output. [ios.md](ios.md) must consume the Swift and Linux endpoint publication contract described in I03.
+The offline doctor has no lease. Live Android operations must validate the lease before dispatch and publication.
 
 No live devices, VMs, simulators, app servers, network downloads or credential files are part of this implementation slice. Acceptance against real backends belongs to the evidence plan after these fixture and adapter tests pass.

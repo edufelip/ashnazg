@@ -5,10 +5,7 @@ import unittest
 from scripts.session_status import (
     StatusError,
     normalize_status,
-    observe_x86sim_session,
     produce_android_status,
-    produce_x86sim_session_status,
-    produce_x86sim_status,
     serialize_status,
 )
 
@@ -22,7 +19,7 @@ def status(**changes):
         "session_id": "opaque-session",
         "generation": 1,
         "owner_id": "runner",
-        "backend": "x86sim",
+        "backend": "apple-sim",
         "mode": "fresh",
         "readiness": {"state": "unknown"},
         "reserve": {"admitted": False},
@@ -78,100 +75,29 @@ class SessionStatusContractTests(unittest.TestCase):
         with self.assertRaises(StatusError):
             normalize_status(candidate)
 
-    def test_real_backend_producers_preserve_observed_readiness_and_cleanup(self):
+    def test_android_producer_preserve_observed_readiness_and_cleanup(self):
         lease = {"session_id": "opaque-session", "generation": 1, "owner_id": "runner", "mode": "pool"}
-        x86 = produce_x86sim_status(
-            lease,
-            host={"state": "ready", "target": "pool-1"},
-            reserve={"admitted": True},
-            cleanup={"state": "unknown"},
-        )
-        self.assertEqual(x86["backend"], "x86sim")
-        self.assertEqual(x86["readiness"]["observed_target"], "pool-1")
         android = produce_android_status(
             {**lease, "mode": "retained"},
             agent={"state": "ready", "target": "android-1"},
             reserve={"admitted": True},
             cleanup={"state": "pending"},
         )
-        self.assertIn(android["backend"], {"adb", "avd", "redroid", "android-vm"})
+        self.assertEqual(android["backend"], "adb")
+        self.assertEqual(android["readiness"]["observed_target"], "android-1")
+        self.assertEqual(android["cleanup"]["state"], "pending")
 
     def test_producers_do_not_claim_ready_without_observed_target(self):
         lease = {"session_id": "opaque-session", "generation": 1, "owner_id": "runner", "mode": "pool"}
         with self.assertRaises(StatusError):
-            produce_x86sim_status(lease, host={"state": "ready"}, reserve={"admitted": True}, cleanup={"state": "unknown"})
+            produce_android_status(lease, agent={"state": "ready"}, reserve={"admitted": True}, cleanup={"state": "unknown"})
 
     def test_flow_done_without_cleanup_stays_unknown(self):
         lease = {"session_id": "opaque-session", "generation": 1, "owner_id": "runner", "mode": "pool"}
-        status = produce_x86sim_status(
+        status = produce_android_status(
             lease,
-            host={"state": "ready", "target": "pool-1"},
+            agent={"state": "ready", "target": "pool-1"},
             reserve={"admitted": True},
             cleanup={"flow_done": True},
         )
         self.assertEqual(status["cleanup"]["state"], "unknown")
-
-    def test_x86sim_session_requires_tree_target_before_claiming_ready(self):
-        session = {
-            "name": "ax1234",
-            "state": "running",
-            "home": True,
-            "responsive": True,
-            "input": "ready",
-            "backboardd": True,
-        }
-        self.assertEqual(observe_x86sim_session(session), {"state": "degraded"})
-        tree = {
-            "schema": 1,
-            "phone": "ax1234",
-            "elements": [{"app": "com.example.app", "id": "login-guest-cta", "frame": [1, 2, 30, 40]}],
-        }
-        observed = observe_x86sim_session(session, tree=tree, target="login-guest-cta", bundle_id="com.example.app")
-        self.assertEqual(observed, {"state": "ready", "target": "login-guest-cta"})
-
-    def test_x86sim_session_rejects_mismatched_phone_and_duplicate_visible_target(self):
-        session = {
-            "name": "ax1234",
-            "state": "running",
-            "home": True,
-            "responsive": True,
-            "input": "ready",
-            "backboardd": True,
-        }
-        with self.assertRaises(StatusError):
-            observe_x86sim_session(
-                session,
-                tree={"phone": "ax9999", "elements": []},
-                target="login-guest-cta",
-            )
-        duplicate = {
-            "phone": "ax1234",
-            "elements": [
-                {"id": "login-guest-cta", "frame": [1, 2, 30, 40]},
-                {"id": "login-guest-cta", "frame": [5, 6, 30, 40]},
-            ],
-        }
-        self.assertEqual(
-            observe_x86sim_session(session, tree=duplicate, target="login-guest-cta"),
-            {"state": "degraded"},
-        )
-
-    def test_x86sim_session_producer_keeps_cleanup_and_reserve_evidence_explicit(self):
-        value = produce_x86sim_session_status(
-            {"session_id": "opaque-session", "generation": 2, "owner_id": "runner", "mode": "interactive"},
-            session={
-                "name": "ax1234",
-                "state": "running",
-                "home": True,
-                "responsive": True,
-                "input": "ready",
-                "backboardd": True,
-            },
-            tree={"phone": "ax1234", "elements": [{"id": "login-guest-cta", "frame": [0, 0, 10, 10]}]},
-            target="login-guest-cta",
-            reserve={"admitted": True, "available_bytes": 1234},
-            cleanup={"flow_done": True},
-        )
-        self.assertEqual(value["readiness"]["state"], "ready")
-        self.assertEqual(value["reserve"]["available_bytes"], 1234)
-        self.assertEqual(value["cleanup"]["state"], "unknown")

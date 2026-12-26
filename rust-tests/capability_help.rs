@@ -315,7 +315,7 @@ fn commands_packaged_in_v040_are_not_labelled_source_only() {
         // Shipping a command is not evidence that it qualified on this host.
         assert_eq!(row.qualification, QualificationStatus::Unknown);
     }
-    for row in report(&["linux-sim", "pool", "up", "x86sim"]).commands {
+    for row in report(&["pool", "up"]).commands {
         assert_eq!(row.maturity, Maturity::Experimental, "{}", row.path);
     }
     // A command added after this release must not inherit the released label.

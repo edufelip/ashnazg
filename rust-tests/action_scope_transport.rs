@@ -427,16 +427,17 @@ async fn http_denies_cross_app_actions_and_unverified_links() {
     child.kill().await.unwrap();
 }
 
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn alternate_provider_cannot_ignore_lease_flags() {
     let mut fixture = Fixture::new("read-only", &[], false).await;
-    let output = timeout(WAIT, fixture.mcp.args(["--linux-ios-root", "."]).output())
+    let output = timeout(WAIT, fixture.mcp.arg("--ios-fixture").output())
         .await
         .unwrap()
         .unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot be combined"));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("only available for the Android provider")
+    );
     assert!(fixture.methods().is_empty());
 }
 

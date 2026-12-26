@@ -49,8 +49,6 @@ pub enum Backend {
     #[value(name = "aglose-apksim")]
     #[serde(rename = "aglose-apksim")]
     AgloseApkSim,
-    X86sim,
-    Darling,
     #[value(name = "apple-sim")]
     #[serde(rename = "apple-sim")]
     AppleSim,
@@ -1535,10 +1533,7 @@ pub struct SessionBundleVerifyArgs {
     pub observed_bundle_id: String,
 }
 
-/// Optional lease attachment for the generic MCP command.  The Linux iOS
-/// entrypoint retains its existing unprefixed flags; these prefixed flags are
-/// deliberately distinct so attaching an Android MCP client cannot change the
-/// legacy Linux iOS command shape.
+/// Optional lease attachment for the Android MCP provider.
 #[derive(Clone, Debug, Default, Args)]
 pub struct McpLeaseArgs {
     #[arg(id = "lease_session_id", long = "lease-session-id", value_name = "ID")]

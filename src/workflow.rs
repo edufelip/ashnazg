@@ -35,7 +35,6 @@ fn sources() -> Value {
         "experience/screen_graph",
         "explore_android",
         "frontier",
-        "ios_cache_policy",
         "native_audit",
         "notes_service",
         "process_restore",
@@ -60,7 +59,6 @@ fn sources() -> Value {
         "workflows/routing",
         "workflows/visual",
         "workflows/warm",
-        "x86sim_pool_probe",
     );
     files
 }

@@ -1,8 +1,8 @@
-# Sources for the 128 plans
+# Sources for the 127 plans
 
 [All plans](README.md) · [Research and decisions](RESEARCH.md)
 
-The 85 sources below informed the December 22, 2026 research. Each entry links back to the plans that use it. Confirm platform requirements against the current source when implementing.
+The 84 sources below informed the December 22, 2026 research. Each entry links back to the plans that use it. Confirm platform requirements against the current source when implementing.
 
 ## aglose · apksim
 
@@ -164,7 +164,7 @@ Used in [P02](p-ios/P02-widget-timeline.md).
 
 [Apple · Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) — Execution and distribution terms for Apple software.
 
-Used in [M06](m-runtimes/M06-apple-worker.md), [M07](m-runtimes/M07-ios-research.md).
+Used in [M06](m-runtimes/M06-apple-worker.md).
 
 ## Apple · XCTest attachments
 
@@ -501,12 +501,6 @@ Used in [D08](d-development/D08-edit-runner.md), [L02](l-interfaces/L02-vscode-r
 [WireMock · stateful behavior](https://wiremock.org/docs/stateful-behaviour/) — Scenario states and transitions.
 
 Used in [B01](b-outcomes/B01-durable-result.md), [B03](b-outcomes/B03-role-witness.md), [B07](b-outcomes/B07-transient-privacy.md), [H02](h-resilience/H02-search-order.md), [H05](h-resilience/H05-fixture-clock.md), [H07](h-resilience/H07-web-context.md), [J05](j-native/J05-route-replay.md), [M05](m-runtimes/M05-dependency-sim.md), [O01](o-fixtures/O01-fixture-people.md), [O02](o-fixtures/O02-fixture-drift.md), [O03](o-fixtures/O03-synthetic-recipe.md).
-
-## x86Sim
-
-[x86Sim](https://github.com/x86sim/x86sim) — Upstream simulator translation project.
-
-Used in [M07](m-runtimes/M07-ios-research.md).
 
 ## τ-bench
 

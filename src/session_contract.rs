@@ -28,8 +28,6 @@ pub enum Backend {
     GoogleApkSim,
     #[serde(rename = "aglose-apksim")]
     AgloseApkSim,
-    X86sim,
-    Darling,
     #[serde(rename = "apple-sim")]
     AppleSim,
 }

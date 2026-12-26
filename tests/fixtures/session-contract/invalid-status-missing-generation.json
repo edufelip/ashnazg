@@ -2,7 +2,7 @@
   "schema": 1,
   "session_id": "opaque-session",
   "owner_id": "runner",
-  "backend": "x86sim",
+  "backend": "apple-sim",
   "mode": "fresh",
   "readiness": {"state": "unknown"},
   "reserve": {"admitted": false},

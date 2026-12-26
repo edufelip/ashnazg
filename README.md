@@ -109,9 +109,7 @@ and `app_install`. To expose Compose test tags as resource IDs, enable
 React Native test apps. The [100-task Android and iOS catalog](docs/workflow-devicepack.md)
 defines evaluation scenarios. Each device run requires its own evidence.
 
-The [macOS iOS Simulator probe](platform/ios/README.md) and
-[Linux iOS research](research/x86sim/README.md) are separate experiments
-that require an authorized Apple runtime and app.
+The [iOS Simulator probe](platform/ios/README.md) requires macOS, Xcode and an installed simulator runtime.
 
 ---
 

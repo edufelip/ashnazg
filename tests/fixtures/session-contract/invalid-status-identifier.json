@@ -3,7 +3,7 @@
   "session_id": "../foreign-session",
   "generation": 1,
   "owner_id": "runner",
-  "backend": "x86sim",
+  "backend": "apple-sim",
   "mode": "fresh",
   "readiness": {"state": "unknown"},
   "reserve": {"admitted": false},

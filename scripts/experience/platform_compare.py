@@ -34,7 +34,7 @@ _MAX_NODES = 4096
 _MAX_ASSERTIONS = 4096
 _KNOWN_ANDROID_SOURCES = frozenset({"android_suite_artifact", "android_suite", "android_runner"})
 _KNOWN_IOS_SOURCES = frozenset({
-    "ios_qualification_record", "ios_x86sim_qualification", "ios_independent_record",
+    "ios_qualification_record", "ios_independent_record",
     "ios_session_record",
 })
 
@@ -465,22 +465,6 @@ def load_ios_observation(source: str | Path, *, flow: Mapping[str, Any] | None =
     """Load an independent iOS qualification-compatible observation."""
 
     source_path = Path(source)
-    # x86Sim profile trials predate the shared comparison receipt.  Convert
-    # them only when the caller supplies the explicit schema-1 flow; a result
-    # summary by itself is never treated as an observation.
-    if source_path.is_dir() and not source_path.is_symlink():
-        has_trial_receipts = (source_path / "result.json").is_file() and (source_path / "journey-evidence.json").is_file()
-        if has_trial_receipts:
-            if flow is None:
-                raise ValueError("x86Sim iOS trials require an explicit comparison flow")
-            from .ios_observation import IosObservationError, produce_ios_observation
-            try:
-                result = produce_ios_observation(source_path, flow)
-            except IosObservationError as exc:
-                raise ValueError(str(exc)) from exc
-            result = _retained_record(result, platform="ios", source_kind="ios_x86sim_qualification", flow=flow)
-            result["_artifact_root"] = source_path
-            return result
     record_path, root = _find_ios_record(source_path)
     value, _ = _safe_json(record_path)
     if not isinstance(value, Mapping):

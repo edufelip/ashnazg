@@ -16,7 +16,7 @@ class MinimizeTests(unittest.TestCase):
         self.assertEqual(result["environment"], "disposable-mock")
 
     def test_minimizer_refuses_live_backend_and_nondeterminism(self):
-        case = {"environment": "linux-sim", "flow": {"steps": []}, "seed": 1}
+        case = {"environment": "emulator", "flow": {"steps": []}, "seed": 1}
         with self.assertRaisesRegex(ValueError, "disposable"):
             minimize_case(case, predicate=lambda _: True, max_runs=2)
         case = {"environment": "disposable-mock", "flow": {"steps": [{"id": "x"}]}, "seed": 1}

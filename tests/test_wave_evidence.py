@@ -93,9 +93,11 @@ class WaveEvidenceTests(unittest.TestCase):
         self.assertEqual(failure['outcome'], 'blocked')
         self.assertEqual(failure['independently_reconciled'], failure['oom_stops'])
 
-    def test_register_covers_each_original_id_in_the_planned_wave_once(self):
+    def test_register_covers_each_public_id_in_the_planned_wave_once(self):
         planned = re.findall(r"^\| \[(I\d\d)\]\(([^)]+)\) \| (\d) \|", (PLAN / "backlog.md").read_text(), re.M)
-        self.assertEqual(len(planned), 80)
+        # IDs stay stable when a workstream leaves the public register.
+        public_ids = {f"I{n:02d}" for n in range(1, 81)} - {"I66", "I68", "I70"}
+        self.assertCountEqual([row[0] for row in planned], public_ids)
         audit = (REPORT / "audit.md").read_text()
         observed = {}
         for number in range(7):

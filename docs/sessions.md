@@ -183,8 +183,7 @@ and are never swept by a blanket reconciliation.
 
 The legacy `ashnazg mcp` invocation remains unchanged. A generic external MCP
 server may opt into the same lease lifecycle with the prefixed attachment
-flags, which are intentionally distinct from the Linux iOS provider's existing
-flags:
+flags shown below.
 
 ~~~sh
 ashnazg mcp \

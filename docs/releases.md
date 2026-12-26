@@ -125,8 +125,7 @@ software, follow your organization's policy. Leave system protections enabled.
 ### Linux hosts
 
 Use the x86_64 Linux host ZIP with an external device. The Linux ARM64 guest
-archive runs inside the Apple Silicon VM. The ReDroid pool and iOS-on-Linux
-experiments have separate prerequisites in the source tree.
+archive runs inside the Apple Silicon VM. The ReDroid pool has separate prerequisites in the source tree.
 
 ## v0.4.0 source candidate
 

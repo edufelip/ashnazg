@@ -12,7 +12,6 @@ COMMANDS = {
     "spawn": ("fleet", "prepare an isolated worker"),
     "fleet": ("fleet", "run concurrent workers and collect receipts"),
     "route": ("routing", "choose an eligible runtime from measured evidence"),
-    "ios": ("routing", "probe iOS pool readiness and recovery"),
     "diagnose": ("diagnose", "locate a failure and inspect its cause"),
     "checkpoint": ("explore", "save disposable fixture state"),
     "fork": ("explore", "create an independent branch of a checkpoint"),

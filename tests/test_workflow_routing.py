@@ -7,17 +7,12 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-from scripts.workflows import routing
 from scripts.workflows.routing import (
-    X86SimTools,
     main,
     paired_shadow_check,
-    run_ios,
     select_runtime,
     summarize_reliability,
-    verify_ios_recovery,
 )
-from unittest.mock import patch
 
 
 SHA_A = "a" * 64
@@ -61,50 +56,6 @@ def _candidate(backend_id, cost_ms, *, shadow=None, **extra):
         "reset_verified": True,
         **extra,
     }
-
-
-def _ios_receipt(*, bad_recovery=False, two=False):
-    one_run = {
-        "reacquired": True,
-        "stale_handle_absent": not bad_recovery,
-        "marker_erased": True,
-        "cleanup": "verified",
-    }
-    receipt = {
-        "schema": 1,
-        "one": {
-            "attempts": 1,
-            "runs": [one_run],
-            "reacquired": True,
-            "cleanup": "verified",
-        },
-    }
-    if two:
-        receipt["two"] = {
-            "attempts": 1,
-            "runs": [{
-                "distinct": True,
-                "remaining_ready": not bad_recovery,
-                "cleanup": "verified",
-            }],
-            "distinct": True,
-            "remaining_ready": not bad_recovery,
-            "cleanup": "verified",
-        }
-    return receipt
-
-
-class FakeIosTools:
-    def __init__(self, receipt=None, error=None):
-        self.receipt = receipt if receipt is not None else _ios_receipt()
-        self.error = error
-        self.calls = []
-
-    def provision(self, config):
-        self.calls.append(dict(config))
-        if self.error is not None:
-            raise self.error
-        return self.receipt
 
 
 class WorkflowRoutingTests(unittest.TestCase):
@@ -298,181 +249,6 @@ class WorkflowRoutingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             summarize_reliability(2, 3)
 
-    def test_ios_is_blocked_without_explicit_live_opt_in(self):
-        tools = FakeIosTools()
-        result = run_ios({"allow_live_execution": True}, tools=tools, live=False)
-        self.assertEqual(result["live_execution"], "not_performed")
-        self.assertEqual(result["outcome"], "blocked")
-        self.assertEqual(tools.calls, [])
-
-        result = run_ios({"allow_live_execution": False}, tools=tools, live=True)
-        self.assertEqual(result["outcome"], "blocked")
-        self.assertEqual(tools.calls, [])
-
-    def test_ios_reports_verified_reset_recovery_and_pool_only_scope(self):
-        tools = FakeIosTools(_ios_receipt(two=True))
-        config = {
-            "allow_live_execution": True,
-            "cli": "/tmp/x86sim",
-            "upstream": "/tmp/x86sim-upstream",
-            "root": "/tmp/private-ios",
-            "count": 1,
-            "count_two": 1,
-            "expected_version": "0.13.1",
-            "host_reserve": {"admitted": True, "available_bytes": 8 * 1024**3, "required_bytes": 6 * 1024**3},
-            "reliability": {"attempts": 1000, "successful": 995},
-        }
-        result = run_ios(config, tools=tools, live=True, memory_reader=lambda: 8 * 1024**3)
-        self.assertEqual(result["live_execution"], "performed")
-        self.assertEqual(result["outcome"], "inconclusive")
-        self.assertEqual(result["qualification_scope"], "pool_only")
-        self.assertTrue(result["recovery"]["verified"])
-        self.assertFalse(result["reliability"]["target_met"])
-        self.assertEqual(len(tools.calls), 1)
-
-    def test_ios_never_passes_stale_handle_or_unready_sibling(self):
-        for receipt in (_ios_receipt(bad_recovery=True), _ios_receipt(two=True, bad_recovery=True)):
-            with self.subTest(receipt=receipt):
-                result = run_ios(
-                    {"allow_live_execution": True, "host_reserve": {"admitted": True, "available_bytes": 8 * 1024**3, "required_bytes": 6 * 1024**3}},
-                    tools=FakeIosTools(receipt),
-                    live=True,
-                    memory_reader=lambda: 8 * 1024**3,
-                )
-                self.assertFalse(result["recovery"]["verified"])
-                self.assertNotEqual(result["outcome"], "passed")
-
-    def test_ios_qualified_scope_still_requires_observed_reliability_target(self):
-        qualification = {
-            "mode": "fresh",
-            "cohort": {"id": "cohort-a", "app_sha256": "c" * 64, "ready_selector": "home-ready"},
-            "receipt": {
-                "mode": "fresh",
-                "cohort": "cohort-a",
-                "device": "device-1",
-                "app_sha256": "c" * 64,
-                "cleanup": "verified",
-                "cleanup_device_list_checked": True,
-                "device_empty_after": True,
-                "lifecycle": [{"event": "install"}, {"event": "ready", "selector": "home-ready"}],
-                "device_reused": False,
-                "device_existed_before": False,
-                "app_present_before": False,
-                "app_absent_after": True,
-            },
-        }
-        result = run_ios(
-            {
-                "allow_live_execution": True,
-                "qualification": qualification,
-                "host_reserve": {
-                    "admitted": True,
-                    "available_bytes": 8 * 1024**3,
-                    "required_bytes": 6 * 1024**3,
-                },
-            },
-            tools=FakeIosTools(),
-            live=True,
-            memory_reader=lambda: 8 * 1024**3,
-        )
-        self.assertEqual(result["qualification_scope"], "fresh_or_warm_qualified")
-        self.assertEqual(result["outcome"], "inconclusive")
-        self.assertIn("reliability_target_not_met", result["evidence_limits"])
-
-    def test_ios_requires_explicit_host_reserve_before_tool_call(self):
-        tools = FakeIosTools()
-        result = run_ios({"allow_live_execution": True}, tools=tools, live=True)
-        self.assertEqual(result["outcome"], "blocked")
-        self.assertIn("host_reserve_not_provided", result["evidence_limits"])
-        self.assertEqual(tools.calls, [])
-
-        reserve = {
-            "admitted": True,
-            "available_bytes": 64 * 1024**3,
-            "required_bytes": 6 * 1024**3,
-        }
-        with patch("scripts.workflows.routing._read_live_available_bytes", return_value=1 * 1024**3) as live_memory:
-            result = run_ios(
-                {"allow_live_execution": True, "host_reserve": reserve},
-                tools=tools,
-                live=True,
-            )
-        live_memory.assert_called_once_with()
-        self.assertEqual(result["outcome"], "blocked")
-        self.assertIn("live_host_memory_insufficient", result["evidence_limits"])
-        self.assertEqual(tools.calls, [])
-
-        result = run_ios(
-            {
-                "allow_live_execution": True,
-                "qualification": {"qualified": True},
-                "host_reserve": {
-                    "admitted": True,
-                    "available_bytes": 8 * 1024**3,
-                    "required_bytes": 6 * 1024**3,
-                },
-            },
-            tools=tools,
-            live=True,
-            memory_reader=lambda: 8 * 1024**3,
-        )
-        self.assertEqual(result["outcome"], "blocked")
-        self.assertIn("qualification_not_verified", result["evidence_limits"])
-        self.assertEqual(tools.calls, [])
-
-    def test_cgroup_memory_is_effective_across_ancestors_and_fails_closed(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            membership = root / "membership"
-            membership.write_text("0::/parent/leaf\n")
-            parent = root / "parent"
-            leaf = parent / "leaf"
-            leaf.mkdir(parents=True)
-            # Native cgroup v2 omits memory.max at the hierarchy root.
-            (parent / "memory.max").write_text("4096")
-            (parent / "memory.current").write_text("4000")
-            (leaf / "memory.max").write_text("max")
-            read = routing._read_cgroup_available_bytes
-            self.assertEqual(read(root, membership), (True, 96))
-            (leaf / "memory.max").write_text("2048")
-            self.assertEqual(read(root, membership), (True, None))
-            (leaf / "memory.current").write_text("2049")
-            self.assertEqual(read(root, membership), (True, 0))
-            (leaf / "memory.current").write_text("bad")
-            self.assertEqual(read(root, membership), (True, None))
-        with patch.object(routing, "_read_cgroup_available_bytes", return_value=(True, None)):
-            self.assertIsNone(routing._read_live_available_bytes())
-
-    def test_x86sim_adapter_reuses_help_attested_run_probe_signature(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            cli = root / "x86sim"
-            cli.write_text("#!/bin/sh\n", encoding="utf-8")
-            cli.chmod(0o700)
-            upstream = root / "upstream"
-            (upstream / "docs").mkdir(parents=True)
-            (upstream / "docs" / "USAGE.md").write_text("## Device pool\n", encoding="utf-8")
-            private_root = root / "private"
-            private_root.mkdir(mode=0o700)
-            config = {"cli": str(cli), "upstream": str(upstream), "root": str(private_root),
-                      "count": 1, "count_two": 2, "expected_version": "0.13.1"}
-            with patch("scripts.x86sim_pool_probe.documented_commands", return_value={"up": ["pool", "up"]}) as documented, \
-                 patch("scripts.x86sim_pool_probe.run_probe", return_value={"one": {"runs": []}}) as probe:
-                receipt = X86SimTools().provision(config)
-        self.assertEqual(receipt, {"schema": 1, "one": {"runs": []}})
-        documented.assert_called_once_with(upstream)
-        probe.assert_called_once_with(
-            cli, private_root, count=1, count_two=2,
-            documented={"up": ["pool", "up"]}, upstream=upstream, expected_version="0.13.1",
-        )
-
-    def test_recovery_requires_each_requested_probe(self):
-        receipt = _ios_receipt(two=True)
-        receipt["two"]["runs"][0]["remaining_ready"] = False
-        result = verify_ios_recovery(receipt, count=1, count_two=1)
-        self.assertFalse(result["verified"])
-        self.assertIn("two.remaining_ready", result["reasons"])
-
     def test_cli_route_is_offline_and_emits_one_json_object(self):
         payload = {
             "schema": 1,
@@ -490,18 +266,6 @@ class WorkflowRoutingTests(unittest.TestCase):
         self.assertEqual(code, 0)
         output = json.loads(stream.getvalue())
         self.assertEqual(output["selected_backend"], "safe-vm")
-
-    def test_cli_ios_without_live_is_explicitly_blocked(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "ios.json"
-            path.write_text(json.dumps({"allow_live_execution": True}), encoding="utf-8")
-            stream = StringIO()
-            with redirect_stdout(stream):
-                code = main(["ios", "--input", str(path)])
-        self.assertNotEqual(code, 0)
-        output = json.loads(stream.getvalue())
-        self.assertEqual(output["outcome"], "blocked")
-        self.assertEqual(output["live_execution"], "not_performed")
 
     def test_cli_rejects_malformed_input_with_bounded_error(self):
         with tempfile.TemporaryDirectory() as tmp:

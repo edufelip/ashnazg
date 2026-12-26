@@ -26,7 +26,7 @@ Reuse these interfaces where present. If one is missing, use a labeled fixture f
 Read these existing files in order. Paths below are relative to the repository root.
 
 - [`scripts/xcode_mcp_fixture.py`](../../scripts/xcode_mcp_fixture.py) · `exercise_fixture`, `observe_fixture`
-- [`scripts/experience/ios_observation.py`](../../scripts/experience/ios_observation.py) · `produce_ios_observation`
+- [`scripts/experience/platform_compare.py`](../../scripts/experience/platform_compare.py) · `load_ios_observation`
 - [`src/session_contract.rs`](../../src/session_contract.rs) · `SessionStatus`, `normalize_status`
 
 ## Input and expected result

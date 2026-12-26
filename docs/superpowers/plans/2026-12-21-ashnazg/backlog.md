@@ -4,7 +4,7 @@
 
 The [dated implementation audit](../../../evidence/2026-12-21-waves/audit.md) maps each ID to its current status, focused check and remaining work. The [verification record](../../../evidence/2026-12-21-waves/README.md) links the device receipts and negative controls.
 
-The numbers match the original 80 ideas. Follow the linked ID for implementation steps. Read the Needs column as prerequisite decisions or interfaces. For optional backends a recorded negative decision can satisfy a research dependency, never a functional test. A skipped dependency cannot unlock a feature that needs its behavior.
+The public register preserves original IDs. I66, I68 and I70 are reserved. Follow the linked ID for implementation steps. Read the Needs column as prerequisite decisions or interfaces. For optional backends a recorded negative decision can satisfy a research dependency, never a functional test. A skipped dependency cannot unlock a feature that needs its behavior.
 
 W is the earliest rollout wave. The two-letter estimate gives impact (H high, M medium) and effort (S small, M medium, L large). Effort is relative, including tests and documentation. Infrastructure qualification time is separate. Mark a row complete only after adding its evidence link or a dated decision to defer a conditional experiment.
 
@@ -17,8 +17,8 @@ Start with the leftmost group. An arrow separates groups that depend on earlier 
 | 0 | 8 | I02, I26, I33, I41, I67, I69 → I17 → I57 |
 | 1 | 14 | I03, I04, I05, I19, I22, I27, I28, I34, I48, I59 → I07, I12, I44 → I31 |
 | 2 | 18 | I01, I06, I08, I10, I23, I42, I47, I58, I60, I62 → I18, I20, I21, I25, I37, I61, I65 → I09 |
-| 3 | 16 | I11, I13, I15, I24, I29, I30, I38, I43, I45, I51, I52, I53, I68 → I14, I36, I46 |
-| 4 | 10 | I16, I35, I39, I49, I54, I63, I66, I70, I75 → I40 |
+| 3 | 15 | I11, I13, I15, I24, I29, I30, I38, I43, I45, I51, I52, I53 → I14, I36, I46 |
+| 4 | 8 | I16, I35, I39, I49, I54, I63, I75 → I40 |
 | 5 | 11 | I32, I50, I55, I56, I64, I71, I72, I73, I74, I76, I77 |
 | 6 | 3 | I78, I79, I80 |
 
@@ -126,18 +126,15 @@ Start with the leftmost group. An arrow separates groups that depend on earlier 
 | [I63](evidence.md#i63) | 4 | I07, I13, I18, I23, I62 | HM | Inject interruption and recovery faults | Failed reset or stale reply cannot affect another session. |
 | [I64](evidence.md#i64) | 5 | I58, I62, I63 | MM | Audit change-based case selection | A missed regression restores full mode and adds a case. |
 
-## iOS on Linux
+## Cross-platform evidence
 
 | ID | W | Needs | Estimate | Deliverable | Acceptance check |
 |---|---|---|---|---|---|
 | [I65](ios.md#i65) | 2 | I08, I26, I67 | MS | Unify platform session status | Both status reports include owner, build, readiness, reserve and cleanup. |
-| [I66](ios.md#i66) | 4 | I07, I19, I23, I65, I67 | HM | Evaluate the pinned x86Sim pool privately | Erase, reacquire and verify one member before attempting two. |
 | [I67](ios.md#i67) | 0 | — | HS | Keep interactive reuse out of qualification | A warm or pooled result cannot enter a fresh-device cohort. |
-| [I68](ios.md#i68) | 3 | I05, I26, I65, I69 | HM | Bridge Linux iOS controls into MCP | A signed-out flow passes by selector with explicit unsupported errors. |
 | [I69](ios.md#i69) | 0 | — | MM | Define portable flow intent | Platform-specific selectors preserve the same assertion IDs. |
-| [I70](ios.md#i70) | 4 | I04, I67 | HM | Share verified immutable artifacts | JS-only change reuses a base. Native change refuses it. |
-| [I71](ios.md#i71) | 5 | I58, I68, I69 | HM | Prove actual map movement | Static and blank controls fail. Landmarks move after a verified pan. |
-| [I72](ios.md#i72) | 5 | I36, I67, I68, I69 | MM | Extend signed-out profiles across platforms | Each app keeps separate assertions, builds and qualification history. |
+| [I71](ios.md#i71) | 5 | I58, I69 | HM | Prove actual map movement | Static and blank controls fail. Landmarks move after a verified pan. |
+| [I72](ios.md#i72) | 5 | I36, I67, I69 | MM | Extend signed-out profiles across platforms | Each app keeps separate assertions, builds and qualification history. |
 
 ## Exploratory work
 
@@ -149,5 +146,5 @@ Start with the leftmost group. An arrow separates groups that depend on earlier 
 | [I76](experience.md#i76) | 5 | I11, I54, I75 | HM | Branch from a verified checkpoint | Two paths share a starting assertion and no writes. |
 | [I77](experience.md#i77) | 5 | I54, I69 | MM | Map observed screen transitions | A loop is deduplicated and unvisited actions retain provenance. |
 | [I78](experience.md#i78) | 6 | I52, I54, I75, I77 | HM | Minimize reproducible failures | A shorter clean-state replay preserves the original failure signature. |
-| [I79](experience.md#i79) | 6 | I55, I56, I68, I69 | MM | Compare behavior across platforms | A missing action fails while approved layout differences pass. |
+| [I79](experience.md#i79) | 6 | I55, I56, I69 | MM | Compare behavior across platforms | A missing action fails while approved layout differences pass. |
 | [I80](../2026-12-21-ashnazg.md#i80) | 6 | I29, I30, I32, I39, I40, I58, I61 | HL | Decide whether to build an owned runtime | Require a recurring uncovered workload and a bounded prototype beating the best eligible approach. |

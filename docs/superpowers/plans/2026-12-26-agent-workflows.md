@@ -6,7 +6,7 @@
 
 **Architecture:** Extend the existing Rust CLI with an isolated Python entry point. Share implementations with the source checkout and retain existing runtime admission and evidence boundaries.
 
-**Tech Stack:** Rust, clap, Python 3.10+ standard library, Android, ReDroid, x86Sim and optional local model processes.
+**Tech Stack:** Rust, clap, Python 3.10+ standard library, Android, ReDroid and optional local model processes.
 
 ---
 
@@ -17,7 +17,7 @@ Each link specifies the files, algorithms, tests and operational acceptance crit
 1. [Onboard a project and retest edits (#7, #4)](2026-12-26-agent-workflows/developer.md). Start from a clean project, review generated configuration before execution, run one check, edit a JS file, then invalidate Fast Refresh. Time discovery to first verified result and edit to current result separately.
 2. [Establish the agent baseline (#10)](2026-12-26-agent-workflows/benchmark.md). Freeze tasks and expectations before comparing agents. Retain failures in the denominator and separate the decision maker from the scorer.
 3. [Provision environments and schedule workers (#1, #6)](2026-12-26-agent-workflows/fleet.md). Test one worker before concurrent ones. Check separation of state, progress and cleanup on success, failure and interruption before increasing density.
-4. [Select an eligible runtime and recover iOS workers (#2, #5)](2026-12-26-agent-workflows/routing.md). Compare matched workloads and hosts. Respect iOS admission gates independently of performance and retain failed attempts.
+4. [Select an eligible runtime (#2)](2026-12-26-agent-workflows/routing.md). Compare matched workloads and hosts.
 5. [Find the first failing action (#3)](2026-12-26-agent-workflows/diagnose.md). Reconcile failing observations with control data and local source evidence. Test known causes and missing evidence separately.
 6. [Branch state, explore and replay (#8, #9)](2026-12-26-agent-workflows/explore.md). Compare each branch to a clean replay. Exercise ambiguous and irreversible operations before enabling broader exploration.
 
@@ -59,7 +59,6 @@ The six plans describe the intended implementation and the larger qualification 
 | 2. Routing | Matched shadow outcomes, controls and backend qualification constrain cost selection. | Show 50% savings with zero false passes on matched real workloads. |
 | 3. Diagnosis | Replay curated evidence and rank causes with optional local Git history. | Measure top-cause accuracy against held-out incidents. |
 | 4. Edit loop | Simulate edits mid-build and test stale refresh fallback. | Measure verified save-to-screen latency on a running app. |
-| 5. Linux iOS | Validate admission, probe receipts, reliability calculations and refusal paths. | Run x86Sim recovery with host reserve and count at least 995 successful attempts per 1,000. |
 | 6. Parallel agents | Eight local processes overlapped on distinct ports, then released their resources. The mobile path delegates to the Android suite. | Run eight actual React Native jobs and verify their devices, bundles and cleanup. |
 | 7. Onboarding | Generate project configuration and execute a separately reviewed check. | Time fresh projects through the first verified mobile result. |
 | 8. Branching | Fork disposable fixture state and replay a planted failure. | Measure reproduction over the supported case set. No device memory snapshots are claimed. |

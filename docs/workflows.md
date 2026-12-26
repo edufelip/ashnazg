@@ -60,14 +60,13 @@ Follow [ReDroid pool setup](redroid-pool.md) first. Use a fresh, dedicated activ
 
 A confirmed acquisition is followed by release even if the job fails. Exit 0 means the job passed and the pool confirmed release. Exit 1 means the job failed with verified release. Exit 2 means the result is inconclusive. In particular, if acquisition was interrupted or its result is uncertain, inspect the lease and pool before retrying. Use the owning pool's recovery procedure for any remaining slot. Do not reuse the lease for another job.
 
-## Runtime selection and iOS recovery
+## Runtime selection
 
 ```sh
 "$bin" workflow route --input "$p/routing.json"
-"$bin" workflow ios --input "$p/routing-ios.json"
 ```
 
-The first command ranks the eligible candidates in a local evidence file. Inspect rejection reasons alongside the selected cost. This is a recommendation. A live launch still needs the [runtime gate](android-routing.md). The iOS example intentionally returns blocked with exit 2. To probe a private Linux installation, follow [x86Sim pool requirements](x86sim-pool.md), supply fresh host admission data, a reviewed executable, upstream checkout and a fresh private root. Opt in through the configuration and `--live`. Preserve the pool receipts and check stale-handle rejection, marker erasure and teardown. A pool probe cannot qualify an app or replace consecutive fresh trials.
+The command ranks eligible candidates using local evidence and reports why it rejected others. A live launch still needs the [runtime gate](android-routing.md).
 
 ## Branching, exploration and diagnosis
 

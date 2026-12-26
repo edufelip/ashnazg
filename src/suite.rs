@@ -67,9 +67,9 @@ pub fn run(args: TestArgs) -> Result<()> {
     ensure!((1..=64).contains(&workers), "expected 1 through 64 workers");
     ensure!(
         args.plan || args.platform == "android",
-        "live iOS execution requires the separate qualification harness"
+        "live iOS execution requires a macOS simulator bridge"
     );
-    let mut inputs = json!({"backend":if args.platform=="android"{"adb"}else{"x86sim"},
+    let mut inputs = json!({"backend":if args.platform=="android"{"adb"}else{"apple-sim"},
                           "mode":if args.platform=="android"{"relaunch"}else{"fresh"}});
     if let (Some(api), Some(abi)) = (args.api, args.abi) {
         ensure!(

@@ -1,6 +1,6 @@
 # Ashnazg · What should a mobile agent have to prove?
 
-[All 128 implementation plans](README.md) · [Annotated sources](SOURCES.md)
+[Implementation plans](README.md) · [Annotated sources](SOURCES.md)
 
 **Research and product decisions · 22 December 2026 · Second discovery round**
 
@@ -156,7 +156,6 @@ This synthetic example illustrates a proposed output format.
 | Google Android CLI APKSim | Downstream tooling documents a host-process route. [Ashnazg’s adapter](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/docs/android-apksim.md) remains experimental. Test trusted builds separately. [Callstack · APKSim adapter](https://agent-device.dev/docs/commands) | Compatibility and host-execution risk. The downstream description is not a Google support guarantee |
 | Independent aglose/apksim | Investigate trusted UI-only workloads when supported. The project lists a single process, host ABI constraints, missing Play services and simulated peripherals. [aglose · apksim](https://github.com/aglose/apksim) | Disqualify affected cases. Unsupported process behavior cannot establish app fidelity |
 | Apple-hosted simulator and physical iOS | Use XCTests and their attachments on an authorized Mac first. Add hardware for required services. [Apple · XCTest attachments](https://developer.apple.com/documentation/xctest/adding-attachments-to-tests-activities-and-issues) [Sentry · XcodeBuildMCP](https://blog.sentry.io/sentry-acquires-xcodebuildmcp/) | Signing, build compatibility and a real host. Validate a release-like app independently of fixtures |
-| Linux iOS research | The upstream [x86Sim](https://github.com/x86sim/x86sim) project describes translation. Apple restricts its software to Apple-branded products running macOS under the [Apple · Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) | Do not make that path a distributed default or ship Apple assets. Confirm applicable permissions with qualified advice before any new experiment |
 | Owned engine | Defer. An app-level deterministic service simulator is the smaller, testable ownership opportunity | OS APIs, graphics, native libraries, app compatibility, licensing, support and continuous upstream drift multiply the maintenance burden |
 
 Keep [I80’s existing rule](https://github.com/edufelip/ashnazg/blob/bc93a8c94dc8c1dd868a5aebb06a5fe17269a5bc/docs/research/owned-runtime-decision.md). Document a repeated gap in two maintained apps on both lightweight options. Check alternatives and name a maintainer. Only then consider one subsystem, one fixture, one app workload and up to ten engineer-days outside production. Require **at least 1.25× the best eligible verified journeys per occupied host-hour**, identical assertions, no false passes and no isolation failures. This is a proposed acceptance threshold from the repository. No speedup was established here.

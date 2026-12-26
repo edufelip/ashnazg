@@ -1,4 +1,4 @@
-# Audit of all 80 planned improvements
+# Implementation audit of public work
 
 This is the 2026-12-21 implementation audit for the [original register](../../superpowers/plans/2026-12-21-ashnazg/backlog.md). See the [verification record](README.md) for commands, evidence files, controls and omissions. Each ID links to the planned acceptance criteria. A focused check links to representative code or tests. It can cover only part of a proposed experiment.
 
@@ -9,8 +9,8 @@ This is the 2026-12-21 implementation audit for the [original register](../../su
 | [Wave 0](#wave-0) | 8 | 3 | 4 | 1 | 0 | 0 |
 | [Wave 1](#wave-1) | 14 | 4 | 5 | 4 | 1 | 0 |
 | [Wave 2](#wave-2) | 18 | 6 | 6 | 4 | 2 | 0 |
-| [Wave 3](#wave-3) | 16 | 6 | 3 | 6 | 1 | 0 |
-| [Wave 4](#wave-4) | 10 | 2 | 1 | 5 | 1 | 1 |
+| [Wave 3](#wave-3) | 15 | 6 | 3 | 5 | 1 | 0 |
+| [Wave 4](#wave-4) | 8 | 2 | 1 | 4 | 0 | 1 |
 | [Wave 5](#wave-5) | 11 | 3 | 3 | 4 | 0 | 1 |
 | [Wave 6](#wave-6) | 3 | 0 | 1 | 1 | 0 | 1 |
 
@@ -67,7 +67,7 @@ This is the 2026-12-21 implementation audit for the [original register](../../su
 | [I60](../../superpowers/plans/2026-12-21-ashnazg/evidence.md#i60) | Measure verified work over the full run | Partial | The [worker matrix](worker-matrix.json) records one and two workers on identical inputs and capacity limits for four and eight. The single-worker clock also covers boot, verification and shutdown. Physical pool refill and cooldown remain unmeasured. | [Check](../../../tests/test_fleet_benchmark.py) |
 | [I61](../../superpowers/plans/2026-12-21-ashnazg/evidence.md#i61) | Account for shared host resources | Live | A [two-guest service sample](metro-pair.json) deduplicated both shared process memberships at each of 11 observations. Incomplete samples remain unknown. Full-fleet cost comparisons remain unqualified. | [Check](../../../tests/test_fleet_accounting.py) |
 | [I62](../../superpowers/plans/2026-12-21-ashnazg/evidence.md#i62) | Write JUnit and JSON evidence | Checked | The runner emits JSON and JUnit. The verifier rejects missing evidence. The controlled run returned exit 1 for the expected case. | [Check](../../../tests/test_suite_junit.py) |
-| [I65](../../superpowers/plans/2026-12-21-ashnazg/ios.md#i65) | Unify platform session status | Partial | The Android worker emitted ready and clean [status observations](meer-dev.json) in both successful runs. Rust and Python share contract fixtures. A live isolated x86Sim receipt is still needed. | [Check](../../../tests/test_session_status_contract.py) |
+| [I65](../../superpowers/plans/2026-12-21-ashnazg/ios.md#i65) | Unify platform session status | Partial | The Android worker emitted ready and clean [status observations](meer-dev.json) in both successful runs. Rust and Python share contract fixtures. Cross-platform validation remains open. | [Check](../../../tests/test_session_status_contract.py) |
 
 ## Wave 3
 
@@ -88,7 +88,6 @@ This is the 2026-12-21 implementation audit for the [original register](../../su
 | [I51](../../superpowers/plans/2026-12-21-ashnazg/experience.md#i51) | Open a trusted app in one command | Partial | [Held launches](held-launch.json) returned a verified first selector, backend and live lease on Android, then continued once on that lease. Stale, released and disconnected callers dispatched nothing. The equivalent iOS success remains open. | [Check](../../../tests/test_experience_readiness.py) |
 | [I52](../../superpowers/plans/2026-12-21-ashnazg/experience.md#i52) | Keep a bounded flight recorder | Checked | A worker failure retained the journal, failed step and sidecar without replay. Redaction and torn-record tests passed. The live Android run also retained frame digests. | [Check](../../../tests/test_experience_flight_recorder.py) |
 | [I53](../../superpowers/plans/2026-12-21-ashnazg/controls.md#i53) | Crop around a target with frame identity | Live | The MCP regression verified frame identity, crop dimensions against the PNG, and a two-phase trace on the native fixture. | [Check](../../../agent-android/agent/src/test/java/dev/ashnazg/agent/FrameCropTest.java) |
-| [I68](../../superpowers/plans/2026-12-21-ashnazg/ios.md#i68) | Bridge Linux iOS controls into MCP | Partial | The read-only controller bridge requires healthy status and unique visible selectors. Contract tests cover lease, deadline, schema and unsupported cases. No live signed-out iOS journey is qualified. | [Check](../../../tests/test_linux_ios_mcp.py) |
 
 ## Wave 4
 
@@ -101,8 +100,6 @@ This is the 2026-12-21 implementation audit for the [original register](../../su
 | [I49](../../superpowers/plans/2026-12-21-ashnazg/experience.md#i49) | Display a local worker grid | Live | The [grid](branch-comparison.json) matched the assigned owner to worker w0, expectation branch wrong-count, failed step and retained frame count-1. [Two-worker triage](retained-comparison.json) also identified the failed assignment. | [Check](../../../tests/test_experience_grid.py) |
 | [I54](../../superpowers/plans/2026-12-21-ashnazg/experience.md#i54) | Generate deterministic regression flows | Live | [Fresh Android replay](fresh-replay.json) passed the eight-case baseline again and reproduced the same controlled failure with new leases. This verifies assertion identity only. | [Check](../../../tests/test_android_rerun.py) |
 | [I63](../../superpowers/plans/2026-12-21-ashnazg/evidence.md#i63) | Inject interruption and recovery faults | Partial | Five systemd lifecycle checks covered owner death and helper cleanup. [Stale input](generation.json), [lost replies](android-controls.json) and scoped quarantine ran locally. Interrupted ReDroid reset is still open. | [Check](../../../rust-tests/cli_bootstrap.rs) |
-| [I66](../../superpowers/plans/2026-12-21-ashnazg/ios.md#i66) | Evaluate the pinned x86Sim pool privately | Blocked | [Quiet-host admission passed](ios-pool-attempts.json). The isolated launcher could not create a Darling user namespace. No verified allocation, erase or reacquisition was recorded. | [Check](../../../tests/test_x86sim_pool_probe.py) |
-| [I70](../../superpowers/plans/2026-12-21-ashnazg/ios.md#i70) | Share verified immutable artifacts | Partial | No-follow cache staging, mutation detection and reuse by two disposable sessions passed local tests. Real signed app cache reuse still requires an isolated iOS session. | [Check](../../../tests/test_ios_cache_policy.py) |
 | [I75](../../superpowers/plans/2026-12-21-ashnazg/experience.md#i75) | Branch deterministic mock scenarios | Checked | The disposable transport exercises deterministic scenarios. These results have no external service or account coverage. | [Check](../../../tests/test_experience_scenarios.py) |
 
 ## Wave 5

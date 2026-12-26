@@ -1,30 +1,21 @@
-"""Fail-closed runtime routing and opt-in Linux iOS pool operations.
-
-The route operation is pure apart from reading its input JSON.  The iOS
-operation delegates host work to the existing help-attested x86Sim probe and
-is deliberately blocked unless the caller supplies an explicit live opt-in.
-Both operations retain evidence limits instead of turning missing observations
-into passes.
-"""
+"""Select a runtime from recorded qualification and cost evidence."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import math
-import os
 import re
 import stat
 import sys
 from pathlib import Path
-from typing import Any, Callable, Mapping, Protocol
+from typing import Any, Mapping
 
 
 SCHEMA_VERSION = 1
 MIN_COST_SAVINGS = 0.50
 TARGET_ATTEMPTS = 1000
 TARGET_SUCCESSES = 995
-MIN_X86SIM_RESERVE_BYTES = 6144 * 1024**2
 MAX_INPUT_BYTES = 2 * 1024 * 1024
 MAX_ITEMS = 4096
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z", re.ASCII)
@@ -431,344 +422,6 @@ def summarize_reliability(attempts: int, successful: int) -> dict[str, Any]:
     }
 
 
-def _recovery_run(run: Mapping[str, Any], required: tuple[str, ...], prefix: str,
-                  reasons: list[str]) -> bool:
-    ok = True
-    for key in required:
-        if run.get(key) is not True:
-            reasons.append(f"{prefix}.{key}")
-            ok = False
-    if run.get("cleanup") != "verified":
-        reasons.append(f"{prefix}.cleanup")
-        ok = False
-    return ok
-
-
-def verify_ios_recovery(receipt: Mapping[str, Any], *, count: int = 1, count_two: int = 0) -> dict[str, Any]:
-    """Verify x86Sim's reacquisition, reset, stale-handle, and cleanup proof."""
-
-    if type(count) is not int or count < 1 or type(count_two) is not int or count_two < 0:
-        raise RoutingError("iOS probe counts are invalid")
-    reasons: list[str] = []
-    one = receipt.get("one") if isinstance(receipt, Mapping) else None
-    if not isinstance(one, Mapping):
-        reasons.append("one.missing")
-    else:
-        runs = one.get("runs")
-        if not isinstance(runs, list) or len(runs) < count:
-            reasons.append("one.runs_incomplete")
-        else:
-            for index, run in enumerate(runs[:count], start=1):
-                if not isinstance(run, Mapping):
-                    reasons.append(f"one.run_{index}.invalid")
-                    continue
-                _recovery_run(run, ("reacquired", "stale_handle_absent", "marker_erased"),
-                              f"one.run_{index}", reasons)
-        if one.get("cleanup") != "verified":
-            reasons.append("one.cleanup")
-    if count_two:
-        two = receipt.get("two") if isinstance(receipt, Mapping) else None
-        if not isinstance(two, Mapping):
-            reasons.append("two.missing")
-        else:
-            runs = two.get("runs")
-            if not isinstance(runs, list) or len(runs) < count_two:
-                reasons.append("two.runs_incomplete")
-            else:
-                for index, run in enumerate(runs[:count_two], start=1):
-                    if not isinstance(run, Mapping):
-                        reasons.append(f"two.run_{index}.invalid")
-                        continue
-                    _recovery_run(run, ("distinct", "remaining_ready"), f"two.run_{index}", reasons)
-                    if isinstance(run, Mapping) and run.get("remaining_ready") is not True:
-                        reasons.append("two.remaining_ready")
-            if two.get("cleanup") != "verified":
-                reasons.append("two.cleanup")
-    return {"verified": not reasons, "reasons": sorted(set(reasons))}
-
-
-class IosTools(Protocol):
-    def provision(self, config: Mapping[str, Any]) -> Mapping[str, Any]: ...
-
-
-class X86SimTools:
-    """Host adapter that delegates to the existing help-derived x86Sim probe."""
-
-    def provision(self, config: Mapping[str, Any]) -> Mapping[str, Any]:
-        from scripts.x86sim_pool_probe import documented_commands, run_probe
-
-        required = ("cli", "upstream", "root")
-        if any(not isinstance(config.get(key), str) or not config[key] for key in required):
-            raise RoutingError("iOS x86Sim config requires cli, upstream, and root")
-        cli = Path(config["cli"])
-        upstream = Path(config["upstream"])
-        root = Path(config["root"])
-        if not cli.is_absolute() or cli.name != "x86sim":
-            raise RoutingError("x86Sim cli must be an absolute pinned x86sim path")
-        try:
-            cli_info = cli.lstat()
-            docs = upstream / "docs"
-            usage = upstream / "docs" / "USAGE.md"
-            upstream_info = upstream.lstat()
-            docs_info = docs.lstat()
-            usage_info = usage.lstat()
-            root_info = root.lstat()
-        except OSError as exc:
-            raise RoutingError("x86Sim host paths are unavailable") from exc
-        if (stat.S_ISLNK(cli_info.st_mode) or not stat.S_ISREG(cli_info.st_mode)
-                or not os.access(cli, os.X_OK)):
-            raise RoutingError("x86Sim cli must be an executable regular file")
-        if (stat.S_ISLNK(upstream_info.st_mode) or not stat.S_ISDIR(upstream_info.st_mode)
-                or stat.S_ISLNK(docs_info.st_mode) or not stat.S_ISDIR(docs_info.st_mode)
-                or stat.S_ISLNK(usage_info.st_mode) or not stat.S_ISREG(usage_info.st_mode)):
-            raise RoutingError("x86Sim upstream checkout is not a regular pinned tree")
-        if (not root.is_absolute() or stat.S_ISLNK(root_info.st_mode)
-                or not stat.S_ISDIR(root_info.st_mode) or root_info.st_uid != os.getuid()
-                or stat.S_IMODE(root_info.st_mode) != 0o700 or any(root.iterdir())):
-            raise RoutingError("x86Sim root must be a fresh private 0700 directory")
-        count = config.get("count", 1)
-        count_two = config.get("count_two", 0)
-        expected_version = config.get("expected_version", "0.13.1")
-        receipt = run_probe(
-            cli,
-            root,
-            count=count,
-            count_two=count_two,
-            documented=documented_commands(upstream),
-            upstream=upstream,
-            expected_version=expected_version,
-        )
-        if not isinstance(receipt, Mapping):
-            raise RoutingError("x86Sim probe returned a non-object receipt")
-        if "schema" in receipt and receipt["schema"] != SCHEMA_VERSION:
-            raise RoutingError("x86Sim probe returned an unsupported receipt schema")
-        # The existing probe predates the workflow envelope and intentionally
-        # has no schema field.  Add only this local envelope; never rewrite its
-        # private attestation or run evidence.
-        normalized = dict(receipt)
-        normalized["schema"] = SCHEMA_VERSION
-        return normalized
-
-
-def _ios_reliability(config: Mapping[str, Any], receipt: Mapping[str, Any]) -> dict[str, Any]:
-    one = receipt.get("one")
-    if isinstance(one, Mapping) and isinstance(one.get("runs"), list):
-        runs = one["runs"]
-        successful = sum(
-            isinstance(run, Mapping)
-            and run.get("reacquired") is True
-            and run.get("stale_handle_absent") is True
-            and run.get("marker_erased") is True
-            and run.get("cleanup") == "verified"
-            for run in runs
-        )
-        # Count observed run records only.  A config-provided denominator or a
-        # producer's claimed attempt count cannot manufacture missing receipts.
-        return summarize_reliability(len(runs), successful)
-    return summarize_reliability(0, 0)
-
-
-def _qualification_scope(config: Mapping[str, Any]) -> tuple[str, list[str]]:
-    value = config.get("qualification")
-    if value is None:
-        return "pool_only", ["app_qualification_not_provided"]
-    if not isinstance(value, Mapping):
-        return "invalid", ["qualification_not_an_object"]
-    # A caller may provide an already-qualified gate result.  A detailed fresh
-    # receipt is checked through the existing qualification_modes validator.
-    if {"receipt", "cohort", "mode"} <= set(value):
-        try:
-            from scripts.qualification_modes import validate_attempt
-
-            validate_attempt(value["receipt"], value["mode"], value["cohort"])
-        except (ValueError, TypeError, KeyError) as exc:
-            return "invalid", [f"qualification_invalid:{type(exc).__name__}"]
-        return "fresh_or_warm_qualified", []
-    # A precomputed boolean (or a shorthand status such as ``matched``) is
-    # not an app qualification receipt and cannot promote a pool probe.
-    return "invalid", ["qualification_not_verified"]
-
-
-def _read_cgroup_available_bytes(
-    mount: Path = Path("/sys/fs/cgroup"), membership: Path = Path("/proc/self/cgroup"),
-) -> tuple[bool, int | None]:
-    """Return the smallest finite cgroup v2 headroom, or fail closed on incomplete readings."""
-    try:
-        rows = membership.read_text(encoding="utf-8").splitlines()
-        unified = [row[3:] for row in rows if row.startswith("0::")]
-        if not unified:
-            return False, None
-        if len(unified) != 1 or not unified[0].startswith("/"):
-            return True, None
-        parts = Path(unified[0]).parts[1:]
-        if ".." in parts:
-            return True, None
-
-        # On native Linux the hierarchy root normally has no memory.max.
-        # A container namespace can expose a finite limit at its own root.
-        limits = []
-        path = mount
-        for depth in range(len(parts) + 1):
-            if depth:
-                path /= parts[depth - 1]
-            try:
-                maximum = (path / "memory.max").read_text(encoding="utf-8").strip()
-            except FileNotFoundError:
-                if depth == 0:
-                    continue
-                return True, None
-            if maximum == "max":
-                continue
-            current = (path / "memory.current").read_text(encoding="utf-8").strip()
-            if not maximum.isdecimal() or not current.isdecimal():
-                return True, None
-            limits.append(max(0, int(maximum) - int(current)))
-        return (True, min(limits)) if limits else (False, None)
-    except (OSError, UnicodeError, ValueError):
-        return True, None
-
-
-def _read_live_available_bytes() -> int | None:
-    """Read current host/cgroup memory availability immediately before a run."""
-
-    try:
-        rows = Path("/proc/meminfo").read_text(encoding="utf-8").splitlines()
-        values: dict[str, int] = {}
-        for row in rows:
-            fields = row.split()
-            if len(fields) >= 2 and fields[0].endswith(":"):
-                value = int(fields[1])
-                multiplier = 1024 if len(fields) >= 3 and fields[2].lower() == "kb" else 1
-                values[fields[0][:-1]] = value * multiplier
-        available = values.get("MemAvailable")
-    except (OSError, UnicodeError, ValueError, IndexError):
-        return None
-    if type(available) is not int or available < 0:
-        return None
-
-    cgroup_supported, cgroup_available = _read_cgroup_available_bytes()
-    if cgroup_supported:
-        if cgroup_available is None:
-            return None
-        available = min(available, cgroup_available)
-    return available
-
-
-def _host_reserve(
-    config: Mapping[str, Any],
-    *,
-    memory_reader: Callable[[], int | None] | None = None,
-) -> tuple[bool, list[str]]:
-    reserve = config.get("host_reserve")
-    if not isinstance(reserve, Mapping):
-        return False, ["host_reserve_not_provided"]
-    if reserve.get("admitted") is not True:
-        return False, ["host_reserve_not_admitted"]
-    try:
-        available = reserve.get("available_bytes")
-        required = reserve.get("required_bytes")
-        if type(available) is not int or type(required) is not int or available < required or required < MIN_X86SIM_RESERVE_BYTES:
-            return False, ["host_reserve_insufficient"]
-        reader = memory_reader if memory_reader is not None else _read_live_available_bytes
-        live_available = reader()
-        if type(live_available) is not int or live_available < 0:
-            return False, ["live_host_memory_unavailable"]
-        if live_available < required:
-            return False, ["live_host_memory_insufficient"]
-        if "load_1m" in reserve:
-            load = _finite_nonnegative(reserve["load_1m"], "host_reserve.load_1m")
-            if load > 1000:
-                return False, ["host_load_unbounded"]
-    except (RoutingError, OSError, TypeError, ValueError):
-        return False, ["host_reserve_invalid"]
-    return True, []
-
-
-def run_ios(
-    config: Mapping[str, Any],
-    *,
-    tools: IosTools | None = None,
-    live: bool = False,
-    memory_reader: Callable[[], int | None] | None = None,
-) -> dict[str, Any]:
-    """Run the explicit Linux iOS operation through an injectable tool."""
-
-    config = _mapping(config, "iOS config")
-    if type(live) is not bool:
-        raise RoutingError("live must be boolean")
-    base: dict[str, Any] = {
-        "schema": SCHEMA_VERSION,
-        "live_execution": "not_performed",
-        "outcome": "blocked",
-        "qualification_scope": "unknown",
-        "provisioning": {"status": "not_performed"},
-        "recovery": {"verified": False, "reasons": ["live_execution_not_requested"]},
-        "reliability": summarize_reliability(0, 0),
-        "evidence_limits": [],
-        "release_gate_authority": False,
-    }
-    if not live:
-        base["evidence_limits"] = ["live_execution_not_performed"]
-        return base
-    if config.get("allow_live_execution") is not True:
-        base["evidence_limits"] = ["explicit_allow_live_execution_required"]
-        return base
-    reserve_ok, reserve_limits = _host_reserve(config, memory_reader=memory_reader)
-    if not reserve_ok:
-        base["qualification_scope"] = "pool_only"
-        base["evidence_limits"] = reserve_limits
-        base["recovery"] = {"verified": False, "reasons": reserve_limits}
-        return base
-    scope, scope_limits = _qualification_scope(config)
-    base["qualification_scope"] = scope
-    base["evidence_limits"] = list(scope_limits)
-    if scope == "invalid":
-        base["evidence_limits"] = sorted(set(base["evidence_limits"]))
-        return base
-    adapter = tools if tools is not None else X86SimTools()
-    try:
-        receipt = adapter.provision(dict(config))
-    except Exception as exc:
-        base["live_execution"] = "performed"
-        base["outcome"] = "inconclusive"
-        base["provisioning"] = {"status": "error", "error": type(exc).__name__}
-        base["recovery"] = {"verified": False, "reasons": ["provisioning_error"]}
-        base["evidence_limits"] = sorted(set(base["evidence_limits"] + ["provisioning_error"]))
-        return base
-    if not isinstance(receipt, Mapping) or receipt.get("schema") != SCHEMA_VERSION:
-        base["live_execution"] = "performed"
-        base["outcome"] = "inconclusive"
-        base["provisioning"] = {"status": "invalid_receipt"}
-        base["recovery"] = {"verified": False, "reasons": ["invalid_receipt"]}
-        return base
-    count = config.get("count", 1)
-    count_two = config.get("count_two", 0)
-    try:
-        recovery = verify_ios_recovery(receipt, count=count, count_two=count_two)
-        reliability = _ios_reliability(config, receipt)
-    except (RoutingError, TypeError, ValueError) as exc:
-        recovery = {"verified": False, "reasons": ["invalid_probe_contract"]}
-        reliability = summarize_reliability(0, 0)
-        base["evidence_limits"].append(type(exc).__name__)
-    base["live_execution"] = "performed"
-    base["provisioning"] = {"status": "observed", "receipt_schema": receipt.get("schema")}
-    base["recovery"] = recovery
-    base["reliability"] = reliability
-    if not recovery["verified"]:
-        base["outcome"] = "failed"
-    elif scope in {"invalid", "unknown"}:
-        base["outcome"] = "inconclusive"
-    elif scope == "pool_only":
-        base["outcome"] = "inconclusive"
-    elif not reliability["target_met"]:
-        base["outcome"] = "inconclusive"
-        base["evidence_limits"].append("reliability_target_not_met")
-    else:
-        base["outcome"] = "passed"
-    base["evidence_limits"] = sorted(set(base["evidence_limits"]))
-    return base
-
-
 def _read_json(path: str | Path) -> dict[str, Any]:
     source = Path(path)
     try:
@@ -802,9 +455,6 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="verb", required=True)
     route = commands.add_parser("route", help="select the cheapest trusted runtime")
     route.add_argument("--input", type=Path, required=True)
-    ios = commands.add_parser("ios", help="run the opt-in Linux iOS x86Sim probe")
-    ios.add_argument("--input", type=Path, required=True)
-    ios.add_argument("--live", action="store_true", help="explicitly permit host execution")
     return parser
 
 
@@ -813,18 +463,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = parser.parse_args(argv)
         payload = _read_json(args.input)
-        if args.verb == "route":
-            if payload.get("schema") != SCHEMA_VERSION:
-                raise RoutingError("unsupported route schema")
-            result = select_runtime(
-                payload.get("candidates"),
-                baseline_cost=payload.get("baseline_cost"),
-                qualification=payload.get("qualification"),
-            )
-            code = 0 if result["automatic"] else 2
-        else:
-            result = run_ios(payload, live=args.live)
-            code = 0 if result["outcome"] == "passed" else 2
+        if payload.get("schema") != SCHEMA_VERSION:
+            raise RoutingError("unsupported route schema")
+        result = select_runtime(
+            payload.get("candidates"),
+            baseline_cost=payload.get("baseline_cost"),
+            qualification=payload.get("qualification"),
+        )
+        code = 0 if result["automatic"] else 2
         print(json.dumps(result, sort_keys=True, separators=(",", ":")))
         return code
     except (RoutingError, ValueError, TypeError, KeyError, OSError) as exc:

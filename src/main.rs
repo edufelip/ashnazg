@@ -6,12 +6,10 @@ use futures_util::FutureExt;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-mod linux_sim;
 mod microvm;
 mod route;
 mod suite;
 mod workflow;
-mod x86sim;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum McpBackend {
@@ -102,9 +100,6 @@ enum CommandLine {
         /// Attach generic Android MCP to an already-owned session lease.
         #[command(flatten)]
         mcp_lease: ashnazg::session::McpLeaseArgs,
-        #[cfg(target_os = "linux")]
-        #[command(flatten)]
-        linux_ios: ashnazg::linux_ios_mcp::LinuxIosMcpArgs,
     },
     /// Perform one guest JSON-RPC call.
     Rpc {
@@ -120,10 +115,6 @@ enum CommandLine {
     },
     /// Start the native macOS Apple Silicon Linux VM and loopback ADB relay.
     Up(microvm::UpArgs),
-    /// Control the Linux/x86_64 iOS Simulator backend.
-    LinuxSim(linux_sim::LinuxSimArgs),
-    /// Run the Linux/x86_64 x86sim trial harness (see `ashnazg x86sim --help`).
-    X86sim(x86sim::X86simArgs),
 }
 
 fn collect_command_paths(cmd: &clap::Command, prefix: &str, out: &mut Vec<String>) {
@@ -255,24 +246,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             ui_extensions,
             goal_dir,
             mcp_lease,
-            #[cfg(target_os = "linux")]
-            linux_ios,
         }) => {
-            #[cfg(target_os = "linux")]
-            if linux_ios.is_requested() {
-                if http.is_some()
-                    || ios_fixture
-                    || ios_app.is_some()
-                    || goal_dir.is_some()
-                    || ui_extensions
-                    || mcp_lease.is_requested()
-                {
-                    bail!(
-                        "--linux-ios-root is stdio-only and cannot be combined with another MCP provider"
-                    );
-                }
-                return ashnazg::linux_ios_mcp::run(linux_ios).await;
-            }
             if let Some(directory) = goal_dir {
                 let attachment = mcp_lease
                     .attach()?
@@ -331,8 +305,6 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             Ok(status) => microvm::finish(status),
             Err(error) => Err(error),
         },
-        Some(CommandLine::LinuxSim(args)) => linux_sim::run(args),
-        Some(CommandLine::X86sim(args)) => x86sim::run(args),
     }
 }
 
@@ -696,43 +668,6 @@ mod backend_tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn cli_parses_explicit_linux_ios_lease_identity() {
-        let parsed = Cli::try_parse_from([
-            "ashnazg",
-            "mcp",
-            "--linux-ios-root",
-            "/tmp/lease/root",
-            "--session-id",
-            "session",
-            "--generation",
-            "3",
-            "--owner-id",
-            "runner",
-            "--proof-file",
-            "/tmp/lease/proof",
-            "--ttl-seconds",
-            "600",
-        ])
-        .expect("Linux iOS lease flags must parse");
-        match parsed.command {
-            Some(CommandLine::Mcp { linux_ios, .. }) => {
-                assert_eq!(linux_ios.root, Some(PathBuf::from("/tmp/lease/root")));
-                assert_eq!(linux_ios.session_id.as_deref(), Some("session"));
-                assert_eq!(linux_ios.generation, Some(3));
-                assert_eq!(linux_ios.owner_id.as_deref(), Some("runner"));
-                assert_eq!(
-                    linux_ios.proof_file,
-                    Some(PathBuf::from("/tmp/lease/proof"))
-                );
-                assert_eq!(linux_ios.ttl_seconds, 600);
-                assert!(linux_ios.is_requested());
-            }
-            _ => panic!("expected the mcp subcommand"),
-        }
-    }
-
     #[tokio::test]
     async fn ios_session_flags_are_mutually_exclusive_and_stdio_only() {
         let both = serve_mcp(None, true, Some(PathBuf::from("app.json"))).await;
@@ -768,75 +703,6 @@ mod backend_tests {
         assert!(
             message.contains("--ios-app requires macOS"),
             "Linux must refuse the app session before any manifest read, got: {message}"
-        );
-    }
-
-    #[test]
-    fn cli_parses_linux_sim_tap_coordinates() {
-        let parsed = Cli::try_parse_from(["ashnazg", "linux-sim", "tap", "201", "437"]).unwrap();
-        match parsed.command {
-            Some(CommandLine::LinuxSim(args)) => {
-                assert!(args.root.is_none());
-                match args.command {
-                    linux_sim::LinuxSimCommand::Tap { x, y } => {
-                        assert_eq!((x, y), (201.0, 437.0));
-                    }
-                    other => panic!("expected tap, got {other:?}"),
-                }
-            }
-            _ => panic!("expected the linux-sim subcommand"),
-        }
-    }
-
-    #[test]
-    fn cli_parses_linux_sim_start_flags() {
-        let parsed = Cli::try_parse_from([
-            "ashnazg",
-            "linux-sim",
-            "--root",
-            "/research/ios-sim-linux",
-            "start",
-            "--app",
-            "/tmp/Meer.app",
-            "--inspector",
-            "--metal-guard",
-            "--label",
-            "smoke",
-            "--port",
-            "9000",
-            "--timeout",
-            "60",
-        ])
-        .unwrap();
-        match parsed.command {
-            Some(CommandLine::LinuxSim(args)) => {
-                assert_eq!(args.root, Some(PathBuf::from("/research/ios-sim-linux")));
-                match args.command {
-                    linux_sim::LinuxSimCommand::Start(start) => {
-                        assert_eq!(start.app, Some(PathBuf::from("/tmp/Meer.app")));
-                        assert!(start.inspector && start.metal_guard);
-                        assert_eq!(start.label, "smoke");
-                        assert_eq!((start.port, start.timeout), (9000, 60));
-                    }
-                    other => panic!("expected start, got {other:?}"),
-                }
-            }
-            _ => panic!("expected the linux-sim subcommand"),
-        }
-    }
-
-    #[test]
-    fn cli_refuses_app_and_no_app_together() {
-        assert!(
-            Cli::try_parse_from([
-                "ashnazg",
-                "linux-sim",
-                "start",
-                "--app",
-                "/tmp/Meer.app",
-                "--no-app",
-            ])
-            .is_err()
         );
     }
 }

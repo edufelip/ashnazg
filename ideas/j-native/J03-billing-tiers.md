@@ -22,7 +22,7 @@ Use a small set of dedicated phones for claims that need hardware. Mark every si
 Read these existing files in order. Paths below are relative to the repository root.
 
 - [`scripts/experience/contracts.py`](../../scripts/experience/contracts.py) · `validate_record`, `write_json_atomic`
-- [`scripts/experience/ios_observation.py`](../../scripts/experience/ios_observation.py) · `produce_ios_observation`
+- [`scripts/experience/platform_compare.py`](../../scripts/experience/platform_compare.py) · `load_ios_observation`
 - [`scripts/android_simulated_services.py`](../../scripts/android_simulated_services.py) · `service_receipt`, `validate_service_requests`
 
 ## Input and expected result

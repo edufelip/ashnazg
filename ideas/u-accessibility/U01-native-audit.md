@@ -24,7 +24,7 @@ This extends [I56](../../docs/superpowers/plans/2026-12-21-ashnazg/experience.md
 Read these existing files in order. Paths below are relative to the repository root.
 
 - [`scripts/android_profiles.py`](../../scripts/android_profiles.py) · `observe`, `verify_retained`
-- [`scripts/experience/ios_observation.py`](../../scripts/experience/ios_observation.py) · `produce_ios_observation`
+- [`scripts/experience/platform_compare.py`](../../scripts/experience/platform_compare.py) · `load_ios_observation`
 - [`scripts/experience/matrix.py`](../../scripts/experience/matrix.py) · `expand_profiles`
 
 ## Input and expected result

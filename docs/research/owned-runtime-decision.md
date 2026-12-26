@@ -2,7 +2,7 @@
 
 **2026-12-21 · Defer the prototype.** Keep the device backends in service. Neither Google APKSim nor the independent aglose engine has qualified on a pair of maintained app builds here. A missing executable or unsupported host cannot establish a reproducible engine failure. No qualified baseline establishes a speedup and no maintenance owner has been assigned.
 
-The first observations to retain are the oversized multi-ABI Meer development APK, unavailable platform components in an empty x86Sim home, and competition for memory when provisioning workers. All three have existing avenues for investigation. A single-ABI build can be measured against the native installer limit. Read-only runtime staging can restore the missing simulator assets. Admission and queue deadlines affect the third. These observations do not establish the required ranking by lost host-hours across maintained applications.
+Investigate oversized multi-ABI development APKs and memory pressure during worker provisioning. Measure a single-ABI build against the native installer limit and record admission and queue delays. These observations alone cannot rank lost host-hours across maintained applications.
 
 ## Reopening criteria
 

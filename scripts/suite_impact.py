@@ -2,7 +2,7 @@
 from pathlib import PurePosixPath
 
 ALWAYS_FULL = ("src/", "runtime/", "platform/", "scripts/", ".github/", "agent-android/agent/",
-               "schema/", "schemas/", "ci/", "drivers/", "research/x86sim/")
+               "schema/", "schemas/", "ci/", "drivers/")
 DEPENDENCIES = {"Cargo.toml", "Cargo.lock", "package.json", "package-lock.json", "build.gradle",
                 "settings.gradle", "build.rs", "Makefile", "gradle.properties", "yarn.lock",
                 "pnpm-lock.yaml", "build.gradle.kts", "settings.gradle.kts", "Podfile.lock",

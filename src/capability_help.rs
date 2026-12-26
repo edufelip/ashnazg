@@ -344,7 +344,7 @@ fn command_maturity(path: &str) -> Maturity {
         // Anything not listed stays source-only.
         "apk-doctor" | "capabilities" | "capacity" | "explore-step" | "install" | "mcp" | "rpc"
         | "run" | "session" | "test" | "verify" | "workflow" => Maturity::Released,
-        "up" | "pool" | "linux-sim" | "x86sim" => Maturity::Experimental,
+        "up" | "pool" => Maturity::Experimental,
         _ => Maturity::SourceOnly,
     }
 }
@@ -354,7 +354,6 @@ fn host_supports_command(path: &str, host: &HostPlatform) -> bool {
     match root {
         "up" => host.os == "macos" && host.arch == "aarch64",
         "pool" => host.os == "linux",
-        "linux-sim" | "x86sim" => host.os == "linux" && host.arch == "x86_64",
         _ => true,
     }
 }

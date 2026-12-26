@@ -19,7 +19,6 @@ fn workflow_commands_are_self_contained() {
         "spawn",
         "fleet",
         "route",
-        "ios",
         "diagnose",
         "checkpoint",
         "fork",
@@ -133,4 +132,30 @@ fn bundled_lab_runs_examples_without_importing_from_the_checkout() {
         "ready"
     );
     assert!(root.path().join("report.html").is_file());
+}
+
+#[test]
+fn offline_plans_use_the_platform_backend() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("flow.json"),
+        r#"{"schema":1,"case_id":"fixture.counter","requires":["ui.tree"],
+            "steps":[{"id":"frame","op":"assert_visible","target":{"testId":"frame_marker"}}]}"#,
+    )
+    .unwrap();
+    for (platform, backend) in [("android", "adb"), ("ios", "apple-sim")] {
+        let output = Command::new(env!("CARGO_BIN_EXE_ashnazg"))
+            .args(["test", ".", "--plan", "--platform", platform])
+            .current_dir(root.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let plan: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(plan["inputs"]["backend"], backend);
+        assert_eq!(plan["platform"], platform);
+    }
 }

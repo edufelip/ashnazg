@@ -6,7 +6,7 @@
 
 **Architecture:** The experience layer consumes the shared flow resolver and the session lease without owning either one. It uses small pure Python modules for schemas, mock replay, graph construction, redaction, comparison, and minimization, with the existing simulator and guest-control adapters behind narrow interfaces. Real device actions remain explicit and owned by the session and controls plans, while all regression and minimization paths run against disposable local mocks.
 
-**Tech Stack:** Python 3.11+ standard library, existing `research/x86sim/journey.py` semantics, existing Rust CLI session boundary, JSON Lines receipts, local HTML, and the repository's `unittest` test suite. No new network service, credential store, LLM, or runtime dependency is introduced.
+**Tech Stack:** Python 3.11+ standard library, existing Rust CLI session boundary, JSON Lines receipts, local HTML, and the repository's `unittest` test suite. No new network service, credential store, LLM, or runtime dependency is introduced.
 
 [Program](../2026-12-21-ashnazg.md) · [Integration order](backlog.md)
 
@@ -196,7 +196,7 @@ Rollback by selecting the task's `feat(experience): add read-only worker grid an
 - Create `tests/test_experience_readiness.py`
 - Create `tests/fixtures/experience/trusted-app/Info.plist`
 - Create `tests/fixtures/experience/readiness-tree.json`
-- Read `src/linux_sim.rs` and the launch contract produced by the sessions plan
+- Read the launch contract produced by the sessions plan
 
 The sessions plan owns the `ashnazg run --execute PATH` command and lease acquisition. This task defines the verifier that command invokes after its owned session reaches backend readiness and before it reports the app as ready. It must not add a second launcher or bypass the session owner.
 
@@ -268,7 +268,7 @@ def verify_app_and_ready(app, *, expected_bundle, tree, ready_target):
             "plist_sha256": plist_sha256}
 ```
 
-The launch owner passes the exact resolved flow target and the backend's observed tree. Readiness fails for an untrusted path, bundle mismatch, missing tree, ambiguous target, failed app launch, or a session generation mismatch. It never retries an app action and never reports readiness from a banner alone. The existing Linux simulator startup log remains evidence for simulator boot, while this verifier is evidence for the requested app screen.
+The launch owner passes the exact resolved flow target and the backend's observed tree. Readiness fails for an untrusted path, bundle mismatch, missing tree, ambiguous target, failed app launch, or a session generation mismatch. It never retries an app action and never reports readiness from a banner alone.
 
 - [ ] **Step 4  Exercise the public launch boundary with a fake backend**
 
@@ -278,7 +278,7 @@ Add a launch-owner integration fixture in `tests/test_experience_readiness.py` t
 
 Run `python3 -B -m unittest discover -s tests -p 'test_experience_readiness.py' -v`.
 
-Expected result is PASS for one-command readiness and explicit failures for app launch failure, timeout, stale lease generation, missing target, and ambiguous target. No test starts Darling, x86Sim, ADB, or a real app.
+Expected result is PASS for one-command readiness and explicit failures for app launch failure, timeout, stale lease generation, missing target, and ambiguous target. No test starts ADB, or a real app.
 
 - [ ] **Step 5  Commit the verifier contract**
 
@@ -745,7 +745,7 @@ Rollback removes only profile expansion and comparison reporting. Retained run r
 **Files:**
 - Create `scripts/experience/viewer_pacing.py`
 - Create `tests/test_experience_viewer_pacing.py`
-- Read `research/ios-sim-linux/p2/live-display/viewer.py` and `docs/development-viewer.md`
+- Read `docs/development-viewer.md`
 
 - [ ] **Step 1  Write failing pacing tests**
 
@@ -1001,7 +1001,7 @@ class MinimizeTests(unittest.TestCase):
         assert result["environment"] == "disposable-mock"
 
     def test_minimizer_refuses_live_backend(self):
-        case = {"environment": "linux-sim", "flow": {"steps": []}, "seed": 1}
+        case = {"environment": "emulator", "flow": {"steps": []}, "seed": 1}
         with self.assertRaisesRegex(ValueError, "disposable"):
             minimize_case(case, predicate=lambda _: True, max_runs=2)
 ```

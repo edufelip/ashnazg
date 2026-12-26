@@ -23,7 +23,7 @@ Read these existing files in order. Paths below are relative to the repository r
 
 - [`scripts/android_profiles.py`](../../scripts/android_profiles.py) · `observe`, `verify_retained`
 - [`scripts/experience/screen_graph.py`](../../scripts/experience/screen_graph.py) · `Graph`, `unexplored`
-- [`scripts/experience/ios_observation.py`](../../scripts/experience/ios_observation.py) · `produce_ios_observation`
+- [`scripts/experience/platform_compare.py`](../../scripts/experience/platform_compare.py) · `load_ios_observation`
 
 ## Input and expected result
 

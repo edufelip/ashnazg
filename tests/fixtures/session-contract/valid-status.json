@@ -3,7 +3,7 @@
   "session_id": "opaque-session-1",
   "generation": 2,
   "owner_id": "runner-1",
-  "backend": "x86sim",
+  "backend": "apple-sim",
   "mode": "fresh",
   "build": {
     "source_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

@@ -1,4 +1,4 @@
-> **Design proposal, not an implementation report.** Retains the initial design for reference, with explicit corrections to unsupported research claims. Numerical figures and technical claims below are hypotheses unless supported by a benchmark artifact. Several mechanisms require additional platform work; see [ADR 001](adr-001-performance-stack.md) and the [v0.1 protocol](protocol-v0.1.md) for implemented scope and corrections. In particular, no zero-copy capture, <30 ms settled-action latency, automatic Compose-tag exposure, iOS-on-Linux readiness, or custom runtime boot claim is established by this document.
+> **Design proposal, not an implementation report.** Retains the initial design for reference, with explicit corrections to unsupported research claims. Numerical figures and technical claims below are hypotheses unless supported by a benchmark artifact. Several mechanisms require additional platform work; see [ADR 001](adr-001-performance-stack.md) and the [v0.1 protocol](protocol-v0.1.md) for implemented scope and corrections. In particular, no zero-copy capture, <30 ms settled-action latency, automatic Compose-tag exposure, or custom runtime boot claim is established by this document.
 
 # Ashnazg (`ashnazg`)
 
@@ -20,7 +20,6 @@
    - [Subsystem 01: Linux Kernel, Binder IPC & Shared Memory (`binder_linux`, `ashmem`, `dma_buf`)](#subsystem-01-linux-kernel-binder-ipc--shared-memory)
    - [Subsystem 02: Offscreen Graphics Pipeline (`BufferQueue`, `gralloc`, `SurfaceFlinger`, `hwcomposer`)](#subsystem-02-offscreen-graphics-pipeline--zero-waste-headless-rendering)
    - [Subsystem 03: In-Guest Fast RPC Daemon (`UiAutomation`, `InputManager`, Idle Barrier)](#subsystem-03-in-guest-fast-rpc-daemon-ashnazgagentapk)
-   - [Subsystem 04: Digging Through the Bytes — Running iOS Apps on the Same Engine (`Mach-O` → `ELF`)](#subsystem-04-digging-through-the-bytes--running-ios-apps-on-the-same-engine)
 5. [MCP & Headless CI Protocol Specification](#5-mcp--headless-ci-protocol-specification)
 6. [Hard Engineering Traps & Mitigations](#6-hard-engineering-traps--mitigations)
 7. [Phased Implementation Roadmap](#7-phased-implementation-roadmap)
@@ -228,78 +227,6 @@ When executing `tap(testId="pay-btn")`:
 
 ---
 
-### Subsystem 04: Digging Through the Bytes — Running iOS Apps on the Same Engine
-
-Can we go beyond Android APKs and make **iOS applications** run on this same lightweight engine by translating their bytes and syscalls?
-
-Let's examine what happens at the byte and register level, building on prior art from **Darling (`darlinghq`)**, **Indium / Iridium**, **Columbia University's Cider / Cycada**, **touchHLE**, and **QEMU-t8030 / Inferno**.
-
-#### 4A. The Starting Advantage: Identical ARM64 CPU Instructions (`AArch64`)
-iOS and ARM64 Linux can use the AArch64 instruction set, but their compiled programs are not interchangeable. Platform ABI, executable metadata, loader dependencies, system services and framework behavior remain distinct. The following instruction encodings illustrate the shared instruction set, not binary compatibility:
-```hex
-FF 43 00 D1   ->  sub sp, sp, #0x10
-FD 7B 01 A9   ->  stp x29, x30, [sp, #0x10]
-00 00 80 52   ->  mov w0, #0
-```
-Because the CPU instruction set is identical, **zero CPU instruction emulation or JIT translation is required** on Apple Silicon or ARM64 Linux CI runners. The CPU can execute the raw bytes at native hardware speed.
-
-#### 4B. The 5 Byte-Level & OS-Level Walls Between an iOS Binary and Linux/Android
-
-```mermaid
-flowchart LR
-    B0["iOS App Binary<br/>Mach-O (0xFEEDFACF)<br/>AArch64 Machine Code"] --> W1["Wall 1: Binary Loader<br/>mldr + Apple dyld<br/>+ Open-Source objc4"]
-    W1 --> W2["Wall 2: ARM64 ABI<br/>Preserve Register x18<br/>16KB Page Alignment"]
-    W2 --> W3["Wall 3: Syscall Trap<br/>svc #0x80 (x16)<br/>seccomp -> darlingserver"]
-    W3 --> W4["Wall 4: GPU Shaders<br/>Metal API & AIR Bitcode<br/>Indium/Iridium -> Vulkan"]
-    W4 --> W5["Wall 5: UI Frameworks<br/>UIKitCore / SwiftUI<br/>Simulator Cache or Shim"]
-```
-
-##### Wall 1: The Binary Envelope (`Mach-O` `0xFEEDFACF` vs. `ELF` `0x7F 'E' 'L' 'F'`)
-- **The Bytes:** Linux expects `ELF` binaries starting with `7F 45 4C 46`. iOS binaries are **Mach-O** executables starting with `CF FA ED FE` (`0xFEEDFACF`), structured around `LC_SEGMENT_64` (`__TEXT`, `__DATA`, `__LINKEDIT`), `LC_DYLD_CHAINED_FIXUPS`, and `LC_LOAD_DYLIB`.
-- **Prior art to investigate (not proven for iOS):** Using Linux's `binfmt_misc` kernel facility, any file beginning with `\xcf\xfa\xed\xfe` is routed to a Mach-O loader (`mldr`). Apple's dynamic linker (**`dyld`**) and Objective-C runtime (**`objc4` / `libobjc.A.dylib`**, including `objc_msgSend`) are open-source (`opensource.apple.com`) and already ported to Linux by the **Darling** project.
-
-##### Wall 2: Two Sneaky ARM64 Hardware ABI Divergences (`x18` & `16 KB` Pages)
-1. **Register `x18` (Platform Register):** Apple's ARM64 ABI reserves `x18` exclusively for kernel/pthread state and forbids user code from modifying it. Standard Linux/Android toolchains sometimes use `x18` as a scratch register or Shadow Call Stack pointer.
-   - *Fix:* Every trampoline crossing between Mach-O code and Linux ELF shims must save/restore `x18`, and host shim libraries are compiled with `-ffixed-x18`.
-2. **Page Size (`16 KB` vs `4 KB`):** iOS segments align on `16 KB` (`0x4000`) boundaries.
-   - *Fix:* Mapping `16 KB`-aligned segments on a `4 KB` Linux kernel works cleanly (since $16\text{ KB} = 4 \times 4\text{ KB}$), or the microVM kernel is compiled with `CONFIG_ARM64_16K_PAGES=y`.
-
-##### Wall 3: The Syscall Instruction (`svc #0x80` — XNU Kernel vs. Linux Kernel)
-When an iOS binary invokes the kernel, it executes:
-```asm
-mov x16, #0x2000004   ; XNU BSD syscall #4 = write()
-svc #0x80             ; Supervisor Call
-```
-- **Linux** expects the syscall number in register **`x8`** and `svc #0`.
-- **iOS (XNU)** places the syscall number in **`x16`** and splits calls into two namespaces:
-  - **BSD Syscalls (`0x2000000` prefix):** POSIX operations (`open`, `read`, `write`, `mmap`, `kqueue`).
-  - **Mach Traps (`0x1000000` prefix / negative numbers):** `mach_msg_trap` (`-31`), `vm_allocate`, `semaphore_wait_trap`.
-- **The Solution:** Using Linux **`seccomp_unotify` (`SECCOMP_RET_USER_NOTIF`)** or load-time binary rewriting of `svc #0x80` instructions (`01 10 00 D4` in hex) into a fast userspace trampoline:
-  - BSD syscalls translate flags in-process, move the syscall ID into `x8`, and invoke the Linux kernel directly.
-  - Mach traps route to `darlingserver` (or map Mach ports directly onto `/dev/binder` IPC).
-
-##### Wall 4: Graphics & Shader Translation (Metal `AIR` $\rightarrow$ Vulkan `SPIR-V`)
-Modern iOS apps render via `CoreAnimation` $\rightarrow$ `Metal` (`MTLDevice`, `MTLCommandBuffer`, and compiled `.metallib` `AIR` bitcode shaders).
-- **The Solution (`Indium` + `Iridium`):** While **MoltenVK** translates Vulkan $\rightarrow$ Metal, **Indium** (`darlinghq/indium`) and **Iridium** (`air2spirv`) do the exact reverse: implementing `Metal.framework` on top of **Vulkan 1.3** and transpiling Apple `AIR` LLVM bitcode into Vulkan `SPIR-V` shaders that execute on our headless `SwiftShader` / `virgl` framebuffer.
-
-##### Wall 5: The Real Boss Fight — Closed-Source `UIKitCore` & `SwiftUI`
-Unlike Android (where AOSP open-sources `android.view.*` and Jetpack Compose), Apple keeps `UIKitCore`, `SwiftUI`, and `BackBoardServices` proprietary.
-- **How Ashnazg Approaches iOS Support Pragmatically:**
-  1. **Track 1 — macOS Simulator backend (proposed):** Explore Xcode lifecycle tooling and XCTest/XCUIAutomation against an app built for the iOS Simulator target. Android tests of shared React Native/Flutter code do not establish iOS behavior. No Ashnazg iOS MCP backend, zero-copy capture or iOS runtime timing has been validated. See the [iOS research boundary](research/ios.md).
-  2. **Track 2 — Experimental `ashnazg-darwin` Lab (Mach-O on Linux):** Combines Darling's `mldr`/`dyld`/`objc4` + `seccomp` syscall trampoline + `Indium` Metal-to-Vulkan, loading either clean-room `UIKit` stubs (inspired by `touchHLE`) or mounting an extracted iOS Simulator `dyld_shared_cache` with a headless `BackBoardd` shim.
-
-#### Summary Matrix: iOS-on-Linux Technical Readiness
-
-| Layer | Open-Source Foundation | Mechanism | Status |
-| :--- | :--- | :--- | :--- |
-| **1. CPU Execution** | Native ARMv8-A (`AArch64`) | Direct hardware execution on Apple Silicon & ARM64 Linux CI | **Shared ISA; platform compatibility unverified** |
-| **2. Mach-O & Obj-C Runtime** | **Darling** (`mldr`, `dyld`, `objc4`) | Parses `0xFEEDFACF`, binds symbols, runs Apple's open-source `objc_msgSend` | **macOS prior art; iOS loader/runtime unverified** |
-| **3. XNU BSD & Mach Syscalls** | **`darlingserver`** / `seccomp_unotify` | Traps `svc #0x80` (`x16`), maps BSD calls to Linux & Mach ports to IPC | **Unverified for iOS; substantial ABI/service research** |
-| **4. Metal GPU → Vulkan** | **Indium + Iridium** (`air2spirv`) | Wraps `MTLDevice` over Vulkan 1.3; transpiles `AIR` shaders to `SPIR-V` | **Active R&D (Alpha)** |
-| **5. 64-bit UIKit / SwiftUI** | Simulator `dyld_shared_cache` / **touchHLE** | Either clean-room UIKit shim or hosting Simulator `dyld_shared_cache` | **Hard Research Frontier** |
-
----
-
 ## 5. MCP & Headless CI Protocol Specification
 
 Ashnazg exposes a unified control surface for both AI agents (via Model Context Protocol) and deterministic CI test suites:
@@ -343,9 +270,8 @@ Ashnazg exposes a unified control surface for both AI agents (via Model Context 
 ### Milestone 3: Zero-Setup macOS Apple Silicon MicroVM Launcher (`v0.3`)
 - [ ] Package a single-command macOS launcher (`ashnazg up`) powered by Apple `Virtualization.framework` with a pre-built 25 MB Linux 6.x kernel (`CONFIG_ANDROID_BINDER_IPC=y`, Binderfs and memfd; ashmem is obsolete in current upstream Linux) so macOS developers never have to configure UTM or custom Docker Desktop kernels.
 
-### Milestone 4: Unified Headless iOS Simulator Bridge & `ashnazg-darwin` Lab (`v0.4+`)
+### Milestone 4: Headless iOS Simulator bridge on macOS
 - [ ] Add headless macOS `CoreSimulator` backend (`IOSurface` zero-copy WebP capture + `AXElement` fast socket agent) behind the identical `ashnazg` MCP and CI test runner interface.
-- [ ] Experimental R&D track (`ashnazg-darwin`): prototype running ARM64 iOS Mach-O binaries inside the Linux container via Darling `mldr`/`dyld` + `seccomp_unotify` syscall translation + Indium Metal-to-Vulkan.
 
 ---
 
