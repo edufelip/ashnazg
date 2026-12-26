@@ -32,6 +32,7 @@ from typing import Any, Mapping, Protocol
 from urllib.parse import unquote, urlsplit
 
 from .output import write_json_new
+from .privacy import credential_key, credential_text
 
 
 SCHEMA_VERSION = 1
@@ -47,16 +48,6 @@ METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 REQUEST_HEADERS = frozenset({"accept", "content-type", "x-fixture-run"})
 RESPONSE_HEADERS = frozenset({"content-type", "cache-control", "etag", "x-fixture"})
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z", re.ASCII)
-_SECRET_KEYS = frozenset({
-    "password", "passwd", "passphrase", "secret", "token", "accesstoken",
-    "refreshtoken", "authorization", "cookie", "setcookie", "apikey",
-    "privatekey", "credential", "credentials",
-})
-_SECRET_TEXT = re.compile(
-    r"(?i)\b(?:password|passwd|passphrase|secret|authorization|bearer|basic|token|"
-    r"access[-_]?token|refresh[-_]?token|api[-_]?key)\b"
-    r"(?:\s*(?:=|:)\s*|\s+)\S"
-)
 
 
 class BackendError(ValueError):
@@ -144,10 +135,9 @@ def _json_bytes(value: Any) -> bytes:
 def _safe_key(value: Any, label: str) -> str:
     if not isinstance(value, str) or not value or len(value) > 128:
         raise BackendError(f"{label} must be a bounded string")
-    if _SECRET_TEXT.search(value):
+    if credential_text(value):
         raise BackendError("credential_text_rejected")
-    folded = re.sub(r"[-_]", "", value.casefold())
-    if folded in _SECRET_KEYS:
+    if credential_key(value):
         raise BackendError("credential_input_rejected")
     return value
 
@@ -164,7 +154,7 @@ def _safe_json(value: Any, *, label: str = "value", depth: int = 0) -> Any:
             raise BackendError(f"{label} contains a non-finite number")
         return value
     if isinstance(value, str):
-        if len(value) > 16 * 1024 or _SECRET_TEXT.search(value):
+        if len(value) > 16 * 1024 or credential_text(value):
             raise BackendError("credential_text_rejected")
         return value
     if isinstance(value, (list, tuple)):
@@ -191,7 +181,7 @@ def _safe_json(value: Any, *, label: str = "value", depth: int = 0) -> Any:
 def _safe_identifier(value: Any, label: str) -> str:
     if not isinstance(value, str) or _IDENTIFIER.fullmatch(value) is None:
         raise BackendError(f"{label} must be a bounded identifier")
-    if _SECRET_TEXT.search(value):
+    if credential_text(value):
         raise BackendError("credential_text_rejected")
     return value
 
@@ -206,6 +196,8 @@ def _safe_path(value: Any, label: str = "path") -> str:
     if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment or "\\" in decoded \
             or any(ord(c) < 0x20 for c in decoded):
         raise BackendError(f"{label} must be a local route without query or fragment")
+    if credential_text(decoded):
+        raise BackendError("credential_text_rejected")
     parts = decoded.split("/")[1:]
     if any(part in {"", ".", ".."} for part in parts):
         raise BackendError(f"{label} contains traversal")

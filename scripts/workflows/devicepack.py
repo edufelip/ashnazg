@@ -38,6 +38,7 @@ import time
 from typing import Any, Iterable
 
 from .journeys import instrumented_flow
+from .privacy import credential_key, credential_text
 from .output import require_new_path, write_json_new
 
 
@@ -55,9 +56,6 @@ CLAIMS = {"done", "blocked", "needs_input"}
 SUPPORTED_TOOLS = frozenset({"observe", "ui_snapshot", "act", "ui_act"})
 _CONFIGURED_ANDROID_APP = "configured.android.app"
 _CONFIGURED_IOS_APP = "configured.ios.app"
-_CREDENTIAL_RE = re.compile(
-    r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"
-)
 
 
 def _json(value: Any) -> bytes:
@@ -85,7 +83,10 @@ def _safe(value: Any) -> Any:
         result = {}
         for key, item in value.items():
             name = str(key)
-            result[name] = "[redacted]" if any(word in name.casefold() for word in secret_words) else _safe(item)
+            if credential_text(name):
+                result["[redacted]"] = "[redacted]"
+                continue
+            result[name] = "[redacted]" if credential_key(name) or any(word in name.casefold() for word in secret_words) else _safe(item)
         return result
     if isinstance(value, list):
         return [_safe(item) for item in value[:256]]
@@ -93,8 +94,8 @@ def _safe(value: Any) -> Any:
         lowered = value.casefold()
         if any(word in lowered for word in secret_words):
             return "[redacted]"
-        if _CREDENTIAL_RE.search(value):
-            return _CREDENTIAL_RE.sub("[redacted]", _text(value))
+        if credential_text(value):
+            return "[redacted]"
         return _text(value)
     return value
 

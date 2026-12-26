@@ -54,6 +54,7 @@ fn sources() -> Value {
         "workflows/hybrid",
         "workflows/journeys",
         "workflows/output",
+        "workflows/privacy",
         "workflows/regression",
         "workflows/routing",
         "workflows/visual",

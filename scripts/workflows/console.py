@@ -35,6 +35,8 @@ from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 from urllib.parse import urlsplit, urlunsplit
 
+from .privacy import credential_key, credential_text
+
 
 SCHEMA_VERSION = 1
 MAX_MODEL_BYTES = 2 * 1024 * 1024
@@ -45,11 +47,6 @@ MAX_TIMEOUT_SECONDS = 15 * 60
 MAX_INVALIDATED_IDS = 4096
 
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@+-]{0,127}\Z", re.ASCII)
-_AUTH_SCHEME = re.compile(r"(?i)\b(bearer|basic)\s+[^\s,;]+")
-_SECRET_ASSIGNMENT = re.compile(
-    r"(?i)\b(token|password|passwd|secret|authorization|api[-_]?key|cookie|otp|mfa)\b"
-    r"(\s*(?:=|:)\s*|\s+)([^&\s,;]+)"
-)
 _SECRET_KEY_PARTS = (
     "authorization",
     "cookie",
@@ -131,7 +128,7 @@ def _positive_epoch(value: Any, label: str = "epoch") -> int:
 
 def _secret_key(key: Any) -> bool:
     lowered = str(key).casefold().replace(" ", "_")
-    return any(part in lowered for part in _SECRET_KEY_PARTS)
+    return credential_key(lowered) or any(part in lowered for part in _SECRET_KEY_PARTS)
 
 
 def _redact_url(value: str) -> str:
@@ -180,8 +177,8 @@ def redact(value: Any) -> Any:
             return _redact_url(match.group(0))
 
         value = re.sub(r"(?i)\bhttps?://[^\s<>]+", clean_url, value)
-        value = _AUTH_SCHEME.sub(r"\1 <redacted>", value)
-        value = _SECRET_ASSIGNMENT.sub(lambda match: f"{match.group(1)}=<redacted>", value)
+        if credential_text(value):
+            return "Bearer <redacted>" if value.casefold().startswith("bearer ") else "<redacted>"
         return value[:MAX_TEXT]
     return value
 
@@ -324,7 +321,7 @@ def validate_action(value: Mapping[str, Any]) -> dict[str, Any]:
         action["duration_ms"] = duration
     elif kind == "type":
         text = _bounded_text(value.get("text"), "type text")
-        if _SECRET_ASSIGNMENT.search(text) or _AUTH_SCHEME.search(text):
+        if credential_text(text):
             raise ConsoleError("credential-like text cannot be queued")
         action["text"] = text
     elif kind == "key":
