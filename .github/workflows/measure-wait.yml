@@ -39,6 +39,8 @@ jobs:
           git worktree add --detach arms/fix "$FIX_SHA"
           git worktree add --detach arms/fresh "$FIX_SHA"
           git -C arms/fresh apply "$GITHUB_WORKSPACE/measure/fresh.patch"
+      - name: Add the same diagnostic logging to both arms
+        run: for arm in base fix; do python3 measure/diagnose.py arms/$arm; done
       - name: Build host once from the fix commit
         run: cargo build --release --locked
         working-directory: arms/fix
@@ -88,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [cause, cause-load, screens-1, screens-2, screens-3, screens-4, screens-1-load, screens-2-load, events]  # the other suites ran on the previous commit
+        suite: [events-1, events-2, events-3, events-4, events-5, events-6]  # the other suites ran on earlier commits
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:

@@ -180,11 +180,18 @@ def events_block(harness, client, arm):
             got = client.call("ui_wait", {"condition": "visible", "target": {"text": "Never"}, "timeoutMs": 3000})
             ended = time.monotonic() * 1000
             used = ticks(harness, harness.package) - before
+            time.sleep(1.5)  # shows whether events come back by themselves
             text = harness.adb_cmd("logcat", "-d", "-v", "raw", "-s", "WAITPROBE:I", timeout=60).stdout
+            log = harness.adb_cmd("logcat", "-d", "-v", "raw", "-s", "WAITDIAG:I", timeout=60).stdout.splitlines()
+            received = [int(m[1]) for m in re.finditer(r"^event t=(\d+)", "\n".join(log), re.M)]
+            start, end = began - offset, ended - offset
             sent = sum(began - offset <= int(m[1]) <= ended - offset
                        for m in re.finditer(rf"^run={run} round=\d+ t=(\d+) event$", text, re.M))
             rows.append({"arm": arm, "case": "never holds: " + kind, "size": "small", "error": None, "events_sent": sent,
                          "snapshots": got["snapshot"]["snapshotId"] - first, "agent_cpu_ms": used,
+                         "events_received": sum(start <= t <= end for t in received),
+                         "received_at": [round(t - start) for t in received][-400:] if got["snapshot"]["snapshotId"] - first < 20 else None,
+                         "log": [line for line in log if not line.startswith("event")][:60],
                          "over_timeout_ms": round(ended - began - 3000, 1)})
 
 
@@ -244,7 +251,7 @@ def one_block(serial, arm, index):
                 cause_block(harness, client, arm, seed)
             elif SUITE.startswith("screens"):
                 screens_block(harness, client, arm, seed)
-            elif SUITE == "events":
+            elif SUITE.startswith("events"):
                 events_block(harness, client, arm)
             elif SUITE.startswith("aimed"):
                 aimed_block(harness, client, arm, seed)
@@ -286,7 +293,7 @@ def report():
                 out.append(f"| {case} | {size} | {arm} | {len(found)} | " + " / ".join(f"{quantile(ms, q):.0f}" for q in (.5, .9, .99, 1))
                            + f" | {sum(r['ran_to_deadline'] for r in found)} | {sum(r.get('matched') is False for r in found)}"
                            + f" | {sum(bool(r['error']) for r in found)} | {sum('change' not in r['app'] for r in found)} |")
-    for name in ("events_sent", "snapshots", "agent_cpu_ms", "snapshots_per_s", "agent_cpu_percent", "app_cpu_percent", "over_timeout_ms", "next_served_ms"):
+    for name in ("events_received", "events_sent", "snapshots", "agent_cpu_ms", "snapshots_per_s", "agent_cpu_percent", "app_cpu_percent", "over_timeout_ms", "next_served_ms"):
         for case, size in dict.fromkeys((r["case"], r["size"]) for r in rows if name in r):
             line = {arm: [r[name] for r in rows if (r["case"], r["size"], r["arm"]) == (case, size, arm) and name in r] for arm in ARMS}
             out.append(f"\n{name}, {case}, {size}: " + ", ".join(
