@@ -91,3 +91,7 @@ path = "rust-tests/capability_help.rs"
 [[test]]
 name = "workflow_bundle"
 path = "rust-tests/workflow_bundle.rs"
+
+[[test]]
+name = "app_install"
+path = "rust-tests/app_install.rs"
