@@ -77,7 +77,7 @@ class Mcp:
         env.pop("ASHNAZG_AAPT", None)
         self.times = {}
         t = time.perf_counter()
-        self.p = subprocess.Popen([str(BUILT / binary), "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, bufsize=1 << 20)
+        self.p = subprocess.Popen([str(BUILT / binary), "mcp", "--ui-extensions"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, bufsize=1 << 20)
         self.times["spawn"] = ms_since(t)
         self.n = 0
         if handshake:
@@ -164,7 +164,7 @@ def quantile(values, part):
 # ---------------------------------------------------------------- the ways to read a child
 
 ARMS = {"base": 0, "depth": 1, "depth whole": 2, "hybrid whole": 3, "breadth whole": 4, "depth whole + siblings": 5, "depth whole, root first": 6}
-FEW = ("base", "depth whole", "depth whole, root first")
+FEW = ("base", "depth whole")
 COMPOSE, NATIVE_RN = "com.ashnazg.fixture.compose", "com.ashnazg.fixture.reactnative"
 
 
@@ -261,8 +261,8 @@ def cause_suite():
 
 SCREENS = {
     "settings home": ("am start -W -S -a android.settings.SETTINGS", 10), "settings network": ("am start -W -S -a android.settings.WIRELESS_SETTINGS", 5),
-    "compose lazy feed": (f"am start -W -S -n {COMPOSE}/.MainActivity --ei cards 60 --ez lazy true", 20), "compose 20 cards": (f"am start -W -S -n {COMPOSE}/.MainActivity --ei cards 20", 60),
-    "compose 50 cards": (f"am start -W -S -n {COMPOSE}/.MainActivity --ei cards 50", 150), "react native 10 cards": (f"am start -W -S -n {NATIVE_RN}/.MainActivity --ei cards 10", 30),
+    "compose lazy feed": (f"am start -W -S -n {COMPOSE}/.MainActivity --ei cards 60 --ez lazy true", 20), "compose 20 cards": (f"am start -W -S -n {COMPOSE}/.MainActivity --ei cards 20", 40),
+    "compose 50 cards": (f"am start -W -S -n {COMPOSE}/.MainActivity --ei cards 50", 40), "react native 10 cards": (f"am start -W -S -n {NATIVE_RN}/.MainActivity --ei cards 10", 30),
     "react native 40 cards": (f"am start -W -S -n {NATIVE_RN}/.MainActivity --ei cards 40", 120), "web 10 stories": (f"am start -W -S -n {TREE}/.WebActivity --ei cards 10", 40),
     "web 30 stories": (f"am start -W -S -n {TREE}/.WebActivity --ei cards 30", 120)}
 
@@ -294,13 +294,14 @@ def change_suite():
         for mode, size in (("scroll", 30), ("scroll", 122), ("grid", 122)):
             tree.send(f"build {mode} {size}"); time.sleep(1); nodes = still(agent)["visited"]
             for every in (16, 100):
-                for i in range(30):
+                for i in range(16 if "load" in SUITE else 30):
+                    if left() < 420: break
                     for arm in (FEW if i % 2 else FEW[::-1]):
                         agent.bench(strategy=ARMS[arm]); tree.send(f"storm {every} 100000")
-                        time.sleep(0.05)
+                        time.sleep(0.05); agent.rpc.call("bench_clear")
                         took, result, size_ = agent.rpc.full("ui_snapshot", {"includeInvisible": True})
                         phases = agent.bench()
-                        dump = agent.rpc.call("bench_dump", {"clear": False})
+                        dump = agent.rpc.call("bench_dump")
                         texts = [n["text"] for n in result["nodes"]]
                         ticks = {t.split()[1] for t in texts if t.startswith("Changed ")}
                         paths = [n.split("|")[0] for n in dump["nodes"]]
@@ -315,7 +316,7 @@ def change_suite():
         for key in ("torn (0 or 1)", "rows seen twice", "rows missing", "repeated paths", "stale after calm (0 or 1)"):
             facts.setdefault("snapshots with", {})[key] = {arm: f"{sum(r['phases'][key] > 0 for r in rows if r['arm'] == arm)} of {sum(r['arm'] == arm for r in rows)}" for arm in FEW}
         # A batch travels in one binder message, which has a size limit.
-        for chars in (600, 2000, 4000, 6000, 10000, 60000):
+        for chars in (2000, 10000, 15000, 20000, 30000, 60000):
             count = 60
             tree.send(f"text {count} {chars}"); time.sleep(3)
             agent.bench(strategy=0); expected = agent.rpc.call("bench_dump")
