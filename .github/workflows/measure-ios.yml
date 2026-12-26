@@ -11,17 +11,21 @@ jobs:
   measure:
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include:
-          - { name: app-200a, mode: actions, rounds: 20, arms: '', size: '200' }
-          - { name: app-200b, mode: actions, rounds: 20, arms: '', size: '200' }
-          - { name: app-1000, mode: actions, rounds: 20, arms: '', size: '1000' }
+          - { name: app-a, mode: final, kind: app, order: 'base,fix,fix,base' }
+          - { name: fixture-a, mode: final, kind: fixture, order: 'base,fix,fix,base' }
+          - { name: idle, mode: idle, kind: fixture, order: 'fix,base' }
+          - { name: app-b, mode: final, kind: app, order: 'fix,base,base,fix' }
+          - { name: fixture-b, mode: final, kind: fixture, order: 'fix,base,base,fix' }
     name: ${{ matrix.name }}
     runs-on: macos-26
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Install XcodeGen
         env:
@@ -30,33 +34,34 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string; xcodebuild -version
-          cargo build --locked --release
-          if [ "${{ matrix.mode }}" = actions ]; then
+          sysctl -n hw.ncpu machdep.cpu.brand_string; xcodebuild -version
+          git worktree add --detach arms/base "$(git merge-base origin/main origin/10wh/ios-app-faults)"
+          git worktree add --detach arms/fast origin/10wh/ios-fast-check
+          git worktree add --detach arms/faults origin/10wh/ios-app-faults
+          mkdir -p "$RUNNER_TEMP/out"
+          for arm in base fast faults; do echo "$arm $(git -C arms/$arm rev-parse HEAD)"; done | tee "$RUNNER_TEMP/out/commits.txt"
+          export CARGO_TARGET_DIR="$PWD/target"
+          (cd arms/faults && cargo build --release --locked --bin ashnazg); cp target/release/ashnazg "$RUNNER_TEMP/faults-bin"
+          if [ "${{ matrix.mode }}" = idle ]; then
+            (cd arms/base && cargo build --release --locked --bin ashnazg); cp target/release/ashnazg "$RUNNER_TEMP/base-bin"
+          fi
+          if [ "${{ matrix.kind }}" = app ]; then
             cd measure/ios && xcodegen generate
             xcodebuild build -quiet -project MeasureApp.xcodeproj -scheme MeasureApp -configuration Release \
               -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "$RUNNER_TEMP/measure-dd"
           fi
       - name: Measure
         env:
-          SIZE: ${{ matrix.size }}
-          MODE: ${{ matrix.mode }}
-          ROUNDS: ${{ matrix.rounds }}
-          ARMS: ${{ matrix.arms }}
+          NO_PROBES: '1'
+          KIND: ${{ matrix.kind }}
+          ORDER: ${{ matrix.order }}
         run: |
           set -euo pipefail
-          out="$RUNNER_TEMP/out"
-          run() { python3 measure/ios/run.py "$1" --binary target/release/ashnazg --out "$out" --rounds "$ROUNDS" --arms "$ARMS"; }
-          if [ "$MODE" = actions ]; then
-            run app
-          else run startup; fi
-      - name: Keep failure evidence
-        if: failure()
-        run: |
-          mkdir -p "$RUNNER_TEMP/out/failed"
-          for log in "${TMPDIR:-/tmp}"/ashnazg-ios-*/xcodebuild.log; do
-            [ -f "$log" ] && cp "$log" "$RUNNER_TEMP/out/failed/$(basename "$(dirname "$log")").log" || true
-          done
+          export HOST="$RUNNER_TEMP/faults-bin" BASE_BIN="$RUNNER_TEMP/base-bin" FIX_BIN="$RUNNER_TEMP/faults-bin"
+          export BASE_SRC="$PWD/arms/base/platform/ios"
+          if [ "${{ matrix.mode }}" = idle ]; then FIX_SRC="$PWD/arms/faults/platform/ios"; else FIX_SRC="$PWD/arms/fast/platform/ios"; fi
+          export FIX_SRC
+          python3 measure/ios/run.py "${{ matrix.mode }}" --out "$RUNNER_TEMP/out" --rounds 12
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
