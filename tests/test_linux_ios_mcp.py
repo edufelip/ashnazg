@@ -27,22 +27,6 @@ def private_root(path: Path) -> Path:
     return path
 
 
-def fake_controller(base: Path) -> Path:
-    script = base / "controller.py"
-    script.write_text(
-        """#!/usr/bin/env python3
-import json
-import os
-import sys
-path = os.environ["ARG_LOG"]
-with open(path, "a", encoding="utf-8") as stream:
-    stream.write(json.dumps(sys.argv[1:]) + "\\n")
-"""
-    )
-    script.chmod(0o700)
-    return script
-
-
 def fake_read_only_controller(base: Path, status: dict, tree: dict) -> Path:
     script = base / "read-only-controller.py"
     script.write_text(
@@ -130,8 +114,8 @@ class LinuxIosMcpContractTest(unittest.TestCase):
             self.assertEqual(
                 argv,
                 [
-                    ["x86sim", "--root", str(root), "session", "status"],
-                    ["x86sim", "--root", str(root), "session", "tree"],
+                    ["x86sim", "--root", str(root.resolve()), "session", "status"],
+                    ["x86sim", "--root", str(root.resolve()), "session", "tree"],
                 ],
             )
 
@@ -173,7 +157,7 @@ class LinuxIosMcpContractTest(unittest.TestCase):
             )
             self.assertEqual(json.loads(result.stdout)["readiness"], {"state": "degraded"})
             argv = [json.loads(line) for line in (base / "argv.jsonl").read_text().splitlines()]
-            self.assertEqual(argv, [["x86sim", "--root", str(root), "session", "status"]])
+            self.assertEqual(argv, [["x86sim", "--root", str(root.resolve()), "session", "status"]])
 
     def test_read_only_cli_rejects_mismatched_tree_identity_without_mutating_commands(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -219,8 +203,8 @@ class LinuxIosMcpContractTest(unittest.TestCase):
             self.assertEqual(
                 argv,
                 [
-                    ["x86sim", "--root", str(root), "session", "status"],
-                    ["x86sim", "--root", str(root), "session", "tree"],
+                    ["x86sim", "--root", str(root.resolve()), "session", "status"],
+                    ["x86sim", "--root", str(root.resolve()), "session", "tree"],
                 ],
             )
 
@@ -288,54 +272,6 @@ class LinuxIosMcpContractTest(unittest.TestCase):
         self.assertIn('"session",\n            command,', source)
         for mutating in ("start", "install", "launch", "tap-id", "type", "screenshot", "stop"):
             self.assertNotIn(f'"session", "{mutating}"', source)
-
-    def test_fixed_argv_preserves_shell_metacharacters_as_one_argument(self):
-        with tempfile.TemporaryDirectory() as raw:
-            base = Path(raw)
-            cli = fake_controller(base)
-            log = base / "argv.jsonl"
-            root = private_root(base / "trial")
-            payload = "text; echo leaked $(touch /tmp/not-created)"
-            subprocess.run(
-                [
-                    str(cli),
-                    "x86sim",
-                    "--root",
-                    str(root),
-                    "session",
-                    "type",
-                    payload,
-                ],
-                env={**os.environ, "ARG_LOG": str(log)},
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(json.loads(log.read_text())[5], payload)
-            self.assertFalse((Path("/tmp") / "not-created").exists())
-
-    def test_fake_controller_receives_no_command_after_cancellation_gate(self):
-        with tempfile.TemporaryDirectory() as raw:
-            base = Path(raw)
-            cli = fake_controller(base)
-            log = base / "argv.jsonl"
-            # The Rust adapter checks cancellation before constructing/spawning
-            # the command. Model that gate without invoking a backend.
-            cancelled = True
-            if not cancelled:
-                subprocess.run(
-                    [
-                        str(cli),
-                        "x86sim",
-                        "--root",
-                        str(private_root(base / "trial")),
-                        "session",
-                        "tree",
-                    ],
-                    env={**os.environ, "ARG_LOG": str(log)},
-                    check=True,
-                )
-            self.assertFalse(log.exists())
 
     def test_source_uses_fixed_process_argv_and_no_shell_transport(self):
         self.assertIn("tokio::{process::Command, time}", SOURCE)

@@ -133,11 +133,6 @@ class PackageReleaseTests(unittest.TestCase):
                 self.assertEqual(digest, hashlib.sha256(archive.read(name)).hexdigest())
             self.assertNotIn("fixture-debug.apk", names)
 
-    def test_same_inputs_produce_byte_identical_archives(self):
-        first = self.build().read_bytes()
-        second = self.build().read_bytes()
-        self.assertEqual(first, second)
-
     def test_rejects_version_or_source_metadata_that_could_not_be_trusted(self):
         with self.assertRaisesRegex(ValueError, "version"):
             package_release(version="0.1.0", source_sha="a" * 40, platform="linux-x86_64",

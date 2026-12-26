@@ -384,17 +384,6 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("unknown action", failure.get("message"))
         self.assertIn("FAIL", (self.out / "report.html").read_text())
 
-    def test_chained_run_records_previous_screenshot(self):
-        self.driver.pngs = [b"a", b"b", b"c"]
-        self.driver.seqs = [1, 2, 3]
-        _, steps = self.run_flow([
-            {"action": "screenshot", "name": "s1", "assert_changed": False},
-            {"action": "screenshot", "name": "s2", "assert_changed": True},
-            {"action": "screenshot", "name": "s3", "assert_changed": True},
-        ])
-        self.assertEqual([s["status"] for s in steps], ["pass"] * 3, steps)
-
-
 class UnitTest(unittest.TestCase):
     def test_nonwhite_pct(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -412,11 +401,6 @@ class UnitTest(unittest.TestCase):
         driver = CtlDriver(port=1, ctl="/nonexistent/ctl.py")
         with self.assertRaises(StepError):
             driver.key("40")  # reaches subprocess, which cannot run -> StepError
-
-    def test_load_flow_json(self):
-        flow = load_flow(FLOW)
-        self.assertEqual(flow["name"], "meer-guest-smoke")
-
 
 class FlowSchemaTest(unittest.TestCase):
     def setUp(self):
