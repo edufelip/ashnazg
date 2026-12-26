@@ -21,6 +21,7 @@ on:
       - runtime/microvm/sources.lock.json
       - runtime/mcp-tools.schema.json
       - docs/releases.md
+      - .github/release-notes.md.in
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
@@ -235,7 +236,7 @@ jobs:
             --output "release-files/ashnazg-v0.4.0-$platform.zip" --host-binary target/release/ashnazg \
             --agent-apk android-apks/agent/build/outputs/apk/debug/agent-debug.apk \
             --fixture-apk android-apks/fixture/build/outputs/apk/debug/fixture-debug.apk \
-            --license-file LICENSE --setup-file docs/releases.md \
+            --license-file LICENSE --setup-file .github/release-notes.md.in \
             --third-party-notices "$RUNNER_TEMP/THIRD-PARTY-NOTICES.tar.xz" "${platform_args[@]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -371,4 +372,4 @@ jobs:
           assert set(receipt['passed_modes']) >= {'eof', 'sigterm', 'sigterm-inflight'}
           PYTHON
           gh release create v0.4.0 release-assets/* --repo "$GITHUB_REPOSITORY" \
-            --title 'Ashnazg v0.4.0 experimental native runtime' --notes-file docs/releases.md --verify-tag --prerelease
+            --title 'Ashnazg v0.4.0 experimental native runtime' --notes-file .github/release-notes.md.in --verify-tag --prerelease
