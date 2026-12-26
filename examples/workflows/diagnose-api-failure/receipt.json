@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "run_id": "diag-api",
+  "manifest_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "case_id": "save-flow",
+  "replica": 0,
+  "attempt": 1,
+  "worker_id": "worker-0",
+  "session_id": "session-0",
+  "generation": 1,
+  "backend": "android",
+  "mode": "fixture",
+  "status": "failed",
+  "assertions": [
+    {"id": "save-count", "status": "failed"}
+  ]
+}

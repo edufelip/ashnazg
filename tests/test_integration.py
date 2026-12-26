@@ -6,8 +6,8 @@ from unittest.mock import Mock, call, patch
 
 from scripts.integration import (IntegrationFailure, PRE_INPUT_INVALIDATION, RpcFailure,
                                  _verify_stale_exploration_refusal, assert_sentinel, bundled_preflight,
-                                 tap_marked, verify_live_android_exploration, verify_mcp, verify_native_audit,
-                                 verify_scoped_counter)
+                                 tap_marked, verify_change_during_snapshot, verify_live_android_exploration,
+                                 verify_mcp, verify_native_audit, verify_scoped_counter)
 
 
 class ScopedCounterTests(unittest.TestCase):
@@ -133,8 +133,8 @@ class McpIntegrationTests(unittest.TestCase):
                            ("ui_snapshot", "ui_act", "ui_screenshot", "app_logs", "app_install")]}
             elif params.get("name") == "ui_screenshot":
                 result = {"content": [{"type": "image", "mimeType": "image/png",
-                                       "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
-                                               "AAAADUlEQVQIW2NgYGD4DwABBAEAHnOcQAAAAABJRU5ErkJggg=="}]}
+                                       "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1Pe"
+                                               "AAAADElEQVR4nGNgZGIGAAAOAAfXb+R4AAAAAElFTkSuQmCC"}]}
                 if "crop" in params["arguments"]:
                     metadata = {"frameId": 1, "cropRect": [4, 2, 5, 3], "width": 1, "height": 1,
                                 "trace": {"phases": [{"name": "screenshot.capture"},
@@ -318,6 +318,30 @@ class LiveAndroidIntegrationTests(unittest.TestCase):
             for changes in ({"findings": []}, {"findings": [extra]}, {"uncovered": ["android"]}):
                 with self.subTest(changes=changes), self.assertRaisesRegex(IntegrationFailure, "exactly the two"):
                     self.audit(root, **changes)
+
+
+class ChangeDuringSnapshotTests(unittest.TestCase):
+    @patch("scripts.integration.time.sleep")
+    def test_both_waits_must_see_most_messages(self, sleep):
+        for expect, wait, passes in ((5, 5, True), (3, 3, True), (2, 5, False), (5, 2, False)):
+            with self.subTest(expect=expect, wait=wait):
+                hits = {"expect": expect, "ui_wait": wait}
+
+                def respond(method, params):
+                    kind = "ui_wait" if method == "ui_wait" else "expect" if "expect" in params else None
+                    if kind is None:
+                        return {}
+                    hits[kind] -= 1
+                    result = {"matched": hits[kind] >= 0}
+                    return result if kind == "ui_wait" else {"postcondition": result}
+
+                client = Mock()
+                client.call.side_effect = respond
+                if passes:
+                    self.assertEqual(verify_change_during_snapshot(client, Mock()), {"expect": expect, "ui_wait": wait})
+                else:
+                    with self.assertRaisesRegex(IntegrationFailure, "missed a message"):
+                        verify_change_during_snapshot(client, Mock())
 
 
 if __name__ == "__main__":

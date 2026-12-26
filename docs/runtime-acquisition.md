@@ -18,6 +18,9 @@ deadline and cancellation token cover the transfer. Nonidentity encodings,
 unexpected lengths, excessive data and hash mismatches fail without a success
 receipt. The caller must discard its partial writer. Errors omit signed URLs
 and response bodies.
+The server may send at most 16 MiB before this host accepts it, which also bounds
+the body data held in memory. A connection last used more than 20 seconds ago is
+replaced, because the server may have closed it during a long disk sync.
 
 `runtime_extract` handles the pinned guest's eleven flat regular members with
 bounded XZ memory, decompressed size and per-member sizes. It refuses links,
@@ -27,6 +30,8 @@ an empty, private, owned directory. Cancellation and deadlines are cooperative
 between bounded filesystem operations; an OS call itself cannot be interrupted.
 An asynchronous caller must join a blocking extraction before removing its
 staging directory.
+Blocks of a member that are entirely zero are not written, so on a filesystem
+with sparse files the 4 GiB rootfs takes about as much space as its data.
 
 `runtime_cache` owns the private cache root, exclusive locks, stages and atomic
 promotion. It refuses unmarked caller data, rolls back failed setup, preserves
@@ -41,7 +46,7 @@ mutation is outside this boundary.
 `0.4.0` helper contract. It checks the requested version, 40-character source
 SHA, cancellation state and absolute deadline before opening the cache. One
 blocking worker owns the lock and its stage from cache selection through
-download, extraction, validation, cleanup and no-replace promotion. On a miss,
+download, extraction, validation, disk sync, cleanup and no-replace promotion. On a miss,
 that worker lazily creates one private Tokio runtime and the existing fixed
 production downloader. On a hit, no HTTP client or runtime is created. Dropping
 the caller future cancels the worker token; the worker retains ownership and
