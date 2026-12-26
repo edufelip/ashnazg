@@ -19,7 +19,7 @@ use std::{
 use tokio::io::AsyncWrite;
 use tokio_util::sync::CancellationToken;
 
-const VERSION: &str = "0.4.0";
+const VERSION: &str = "0.3.1";
 const MAX_CATALOG_BYTES: usize = 64 * 1024;
 const MAX_INTEGRITY_BYTES: usize = 64 * 1024;
 const IO_CHUNK: usize = 64 * 1024;
@@ -314,6 +314,7 @@ fn run_worker(
     cancel: &CancellationToken,
     source: Arc<dyn ArtifactSource>,
 ) -> anyhow::Result<RuntimeArtifacts> {
+    let acquired = Instant::now();
     let guard = loop {
         checkpoint(deadline, cancel)?;
         if let Some(guard) = CacheGuard::try_acquire(root)? {
@@ -325,11 +326,14 @@ fn run_worker(
         }
         std::thread::sleep(remaining.min(Duration::from_millis(25)));
     };
+    crate::bench::phase("lock", acquired);
     if let Some(found) = find_cached(&guard, version, source_sha, deadline, cancel)? {
         return Ok(found);
     }
 
+    let began = Instant::now();
     let downloaded = source.fetch_catalog(version, source_sha, deadline, cancel)?;
+    crate::bench::phase("catalog", began);
     checkpoint(deadline, cancel)?;
     let catalog_bytes = downloaded.receipt.bytes;
     ensure!(
@@ -370,6 +374,7 @@ fn run_worker(
         )
         .map(|_| ())
     });
+    let began = Instant::now();
     let entry = match result {
         Ok(()) => match stage.try_promote(&key) {
             Ok(entry) => entry,
@@ -387,6 +392,7 @@ fn run_worker(
             return Err(error);
         }
     };
+    crate::bench::phase("promote", began);
     Ok(artifacts_at(
         &entry, &catalog, version, source_sha, &key, false,
     ))
@@ -468,48 +474,103 @@ fn populate_stage(
         deadline,
         cancel,
     )?;
-    let mut guest_path = None;
-    for (role, name) in [
-        (
-            ArtifactRole::Guest,
-            catalog.artifact(ArtifactRole::Guest).name(),
-        ),
-        (
-            ArtifactRole::Helper,
-            catalog.artifact(ArtifactRole::Helper).name(),
-        ),
-        (
-            ArtifactRole::Agent,
-            catalog.artifact(ArtifactRole::Agent).name(),
-        ),
-        (
-            ArtifactRole::Fixture,
-            catalog.artifact(ArtifactRole::Fixture).name(),
-        ),
-    ] {
-        checkpoint(deadline, cancel)?;
-        let path = stage_path.join(name);
-        let mut file = create_new(&path, PRIVATE_FILE)?;
-        let receipt =
-            source.fetch_artifact(catalog, catalog.artifact(role), &mut file, deadline, cancel)?;
-        file.sync_all()?;
-        let expected = catalog.artifact(role);
-        ensure!(
-            receipt.size == expected.size() && receipt.sha256 == expected.sha256(),
-            "runtime artifact receipt does not match catalog"
-        );
-        if role == ArtifactRole::Guest {
-            guest_path = Some(path);
-        } else if role == ArtifactRole::Helper {
-            fs::set_permissions(&path, fs::Permissions::from_mode(HELPER_FILE))?;
-        }
-    }
-    let guest_path = guest_path.context("guest artifact was not acquired")?;
+    // Measurement only. The guest archive is deleted before promotion, so P_NOGUESTSYNC
+    // leaves out its sync. P_OVERLAP reads it while it is still downloading. Nothing
+    // is promoted before both the download and the extraction accepted every hash.
+    let overlap = crate::bench::on("P_OVERLAP");
+    let guest_path = stage_path.join(catalog.artifact(ArtifactRole::Guest).name());
     let assets_path = stage_path.join("assets");
     fs::create_dir(&assets_path)?;
     fs::set_permissions(&assets_path, fs::Permissions::from_mode(PRIVATE_DIR))?;
-    let extraction =
-        runtime_extract::extract_runtime(&guest_path, &assets_path, catalog, deadline, cancel)?;
+    if overlap {
+        crate::bench::FOLLOW.store(1, std::sync::atomic::Ordering::SeqCst);
+        create_new(&guest_path, PRIVATE_FILE)?;
+    }
+    let download = || -> anyhow::Result<()> {
+        for role in [
+            ArtifactRole::Guest,
+            ArtifactRole::Helper,
+            ArtifactRole::Agent,
+            ArtifactRole::Fixture,
+        ] {
+            let name = catalog.artifact(role).name();
+            checkpoint(deadline, cancel)?;
+            let path = stage_path.join(name);
+            let mut file = if overlap && role == ArtifactRole::Guest {
+                OpenOptions::new().write(true).open(&path)?
+            } else {
+                create_new(&path, PRIVATE_FILE)?
+            };
+            let began = Instant::now();
+            let receipt = source.fetch_artifact(
+                catalog,
+                catalog.artifact(role),
+                &mut file,
+                deadline,
+                cancel,
+            )?;
+            crate::bench::phase(&format!("fetch_{role:?}"), began);
+            let expected = catalog.artifact(role);
+            ensure!(
+                receipt.size == expected.size() && receipt.sha256 == expected.sha256(),
+                "runtime artifact receipt does not match catalog"
+            );
+            if role == ArtifactRole::Guest {
+                crate::bench::FOLLOW.store(0, std::sync::atomic::Ordering::SeqCst);
+            }
+            let began = Instant::now();
+            if role != ArtifactRole::Guest || !crate::bench::on("P_NOGUESTSYNC") {
+                file.sync_all()?;
+            }
+            crate::bench::phase(&format!("sync_{role:?}"), began);
+            if role == ArtifactRole::Helper {
+                fs::set_permissions(&path, fs::Permissions::from_mode(HELPER_FILE))?;
+            }
+        }
+        Ok(())
+    };
+    let began = Instant::now();
+    let extraction = if overlap {
+        std::thread::scope(|scope| -> anyhow::Result<ExtractionReceipt> {
+            let worker = scope.spawn(|| {
+                let result = download();
+                if result.is_err() {
+                    crate::bench::FOLLOW.store(2, std::sync::atomic::Ordering::SeqCst);
+                }
+                result
+            });
+            let extracted = runtime_extract::extract_runtime(
+                &guest_path,
+                &assets_path,
+                catalog,
+                deadline,
+                cancel,
+            );
+            worker
+                .join()
+                .map_err(|_| anyhow!("runtime download worker failed"))??;
+            extracted
+        })?
+    } else {
+        download()?;
+        if crate::bench::on("P_DOWNLOAD_ONLY") {
+            bail!("downloads finished, stopping as asked");
+        }
+        let began = Instant::now();
+        let extraction =
+            runtime_extract::extract_runtime(&guest_path, &assets_path, catalog, deadline, cancel)?;
+        crate::bench::phase("extract", began);
+        extraction
+    };
+    crate::bench::phase("download_and_extract", began);
+    if crate::bench::on("P_SYNCASSETS") {
+        let began = Instant::now();
+        for name in ASSET_NAMES {
+            File::open(assets_path.join(name))?.sync_all()?;
+        }
+        File::open(&assets_path)?.sync_all()?;
+        crate::bench::phase("sync_assets", began);
+    }
     validate_extraction(&extraction, catalog)?;
     checkpoint(deadline, cancel)?;
     fs::remove_file(&guest_path)?;
@@ -1048,7 +1109,7 @@ mod tests {
     fn archive_fixture(source_sha: &str) -> Vec<u8> {
         let kernel = b"tiny kernel";
         let rootfs = b"tiny rootfs";
-        let manifest = format!(r#"{{"schema_version":1,"version":"0.4.0","source_sha":"{source_sha}","architecture":"aarch64","files":{{"kernel":{{"sha256":"{}","size":{}}},"rootfs.ext4":{{"sha256":"{}","size":{}}}}},"guest":{{"kernel_version":"6.12.117","base":"alpine-3.22.8-aarch64","redroid_index":"sha256:b51bde9cef80f7bd7581148192f2b2f4d41f23c6344cfe88eceeb8ddd67490ee"}}}}"#, digest(kernel), kernel.len(), digest(rootfs), rootfs.len()).into_bytes();
+        let manifest = format!(r#"{{"schema_version":1,"version":"0.3.1","source_sha":"{source_sha}","architecture":"aarch64","files":{{"kernel":{{"sha256":"{}","size":{}}},"rootfs.ext4":{{"sha256":"{}","size":{}}}}},"guest":{{"kernel_version":"6.12.117","base":"alpine-3.22.8-aarch64","redroid_index":"sha256:b51bde9cef80f7bd7581148192f2b2f4d41f23c6344cfe88eceeb8ddd67490ee"}}}}"#, digest(kernel), kernel.len(), digest(rootfs), rootfs.len()).into_bytes();
         let contents: BTreeMap<&str, Vec<u8>> = [
             ("kernel", kernel.to_vec()),
             ("rootfs.ext4", rootfs.to_vec()),
@@ -1091,7 +1152,7 @@ mod tests {
         let helper = b"helper bytes".to_vec();
         let agent = b"agent bytes".to_vec();
         let fixture = b"fixture bytes".to_vec();
-        let catalog = format!(r#"{{"schema_version":1,"version":"0.4.0","release_tag":"v0.4.0","source_sha":"{source_sha}","artifacts":{{"guest":{{"name":"ashnazg-microvm-v0.4.0-linux-aarch64.tar.xz","platform":"linux-aarch64","source_sha":"{source_sha}","size":{},"sha256":"{}"}},"helper":{{"name":"ashnazg-vm-v0.4.0-macos-aarch64","platform":"macos-aarch64","source_sha":"{source_sha}","size":{},"sha256":"{}"}},"agent":{{"name":"ashnazg-agent-v0.4.0.apk","platform":"android","source_sha":"{source_sha}","size":{},"sha256":"{}"}},"fixture":{{"name":"ashnazg-fixture-v0.4.0.apk","platform":"android","source_sha":"{source_sha}","size":{},"sha256":"{}"}}}},"source_archives":[]}}"#, guest.len(), digest(&guest), helper.len(), digest(&helper), agent.len(), digest(&agent), fixture.len(), digest(&fixture)).into_bytes();
+        let catalog = format!(r#"{{"schema_version":1,"version":"0.3.1","release_tag":"v0.4.0","source_sha":"{source_sha}","artifacts":{{"guest":{{"name":"ashnazg-microvm-v0.4.0-linux-aarch64.tar.xz","platform":"linux-aarch64","source_sha":"{source_sha}","size":{},"sha256":"{}"}},"helper":{{"name":"ashnazg-vm-v0.4.0-macos-aarch64","platform":"macos-aarch64","source_sha":"{source_sha}","size":{},"sha256":"{}"}},"agent":{{"name":"ashnazg-agent-v0.4.0.apk","platform":"android","source_sha":"{source_sha}","size":{},"sha256":"{}"}},"fixture":{{"name":"ashnazg-fixture-v0.4.0.apk","platform":"android","source_sha":"{source_sha}","size":{},"sha256":"{}"}}}},"source_archives":[]}}"#, guest.len(), digest(&guest), helper.len(), digest(&helper), agent.len(), digest(&agent), fixture.len(), digest(&fixture)).into_bytes();
         let artifacts = [
             (
                 "ashnazg-microvm-v0.4.0-linux-aarch64.tar.xz".to_owned(),

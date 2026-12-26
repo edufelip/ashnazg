@@ -34,3 +34,20 @@ pub use runtime_acquire::{RuntimeArtifacts, acquire_runtime};
 
 pub use guest::{GuestClient, GuestError};
 pub use host::{HostConfig, app_install, validate_loopback_addr, validate_ui_act};
+
+/// Measurement only: phase timings on stderr and prototype switches.
+pub mod bench {
+    use std::sync::atomic::AtomicU8;
+    use std::time::Instant;
+    /// 0: the archive is complete. 1: it is still growing. 2: its download failed.
+    pub static FOLLOW: AtomicU8 = AtomicU8::new(0);
+    pub fn on(name: &str) -> bool {
+        std::env::var_os(name).is_some()
+    }
+    pub fn phase(name: &str, since: Instant) {
+        secs(name, since.elapsed().as_secs_f64());
+    }
+    pub fn secs(name: &str, value: f64) {
+        eprintln!("PHASE {name} {value:.4}");
+    }
+}

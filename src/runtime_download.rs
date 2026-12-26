@@ -47,9 +47,22 @@ pub struct RuntimeDownloader {
 
 impl RuntimeDownloader {
     pub fn new() -> Result<Self> {
-        let client = Client::builder()
-            .https_only(true)
-            .redirect(Policy::none())
+        let mut builder = Client::builder().https_only(true).redirect(Policy::none());
+        if crate::bench::on("P_NOPOOL") {
+            builder = builder.pool_max_idle_per_host(0);
+        }
+        if crate::bench::on("P_IDLE20") {
+            builder = builder.pool_idle_timeout(Duration::from_secs(20));
+        }
+        if crate::bench::on("P_ADAPTIVE") {
+            builder = builder.http2_adaptive_window(true);
+        }
+        if crate::bench::on("P_WINDOW16") {
+            builder = builder
+                .http2_initial_stream_window_size(16 * 1024 * 1024)
+                .http2_initial_connection_window_size(16 * 1024 * 1024);
+        }
+        let client = builder
             .build()
             .map_err(|_| anyhow!("could not initialize runtime downloader"))?;
         Ok(Self { client })
@@ -178,7 +191,8 @@ impl HttpTransport for ReqwestTransport<'_> {
             .timeout(timeout)
             .send()
             .await
-            .map_err(|_| ())?;
+            .map_err(|error| eprintln!("REQUEST_ERROR {:?}", error.without_url()))?;
+        eprintln!("HTTP {:?} {}", response.version(), response.status());
         let headers = response.headers();
         let lengths = headers.get_all(CONTENT_LENGTH);
         let raw_header = headers.get(CONTENT_LENGTH);
@@ -207,7 +221,7 @@ impl HttpBody for ReqwestBody {
             .chunk()
             .await
             .map(|chunk| chunk.map(|bytes| bytes.to_vec()))
-            .map_err(|_| ())
+            .map_err(|error| eprintln!("BODY_ERROR {:?}", error.without_url()))
     }
 }
 
@@ -293,8 +307,11 @@ async fn fetch_entry_with<T: HttpTransport, W: AsyncWrite + Unpin>(
     writer: &mut W,
     deadline: Instant,
 ) -> Result<DownloadReceipt> {
+    let began = std::time::Instant::now();
     let (mut response, final_url) = get_final(transport, initial, deadline).await?;
     validate_body_response(&response, Some(expected_size))?;
+    crate::bench::phase("artifact_headers", began);
+    let (mut write_time, mut hash_time) = (Duration::ZERO, Duration::ZERO);
     let mut hasher = Sha256::new();
     let mut size = 0u64;
     while let Some(chunk) = response
@@ -309,13 +326,20 @@ async fn fetch_entry_with<T: HttpTransport, W: AsyncWrite + Unpin>(
         if next > expected_size {
             bail!("runtime artifact size exceeded");
         }
+        let step = std::time::Instant::now();
         writer
             .write_all(&chunk)
             .await
             .map_err(|_| anyhow!("runtime artifact writer failed"))?;
+        write_time += step.elapsed();
+        let step = std::time::Instant::now();
         hasher.update(&chunk);
+        hash_time += step.elapsed();
         size = next;
     }
+    crate::bench::phase("artifact_total", began);
+    crate::bench::secs("artifact_write", write_time.as_secs_f64());
+    crate::bench::secs("artifact_hash", hash_time.as_secs_f64());
     if size != expected_size {
         bail!("runtime artifact size mismatch");
     }
