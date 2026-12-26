@@ -90,8 +90,8 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun Item(n: Int) = Column {
         Cell("Row $n", "row-$n", n)
-        if (nested == 1 && n % 4 == 3) Row(Modifier.horizontalScroll(rememberScrollState())) { for (k in 0 until 12) Cell("Cell $n.$k    ", "cell-$n-$k", 1000 + k, false) }
-        if (nested == 1 && n == 14) Column(Modifier.height(110.dp).verticalScroll(rememberScrollState())) { for (k in 0 until 12) Cell("Inner $k", "inner-$k", 2000 + k) }
+        if ((nested == 1 || nested == 2) && n % 4 == 3) Row(Modifier.horizontalScroll(rememberScrollState())) { for (k in 0 until 12) Cell("Cell $n.$k    ", "cell-$n-$k", 1000 + k, false) }
+        if ((nested == 1 || nested == 3) && n == 14) Column(Modifier.height(110.dp).verticalScroll(rememberScrollState())) { for (k in 0 until 12) Cell("Inner $k", "inner-$k", 2000 + k) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
