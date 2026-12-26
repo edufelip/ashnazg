@@ -1,0 +1,10 @@
+{
+  "data": {
+    "count": 0,
+    "fixture": "explore-demo"
+  },
+  "screen": {
+    "screen": "home",
+    "visible": ["counter"]
+  }
+}

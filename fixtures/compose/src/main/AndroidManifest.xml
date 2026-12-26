@@ -11,6 +11,9 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".HostActivity"
+            android:exported="true" />
+        <activity
             android:name=".EdgeActivity"
             android:exported="true" />
     </application>
