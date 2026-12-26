@@ -510,6 +510,139 @@ mod tests {
         );
     }
 
+    fn new_file() -> (tempfile::TempDir, std::path::PathBuf, File) {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("member");
+        let file = File::create_new(&path).unwrap();
+        (temp, path, file)
+    }
+
+    fn copy(
+        input: &mut impl Read,
+        output: &File,
+        size: u64,
+        cancel: &CancellationToken,
+    ) -> anyhow::Result<String> {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        copy_member(input, output, size, None, deadline, cancel)
+    }
+
+    /// Bytes that are never zero, so a hole can only hide a real zero.
+    fn data(length: usize) -> Vec<u8> {
+        (0..length).map(|i| (i % 251) as u8 + 1).collect()
+    }
+
+    #[test]
+    fn members_are_byte_identical_whatever_their_zeros_look_like() {
+        let zeros = |length: usize| vec![0u8; length];
+        let block = 4096;
+        let cases: Vec<Vec<u8>> = vec![
+            data(1),
+            zeros(1),
+            zeros(block),
+            zeros(block + 1),
+            data(MEMBER_CHUNK),
+            zeros(MEMBER_CHUNK),
+            [data(block), zeros(block), data(block)].concat(),
+            [zeros(block), data(1)].concat(),
+            [data(1), zeros(3 * block), data(1)].concat(),
+            [zeros(block - 1), data(2), zeros(block - 1)].concat(),
+            [data(MEMBER_CHUNK - 1), zeros(2 * block), data(7)].concat(),
+            [
+                zeros(MEMBER_CHUNK - 1),
+                data(1),
+                zeros(MEMBER_CHUNK),
+                data(1),
+            ]
+            .concat(),
+            [data(10), zeros(2 * MEMBER_CHUNK + 10)].concat(),
+            data(HASH_QUEUE * MEMBER_CHUNK * 2 + 13),
+        ];
+        for (case, expected) in cases.iter().enumerate() {
+            let (_temp, path, file) = new_file();
+            let digest = copy(
+                &mut &expected[..],
+                &file,
+                expected.len() as u64,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            assert!(fs::read(&path).unwrap() == *expected, "case {case}");
+            assert_eq!(digest, digest_hex(&Sha256::digest(expected)), "case {case}");
+        }
+    }
+
+    #[test]
+    fn zero_blocks_take_no_disk_space() {
+        let zeros = vec![0u8; 32 * 1024 * 1024];
+        let rootfs = [data(8192), zeros, data(8192)].concat();
+        let items: Vec<_> = NAMES
+            .iter()
+            .map(|name| {
+                let bytes = match *name {
+                    "rootfs.ext4" => rootfs.clone(),
+                    "manifest.json" => manifest(b"kernel bytes", &rootfs),
+                    _ => contents(name),
+                };
+                (*name, bytes, EntryType::Regular)
+            })
+            .collect();
+        let bytes = archive(&items);
+        let f = fixture(&bytes);
+        extract_runtime(
+            &f.archive,
+            &f.output,
+            &catalog(&bytes),
+            Instant::now() + Duration::from_secs(60),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let path = f.output.join("rootfs.ext4");
+        assert!(fs::read(&path).unwrap() == rootfs);
+        let metadata = fs::metadata(&path).unwrap();
+        assert_eq!(metadata.len(), rootfs.len() as u64);
+        let allocated = metadata.blocks() * 512;
+        assert!(allocated < 1024 * 1024, "{allocated} bytes allocated");
+    }
+
+    #[test]
+    fn a_member_stops_at_cancellation_a_read_error_or_the_wrong_length() {
+        struct Endless<'a>(usize, &'a CancellationToken);
+        impl Read for Endless<'_> {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                self.0 += buffer.len();
+                if self.0 > 20 * MEMBER_CHUNK {
+                    self.1.cancel();
+                }
+                assert!(self.0 < 30 * MEMBER_CHUNK, "read on after cancellation");
+                buffer.fill(1);
+                Ok(buffer.len())
+            }
+        }
+        let (_temp, _, file) = new_file();
+        let cancel = CancellationToken::new();
+        let error = copy(&mut Endless(0, &cancel), &file, u64::MAX, &cancel).unwrap_err();
+        assert_eq!(error.to_string(), "runtime extraction cancelled");
+
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("broken archive"))
+            }
+        }
+        let cancel = CancellationToken::new();
+        let (_temp, _, file) = new_file();
+        let mut input = (&data(3 * MEMBER_CHUNK)[..]).chain(Broken);
+        let error = copy(&mut input, &file, u64::MAX, &cancel).unwrap_err();
+        assert_eq!(error.to_string(), "broken archive");
+
+        let bytes = data(100);
+        for size in [99, 101] {
+            let (_temp, _, file) = new_file();
+            assert!(copy(&mut &bytes[..], &file, size, &cancel).is_err());
+        }
+    }
+
     #[test]
     fn directory_iteration_distinguishes_io_error_from_end_of_directory() {
         let error = checked_directory_entry(|| {
@@ -526,19 +659,23 @@ mod tests {
     }
 }
 use crate::runtime_catalog::{ArtifactRole, RuntimeCatalog};
-use anyhow::{Context, bail, ensure};
+use anyhow::{Context, anyhow, bail, ensure};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashSet},
     ffi::CString,
     fs::File,
-    io::{self, Read, Write},
+    io::{self, Read},
     os::{
         fd::{AsRawFd, FromRawFd},
-        unix::{ffi::OsStrExt, fs::MetadataExt},
+        unix::{
+            ffi::OsStrExt,
+            fs::{FileExt, MetadataExt},
+        },
     },
     path::{Component, Path},
+    sync::mpsc,
     time::Instant,
 };
 use tokio_util::sync::CancellationToken;
@@ -550,6 +687,9 @@ use xz2::{
 const XZ_MEMORY_LIMIT: u64 = 128 * 1024 * 1024;
 const MAX_EXPANDED_BYTES: u64 = 6 * 1024 * 1024 * 1024;
 const IO_CHUNK: usize = 64 * 1024;
+const MEMBER_CHUNK: usize = 256 * 1024;
+/// Chunks that may wait for the hashing thread, so at most about 2.5 MiB are in memory.
+const HASH_QUEUE: usize = 8;
 const MEMBER_NAMES: [&str; 11] = [
     "kernel",
     "rootfs.ext4",
@@ -748,38 +888,15 @@ fn extract_with_limits(
             );
 
             let output = create_member(&dest_fd, &name)?;
-            let mut hasher = Sha256::new();
-            let mut member_size = 0u64;
-            let mut this_manifest = if name == "manifest.json" {
-                Some(Vec::with_capacity(size as usize))
-            } else {
-                None
-            };
-            let mut buffer = [0u8; IO_CHUNK];
-            loop {
-                checkpoint(deadline, cancel)?;
-                let read = entry.read(&mut buffer)?;
-                if read == 0 {
-                    break;
-                }
-                ensure!(
-                    member_size
-                        .checked_add(read as u64)
-                        .is_some_and(|next| next <= size && next <= limits.members[index]),
-                    "runtime member exceeds its declared size or limit"
-                );
-                write_all_checked(&output, &buffer[..read], deadline, cancel)?;
-                hasher.update(&buffer[..read]);
-                if let Some(bytes) = &mut this_manifest {
-                    bytes.extend_from_slice(&buffer[..read]);
-                }
-                member_size += read as u64;
-            }
-            ensure!(
-                member_size == size,
-                "runtime member length differs from its header"
-            );
-            let digest = digest_hex(&hasher.finalize());
+            let mut this_manifest = (name == "manifest.json").then(Vec::new);
+            let digest = copy_member(
+                &mut entry,
+                &output,
+                size,
+                this_manifest.as_mut(),
+                deadline,
+                cancel,
+            )?;
             let record = ExtractedMember {
                 size,
                 sha256: digest,
@@ -981,19 +1098,85 @@ fn checkpoint_io(deadline: Instant, cancel: &CancellationToken) -> io::Result<()
     checkpoint(deadline, cancel).map_err(|error| io::Error::other(error.to_string()))
 }
 
-fn write_all_checked(
-    file: &File,
-    mut bytes: &[u8],
+/// Writes one member of exactly `size` bytes to a new file and returns its SHA-256.
+/// The digest runs on a second thread, because it takes about as long as the decoding.
+/// The caller decides what the digest must be; until then the file is not trusted.
+fn copy_member(
+    input: &mut impl Read,
+    output: &File,
+    size: u64,
+    mut manifest: Option<&mut Vec<u8>>,
     deadline: Instant,
     cancel: &CancellationToken,
-) -> anyhow::Result<()> {
-    while !bytes.is_empty() {
-        checkpoint(deadline, cancel)?;
-        let count = (&*file).write(&bytes[..bytes.len().min(IO_CHUNK)])?;
-        ensure!(count > 0, "short write while extracting runtime member");
-        bytes = &bytes[count..];
+) -> anyhow::Result<String> {
+    std::thread::scope(|scope| {
+        let (full, to_hash) = mpsc::sync_channel::<Vec<u8>>(HASH_QUEUE);
+        let (hashed, reusable) = mpsc::channel();
+        let hasher = scope.spawn(move || {
+            let mut hasher = Sha256::new();
+            for chunk in to_hash {
+                hasher.update(&chunk);
+                let _ = hashed.send(chunk);
+            }
+            digest_hex(&hasher.finalize())
+        });
+        // An early return drops `full`, which ends the hasher.
+        let mut written = 0u64;
+        loop {
+            let mut chunk = reusable.try_recv().unwrap_or_default();
+            chunk.resize(MEMBER_CHUNK, 0);
+            let mut filled = 0;
+            while filled < chunk.len() {
+                checkpoint(deadline, cancel)?;
+                let read = input.read(&mut chunk[filled..])?;
+                if read == 0 {
+                    break;
+                }
+                filled += read;
+            }
+            if filled == 0 {
+                break;
+            }
+            chunk.truncate(filled);
+            ensure!(
+                filled as u64 <= size - written,
+                "runtime member exceeds its declared size"
+            );
+            write_data_blocks(output, written, &chunk)?;
+            if let Some(bytes) = &mut manifest {
+                bytes.extend_from_slice(&chunk);
+            }
+            written += filled as u64;
+            full.send(chunk)
+                .map_err(|_| anyhow!("runtime member hasher stopped"))?;
+        }
+        drop(full);
+        ensure!(
+            written == size,
+            "runtime member length differs from its header"
+        );
+        // Blocks that were left out read as zeros once the file has its length.
+        output.set_len(size)?;
+        hasher
+            .join()
+            .map_err(|_| anyhow!("runtime member hasher failed"))
+    })
+}
+
+/// Writes a chunk of a new file, but leaves out its blocks that are entirely zero.
+fn write_data_blocks(file: &File, offset: u64, chunk: &[u8]) -> io::Result<()> {
+    const ZEROS: [u8; 4096] = [0; 4096];
+    let write = |from: usize, to: usize| file.write_all_at(&chunk[from..to], offset + from as u64);
+    let (mut unwritten, mut end) = (0, 0);
+    for block in chunk.chunks(ZEROS.len()) {
+        let start = end;
+        end += block.len();
+        if *block == ZEROS[..block.len()] {
+            write(unwritten, start)?;
+            unwritten = end;
+        }
     }
-    Ok(())
+    write(unwritten, end)
 }
 
 fn digest_hex(bytes: &[u8]) -> String {
