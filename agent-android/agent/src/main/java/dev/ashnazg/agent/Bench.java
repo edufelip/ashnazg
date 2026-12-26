@@ -6,7 +6,7 @@ import org.json.JSONObject;
 
 /** Hunt-only phase timers and variant switch. flags=0 keeps the shipped code paths. */
 final class Bench {
-    static volatile int flags;
+    static volatile int flags, strategy;
     /** Screenshot variant: base, jpeg:Q, pngfast:LEVEL:FILTER:THREADS. */
     static volatile String enc = "base";
     static volatile boolean cropFirst, splice;

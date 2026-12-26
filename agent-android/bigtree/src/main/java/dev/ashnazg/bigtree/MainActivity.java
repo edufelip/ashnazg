@@ -9,10 +9,15 @@ import java.net.*;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
 
-/** Control port 7801. "build scroll|grid ROWS" / "tick K" change K row titles; each replies "ok". */
+/** Control port 7801. "build scroll|grid|cards ROWS" (add "noid" for views without IDs), "text ROWS CHARS", "tick K" changes K row titles,
+ *  "storm MS K" repeats that and adds and removes a row, "calm" ends it. Each replies "ok" and the nodes built since the last reply. */
 public final class MainActivity extends Activity {
     private final List<TextView> titles = new ArrayList<>();
+    static int cards = 10;
     private int tick;
+    private Runnable storm;
+    private LinearLayout rowsView;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private ServerSocket server;
 
     @Override protected void onCreate(Bundle b) {
@@ -26,16 +31,23 @@ public final class MainActivity extends Activity {
      *  grid: the same rows, shrunk so that all of them are on screen. */
     private void build(String mode, int rows) {
         titles.clear();
-        boolean grid = mode.equals("grid");
+        if (mode.equals("cards")) {
+            cards = rows;
+            setContentView(Cards.screen(this, "Main header", rows, () -> startActivity(new android.content.Intent(this, DetailActivity.class))));
+            return;
+        }
+        boolean grid = mode.startsWith("grid"), ids = !mode.endsWith("noid");
         LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); list.setId(R.id.list);
         int cols = grid ? Math.max(1, rows / 100) : 1;
-        LinearLayout line = null;
+        LinearLayout line = null; rowsView = list;
         for (int i = 0; i < rows; i++) {
             LinearLayout row = new LinearLayout(this); row.setId(R.id.row); row.setClickable(true);
             TextView title = new TextView(this); title.setId(R.id.title); title.setText("Item number " + i);
             TextView sub = new TextView(this); sub.setId(R.id.subtitle); sub.setText("Secondary description for item " + i);
             Button go = new Button(this); go.setId(R.id.action); go.setText("Open " + i); go.setOnClickListener(v -> { });
             titles.add(title);
+            if (!ids) for (View v : new View[]{row, title, sub, go}) v.setId(View.NO_ID);
+            for (View v : new View[]{row, title, sub, go}) v.setAccessibilityDelegate(Cards.COUNT);
             if (grid) {
                 for (TextView v : new TextView[]{title, sub, go}) {
                     v.setTextSize(2); v.setSingleLine(); v.setPadding(0, 0, 0, 0); v.setMinWidth(0); v.setMinHeight(0); v.setMinimumWidth(0); v.setMinimumHeight(0);
@@ -52,6 +64,43 @@ public final class MainActivity extends Activity {
         else { ScrollView s = new ScrollView(this); s.setPadding(0, 150, 0, 0); s.addView(list); setContentView(s); }
     }
 
+    private void text(int rows, int chars) {
+        titles.clear();
+        LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); list.setPadding(0, 150, 0, 0);
+        for (int i = 0; i < rows; i++) {
+            TextView t = new TextView(this); t.setMaxLines(2);
+            t.setText("Row " + i + " " + "words ".repeat(chars / 6)); list.addView(t);
+        }
+        ScrollView s = new ScrollView(this); s.addView(list); setContentView(s);
+    }
+
+    private void change(int count) {
+        tick++;
+        for (int i = 0; i < Math.min(titles.size(), count); i++) titles.get(i).setText("Changed " + tick + " item " + i);
+    }
+
+    private void storm(int every, int count) {
+        storm = () -> {
+            change(count);
+            if (tick % 3 == 0) {
+                View last = rowsView.getChildAt(rowsView.getChildCount() - 1);
+                rowsView.removeView(last); rowsView.addView(last, tick % 2 == 0 ? 0 : rowsView.getChildCount());
+            }
+            handler.postDelayed(storm, every);
+        };
+        storm.run();
+    }
+
+    private void command(String[] p) {
+        switch (p[0]) {
+            case "build": build(p[1], Integer.parseInt(p[2])); break;
+            case "text": text(Integer.parseInt(p[1]), Integer.parseInt(p[2])); break;
+            case "storm": storm(Integer.parseInt(p[1]), Integer.parseInt(p[2])); break;
+            case "calm": handler.removeCallbacks(storm); break;
+            default: change(Integer.parseInt(p[1]));
+        }
+    }
+
     private void serve() {
         try {
             server = new ServerSocket(7801, 2, InetAddress.getByName("127.0.0.1"));
@@ -62,12 +111,11 @@ public final class MainActivity extends Activity {
                     String[] p = line.split(" ");
                     CountDownLatch done = new CountDownLatch(1);
                     runOnUiThread(() -> {
-                        if (p[0].equals("build")) build(p[1], Integer.parseInt(p[2]));
-                        else { tick++; for (int i = 0; i < Math.min(titles.size(), Integer.parseInt(p[1])); i++) titles.get(i).setText("Changed " + tick + " item " + i); }
+                        command(p);
                         getWindow().getDecorView().post(done::countDown);
                     });
                     done.await();
-                    s.getOutputStream().write("ok\n".getBytes()); s.getOutputStream().flush();
+                    s.getOutputStream().write(("ok " + Cards.built.getAndSet(0) + "\n").getBytes()); s.getOutputStream().flush();
                 }
             }
         } catch (Exception e) { android.util.Log.w("Bigtree", e); }

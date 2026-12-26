@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {
   Pressable,
   SafeAreaView,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -9,7 +10,39 @@ import {
   View,
 } from 'react-native';
 
-export default function App() {
+function Item({index}) {
+  const [liked, setLiked] = useState(false);
+  return (
+    <Pressable testID={`card-${index}`} style={{padding: 8}}>
+      <View style={{flexDirection: 'row'}}>
+        <View accessible accessibilityLabel={`Picture ${index}`} style={{width: 48, height: 48, backgroundColor: '#888'}} />
+        <View>
+          <Text>Product {index}</Text>
+          <Text>Short description of product {index}</Text>
+          <Text>$ {index}.90</Text>
+        </View>
+      </View>
+      <View style={{flexDirection: 'row'}}>
+        <Pressable testID={`like-${index}`} onPress={() => setLiked(!liked)}>
+          <Text>{liked ? 'Unlike' : 'Like'} {index}</Text>
+        </Pressable>
+        <Pressable testID={`share-${index}`} onPress={() => {}}>
+          <Text>Share {index}</Text>
+        </Pressable>
+      </View>
+    </Pressable>
+  );
+}
+
+export default function App({cards}) {
+  return cards ? (
+    <ScrollView style={{marginTop: StatusBar.currentHeight ?? 0}}>
+      {Array.from({length: cards}, (_, i) => <Item key={i} index={i} />)}
+    </ScrollView>
+  ) : <Counter />;
+}
+
+function Counter() {
   const [count, setCount] = useState(0);
   const [value, setValue] = useState('');
 

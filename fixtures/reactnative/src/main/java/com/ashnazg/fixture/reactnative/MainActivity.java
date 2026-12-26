@@ -16,6 +16,12 @@ public final class MainActivity extends ReactActivity {
         return new DefaultReactActivityDelegate(
                 this,
                 getMainComponentName(),
-                DefaultNewArchitectureEntryPoint.getFabricEnabled());
+                DefaultNewArchitectureEntryPoint.getFabricEnabled()) {
+            @Override protected android.os.Bundle getLaunchOptions() {
+                android.os.Bundle options = new android.os.Bundle();
+                options.putInt("cards", getIntent().getIntExtra("cards", 0));
+                return options;
+            }
+        };
     }
 }

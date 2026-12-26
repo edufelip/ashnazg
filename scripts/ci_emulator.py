@@ -254,7 +254,7 @@ class EmulatorSupervisor:
         env = os.environ.copy()
         env["ANDROID_AVD_HOME"] = str(self.avd_home)
         command = [self.avdmanager, "create", "avd", "-n", self.avd_name,
-                   "-k", "system-images;android-35;default;x86_64", "--device", "pixel_6"]
+                   "-k", f"system-images;android-{os.environ.get('API', '35')};default;x86_64", "--device", "pixel_6"]
         result = subprocess.run(command, input="no\n", check=True, text=True, capture_output=True,
                                 timeout=120, env=env)
         config = avd_config_path(self.avd_home, self.avd_name)

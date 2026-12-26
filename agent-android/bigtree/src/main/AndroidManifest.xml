@@ -3,5 +3,14 @@
     <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="Bigtree">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" />
         <activity android:name=".FeedActivity" android:exported="true" android:launchMode="singleTop" />
+        <activity android:name=".WebActivity" android:exported="true" />
+        <activity android:name=".DetailActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="bigtree" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
