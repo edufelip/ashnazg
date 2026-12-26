@@ -102,7 +102,7 @@ class Session:
         r = self.request("tools/call", {"name": name, "arguments": args}, 300)
         ms = (time.perf_counter() - t) * 1e3
         try:
-            op = self.ops.get(timeout=2)
+            op = self.ops.get(timeout=0 if os.environ.get("NO_PROBES") else 2)
         except queue.Empty:
             op = {}
         ok = "result" in r and not r["result"].get("isError")
@@ -334,13 +334,126 @@ def app(binary, out, rounds):
         (out / "app-session.json").write_text(json.dumps({"code": code, **s.record()}, indent=1))
 
 
+def final(out, kind, rounds):
+    """Unmodified commits. One host binary; only the bridge sources differ. Order A B B A."""
+    binary = os.environ["HOST"]
+    rows, sessions = [], []
+    t = lambda i: {"action": "tap", "target": {"testId": i}}
+    link = {"action": "deep_link", "text": "ashmeasure://n/200"}
+    order = os.environ["ORDER"].split(",")
+    for number, arm in enumerate(order):
+        env = {"ASHNAZG_IOS_FIXTURE_SOURCE": os.environ[arm.upper() + "_SRC"]}
+        s = Session(binary, ["--ios-app", str(app_manifest(out))] if kind == "app" else ["--ios-fixture"], env)
+        info = {"arm": arm, "number": number}
+        sessions.append(info)
+        try:
+            s.start()
+            began = time.time()
+            if kind == "app":
+                plan = [("type", {"action": "type", "target": {"testId": "field"}, "text": "hello"}),
+                        ("scroll", {"action": "scroll_to", "direction": "down", "target": {"testId": "below"}}),
+                        ("tap-control", t("inc")), ("tap-late-control", t("inc-later")), ("deep-link-control", link)]
+            else:
+                plan = [("tap", t("fixture-increment"))]
+            def one(label, act, reset):
+                if reset:
+                    x, _ = s.call("ui_act", link)
+                    if not x["ok"]:
+                        rows.append({**x, "label": "reset", "arm": arm, "session": number})
+                    time.sleep(0.6)
+                row, result = s.call("ui_act", act)
+                row.update(label=label, arm=arm, session=number)
+                if row["ok"]:
+                    row["digest"] = digest(nodes_of(result))
+                    time.sleep(1.5)
+                    _, later = s.call("ui_snapshot", {})
+                    row["final_digest"] = digest(nodes_of(later))
+                rows.append(row)
+            for r in range(rounds):
+                if time.time() - began > 660:
+                    break
+                for label, act in plan:
+                    one(label, act, kind == "app")
+            if kind != "app":
+                one("type-secure", {"action": "type", "target": {"testId": "fixture-secret"}, "text": "synthetic"}, False)
+                for r in range(rounds):
+                    if time.time() - began > 720:
+                        break
+                    one("type-first" if r == 0 else "type-append", {"action": "type", "target": {"testId": "fixture-input"}, "text": "abc"}, False)
+        except Exception as e:
+            info["failure"] = repr(e)[:300]
+        try:
+            info["exit"] = s.close()
+        except Exception as e:
+            info["close_failure"] = repr(e)[:300]
+            s.p.kill()
+        s.done = True
+        info.update(s.record())
+        (out / "final.json").write_text(json.dumps({"kind": kind, "rows": rows, "sessions": sessions}, indent=1))
+        print(number, arm, info.get("failure"), "exit", info.get("exit"), dict(info["events"]).get("initialized"), len(rows), flush=True)
+
+
+def app_manifest(out):
+    from scripts.ios_session_benchmark import app_tree_sha256
+    built = sorted((pathlib.Path(os.environ["RUNNER_TEMP"]) / "measure-dd").glob("Build/Products/*/MeasureApp.app"))[0]
+    runtimes = [r for r in json.loads(sh("xcrun", "simctl", "list", "-j", "runtimes"))["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]]
+    runtime = max(runtimes, key=lambda r: [int(x) for x in r["version"].split(".")])
+    path = out / "manifest.json"
+    path.write_text(json.dumps({"appPath": str(built), "appSha256": app_tree_sha256(built), "bundleId": "dev.ashnazg.measure",
+                                "runtime": runtime["identifier"], "deviceType": "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
+                                "readySelector": {"testId": "inc"}, "deepLinks": ["ashmeasure://n/200"]}))
+    return path
+
+
+def idle(out, kind):
+    """In use for 17 minutes, then left alone for 16.5. Unmodified base and fix binaries."""
+    result = {}
+    for arm in os.environ["ORDER"].split(","):
+        env = {"ASHNAZG_IOS_FIXTURE_SOURCE": os.environ[arm.upper() + "_SRC"]}
+        s = Session(os.environ[arm.upper() + "_BIN"], ["--ios-fixture"], env)
+        log = result[arm] = {"calls": []}
+        exists = lambda: s.udid in sh("xcrun", "simctl", "list", "devices")
+        try:
+            s.start()
+            began = time.time()
+            while time.time() - began < 17 * 60:
+                row, _ = s.call("ui_snapshot", {})
+                log["calls"].append((round(time.time() - began), row["ok"], row["error"]))
+                if not row["ok"]:
+                    break
+                time.sleep(60)
+            log["simulator_after_use"] = exists()
+            if row["ok"]:
+                last = time.time()
+                time.sleep(14 * 60)
+                log["simulator_14_min_idle"] = exists()
+                while exists() and time.time() - last < 17.5 * 60:
+                    time.sleep(5)
+                log["released_after_s"] = None if exists() else round(time.time() - last)
+                late, _ = s.call("ui_snapshot", {})
+                log["late_request"] = (late["ok"], late["error"], round(late["ms"]))
+            log["exit"] = s.close()
+            log["simulator_at_end"] = exists()
+        except Exception as e:
+            log["failure"] = repr(e)[:400]
+            s.p.kill()
+        s.done = True
+        log.update(s.record())
+        (out / "idle.json").write_text(json.dumps(result, indent=1))
+        print(arm, {k: v for k, v in log.items() if k not in ("log", "stderr", "events")}, flush=True)
+
+
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
-    a.add_argument("mode"); a.add_argument("--binary", required=True); a.add_argument("--out", required=True)
+    a.add_argument("mode"); a.add_argument("--binary", default=""); a.add_argument("--out", required=True)
     a.add_argument("--rounds", type=int, default=3); a.add_argument("--arms", default="")
     a = a.parse_args()
     out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    if a.mode == "startup":
+    if a.mode == "final":
+        final(out, os.environ["KIND"], a.rounds)
+    elif a.mode == "idle":
+        idle(out, "")
+    elif a.mode == "startup":
         startup(a.binary, out, a.arms.split(","), a.rounds)
     else:
         {"fixture": fixture, "app": app}[a.mode](a.binary, out, a.rounds)
