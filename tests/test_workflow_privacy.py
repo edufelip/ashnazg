@@ -14,6 +14,8 @@ class PrivacyTests(unittest.TestCase):
             "Cookie: session=CANARY123; other=CANARY456",
             "Set-Cookie: session=CANARY123; HttpOnly",
             "authorization: Basic CANARY123", "Authorization: Basic short",
+            "Basic: Basic " + encoded, "basic=Basic " + encoded,
+            "Basic Basic Basic " + encoded, '"Basic": "Basic ' + encoded + '"',
             "Basic " + encoded, "Basic: " + encoded, "basic=" + encoded,
             '"Basic": "' + encoded + '"', "Bearer CANARY123", "token=CANARY123",
             "access_token=CANARY123", "refresh-token:CANARY123", "accessToken=CANARY123",
@@ -42,7 +44,8 @@ class PrivacyTests(unittest.TestCase):
                     self.assertNotIn("opaque", json.dumps(clean))
 
     def test_ordinary_basic_labels_remain_usable(self):
-        for text in ("Basic plan", "Basic information", "Basic İnformation", "Choose Basic or Pro"):
+        for text in ("Basic plan", "Basic information", "Basic İnformation", "Choose Basic or Pro",
+                     "Basic: Basic plan", "Basic=Basic=plan"):
             with self.subTest(text=text):
                 self.assertEqual(backend._safe_json(text), text)
                 self.assertEqual(devicepack._safe(text), text)
