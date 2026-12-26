@@ -503,7 +503,7 @@ final class UiController {
     }
 
     private ExposureSample beginExposureSample() {
-        return new ExposureSample(SystemClock.elapsedRealtime(), windowEventGeneration.get(), accessibilityEvents.mark());
+        return new ExposureSample(SystemClock.elapsedRealtime(), windowEventGeneration.get());
     }
 
     private Map<String, ExposureLedger.Node> exposureNodes(Snapshot snap) {
@@ -516,7 +516,7 @@ final class UiController {
                                 Map<String, ExposureLedger.Node> nodes) {
         if (windowEventGeneration.get() != sample.windowGeneration) { exposure.clear(); return; }
         exposure.recordFresh(new ExposureLedger.Scene(windowId, sample.windowGeneration, windows),
-                sample.eventMark, sample.startedMs, SystemClock.elapsedRealtime(), nodes);
+                sample.startedMs, SystemClock.elapsedRealtime(), nodes);
     }
 
     private ExposureLedger.Node exposureNode(AccessibilityNodeInfo node, Rect bounds) {
@@ -999,10 +999,10 @@ final class UiController {
             }
             if (windowDecision == TargetWindowWaitPolicy.Decision.EXPIRED)
                 throw new IllegalStateException("target accessibility window did not become available within 2 seconds");
-            // Time during which earlier samples already showed this target here counts toward the 500 ms.
+            // Time during which earlier samples kept seeing this target here counts toward the 500 ms.
             long exposedMs = !firstSample ? 0 : exposure.exposedMs(
-                    new ExposureLedger.Scene(window.id, generationBefore, window.all), sample.eventMark,
-                    sample.startedMs, record.path, exposureNode(record.node, nodeScreen));
+                    new ExposureLedger.Scene(window.id, generationBefore, window.all),
+                    sample.startedMs, now, record.path, exposureNode(record.node, nodeScreen));
             firstSample = false;
             StableTargetObservation.Decision decision = stability.observe(window.id, generationBefore, generationAfter,
                     geometry(nodeScreen), geometry(nodeWindowRect), window.bounds,
@@ -1459,11 +1459,11 @@ final class UiController {
             this.includeInvisible = includeInvisible; this.duplicate = duplicate;
         }
     }
-    /** Counters and time read before a sample starts. */
+    /** Time and window generation read before a sample starts. */
     private static final class ExposureSample {
-        final long startedMs, windowGeneration, eventMark;
-        ExposureSample(long startedMs, long windowGeneration, long eventMark) {
-            this.startedMs = startedMs; this.windowGeneration = windowGeneration; this.eventMark = eventMark;
+        final long startedMs, windowGeneration;
+        ExposureSample(long startedMs, long windowGeneration) {
+            this.startedMs = startedMs; this.windowGeneration = windowGeneration;
         }
     }
     private static final class ExpectationResult {
