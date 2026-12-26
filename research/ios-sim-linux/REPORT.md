@@ -13,7 +13,7 @@ What I did:
 - Enumerated simulator `launchctl list` services (`services.txt`: 384 registered services / 385 lines post-boot, 165 with active PIDs; 387 services / 170 active PIDs during the Settings run).
 - Recorded a 30-second `xctrace` `System Trace` cold launch of built-in Settings (`Preferences.app`, PID `72656`) without `sudo` or security changes, then deleted the probe simulator and verified removal.
 - Inspected all Mac-side host dylibs in `<RuntimeRoot>` via `find` and `otool -L` (`host-libs-otool.txt`: 4 dylibs) and parsed the exported `syscall` + `kdebug` tables (`parse_systrace.py` -> `step1-report.md`).
-- Synced all Markdown, text, JSON, and script artifacts (excluding the raw `.trace` bundle and multi-MB XML dumps) to `pc:~/research/ios-sim-linux/`.
+- Synced all Markdown, text, JSON, and script artifacts (excluding the raw `.trace` bundle and multi-MB XML dumps) to `remote-host:<research-root>/ios-sim-linux/`.
 Evidence:
 - Services (`xcrun simctl spawn <UDID> launchctl list > services.txt`): `385` total lines (`384` background service definitions, `165` actively running PIDs at boot; `387` services / `170` active PIDs while `Preferences` ran).
 - Host dylibs (`otool -L` in `host-libs-otool.txt`): `libsystem_sim_kernel_host.dylib` -> reexports `/usr/lib/system/libsystem_kernel.dylib`; `libsystem_sim_platform_host.dylib` -> reexports `/usr/lib/system/libsystem_platform.dylib`; `libsystem_sim_pthread_host.dylib` -> reexports `/usr/lib/system/libsystem_pthread.dylib`; `host/liblaunch_sim.dylib` -> links `/usr/lib/libSystem.B.dylib`.
@@ -187,7 +187,7 @@ Time spent: approximately 0.4 hours elapsed (worker diagnosis and fix plus super
 What I did:
 - First Linux run trapped (SIGILL) in RuntimeRoot `libsystem_featureflags.dylib`; the `__crash_info` message read from the core was `BUG IN CLIENT OF LIBFEATUREFLAGS: No SIMULATOR_ROOT`, then `No SIMULATOR_SHARED_RESOURCES_DIRECTORY`.
 - Static reading of CoreSimulator on the Mac (no simulator booted) showed `SimRuntime` sets `SIMULATOR_ROOT` to the runtime root and `SimDevice` sets `SIMULATOR_SHARED_RESOURCES_DIRECTORY` to the device data path (also `HOME`).
-- Darling's launcher (`startup/darling.c`) now plays that host role: when `DYLD_ROOT_PATH` names a root containing `usr/lib/dyld_sim`, it adds `SIMULATOR_ROOT` and `SIMULATOR_SHARED_RESOURCES_DIRECTORY=/Users/<login>` unless already set. Focused probe RED (2 failures) → GREEN; negative control for non-simulator roots.
+- Darling's launcher (`startup/darling.c`) now plays that host role: when `DYLD_ROOT_PATH` names a root containing `usr/lib/dyld_sim`, it adds `SIMULATOR_ROOT` and `SIMULATOR_SHARED_RESOURCES_DIRECTORY=<mac-user-home>` unless already set. Focused probe RED (2 failures) → GREEN; negative control for non-simulator roots.
 - Supervisor reran the unchanged runner `bash a4/run-linux.sh supervisor-2` and the worker's checker.
 Evidence:
 - `a4/linux-supervisor-2/foundation.stderr`: `A4_TIMER_START`, ticks at offsets 1.001/2.001/3.001 s (intervals 1.001/1.000/1.000), `A4_TIMER_COMPLETE ticks=3`; exit 0; wall 3.484 s; Foundation loaded from RuntimeRoot. `python3 -I a4/featureflags-crash/check_a4_linux.py a4/linux-supervisor-2` → `accepted: true`, every check true.
@@ -334,7 +334,7 @@ What I did:
   - `ctl.py tap 201 413` → `P2_RN_TAP count=1` (`17:57:23.405`) → `P2_RN_COMMITTED count=1` (`17:57:23.407`, 2 ms) → `seq` advanced `104 → 105` live, 0 `range-in` errors, 0 `System gesture gate timed out` errors.
   - `after-tap.png`: `1206×2622`, `0` red pixels, `360,000` pure green `(0,255,0)` pixels, white corners, `P2_TAPS_1`.
   - `/stream.mjpg`: `207,717` bytes, `3/3` valid JPEG frames (`SOI=3, EOI=3`).
-Evidence: `p2/runs/session-p2-tap10/{before-tap.png,after-tap.png,summary.txt,pixel-counts.json,mjpg-check.txt,simhid.log,log-p2-info.txt}`, full logs on `/mnt/nvme-work/ios-sim-linux-tmp/p2/session-p2-tap10/`.
+Evidence: `p2/runs/session-p2-tap10/{before-tap.png,after-tap.png,summary.txt,pixel-counts.json,mjpg-check.txt,simhid.log,log-p2-info.txt}`, full logs on `<scratch-root>/ios-sim-linux-tmp/p2/session-p2-tap10/`.
 Known follow-ups (Phase 2.2):
 - Investigate system-level on-demand `UIUpdateCycle` wakeup so apps without an active `CADisplayLink` also repaint immediately after idle.
 - Add persistent interactive launcher script (`p2/run-sim.sh`) + keyboard input + boot/launch reliability hardening.
@@ -351,7 +351,7 @@ What I did:
   - Extended `p2/live-display/viewer.py` (`POST /input/key`, `POST /input/text`, browser keyboard capture, live status bar), `p2/live-display/ctl.py` (`key`, `text`), and `p2/live-display/test_live_display.py` (**18/18** unit tests passing).
   - Extended `p2/live-display/hid/SimulatorHID.m` (`e904510c…`) with a virtual HID keyboard service (`PrimaryUsagePage=0x01, PrimaryUsage=0x06`, `IOHIDEventCreateKeyboardEvent`, `{"type":"key","usage":1..255,"down":bool}`), compiled cleanly on Mac (`-Wall -Wextra -Werror -fobjc-arc`, `x86_64`, `9abb752a…`), and verified live in `p2-tap11`: `SIMHID virtual keyboard registered` + all 12 key events (`ctl.py key 4`, `ctl.py text "Hi!"`) dispatched cleanly into `backboardd` with 0 crashes.
   - Created persistent one-command interactive launcher `p2/run-sim.sh` (`bash -n` + `--help` + offline lock/guard tests verified) and documented usage in `p2/live-display/README.md`.
-Evidence: `p2/mk-timer-probe/mk-timer-arm-leeway.patch`, `p2/runs/session-p2-tap11/{before-tap.png,after-tap.png,simhid.log,summary.txt,pixel-counts.json,mjpg-check.txt}`, `/mnt/nvme-work/ios-sim-linux-tmp/p2/session-p2-tap11/`.
+Evidence: `p2/mk-timer-probe/mk-timer-arm-leeway.patch`, `p2/runs/session-p2-tap11/{before-tap.png,after-tap.png,simhid.log,summary.txt,pixel-counts.json,mjpg-check.txt}`, `<scratch-root>/ios-sim-linux-tmp/p2/session-p2-tap11/`.
 
 ## Phase 2.3 (Track 3) — Boot/Launch Reliability Hardening & Fast Interactive Launcher
 Result: PASS (2026-12-03, `smoke1`)
@@ -368,17 +368,17 @@ What I did:
   - Live tap: `before` (`seq=89`) `360,000` red → `after` (`seq=90`) `360,000` green; keyboard `ctl.py key 4` & `text "Ok"` `rc=0`.
   - Clean `SIGINT` teardown: `exit=130` in `5.28 s` (`darlingserver=0`, `viewer=0`, `p2/run` absent, `s2-smoke1` absent, NVMe prefix removed).
   - Unit tests: `python3 -m unittest discover -s p2/live-display` → **18/18 OK**.
-Evidence: `p2/run-sim.sh`, `p2/live-display/ctl.py`, `/mnt/nvme-work/ios-sim-linux-tmp/p2/smoke1-stdout.log`, `/mnt/nvme-work/ios-sim-linux-tmp/p2/session-smoke1/`.
+Evidence: `p2/run-sim.sh`, `p2/live-display/ctl.py`, `<scratch-root>/ios-sim-linux-tmp/p2/smoke1-stdout.log`, `<scratch-root>/ios-sim-linux-tmp/p2/session-smoke1/`.
 
 ## Phase 3 — Fast Launch (`98.5 s`) + Real Production App (`Meer.app` / Guia Brechó) Live on Linux
 Result: PASS (2026-12-04, `smoke1` + `meer1`)
 What I did:
 - **Track A (`a5-launch-fast`):** Derived `p2/bin/a5-launch-fast.c` from `a5/launch-req/src/a5-launch2.c` replacing the hardcoded 120 s prelaunch sleep with `A5_PRELAUNCH_WAIT` (default `5 s`) and 5 s retry backoff (compiled to `p2/bin/a5-launch-fast.iossim.x86_64`, SHA-256 `767759f1…`), wired into `p2/run-sim.sh`. Cold boot + install + launch dropped from `178.83 s` → **`98.52 s`** (−45%, 5.8× faster than the original 575 s harness) with `before` (`seq=43`) `360,000` red → tap → `after` (`seq=44`) `360,000` green, keyboard `rc=0`, clean `SIGINT` teardown (`exit=130` in `5.90 s`).
 - **Track B + C (Real production app `Meer.app` / Guia Brechó):**
-  - Built `~/Projects/meer-mono/apps/mobile` (`com.edufelip.meer` v1.14.0, 128 MB, 10.77 MB Hermes `main.jsbundle`, all 7 embedded frameworks including MapboxCommon/MapboxCoreMaps/MapboxMaps/Turf/React/ReactNativeDependencies/hermes `x86_64`) on Mac (`Release`, `iphonesimulator`, `IPHONEOS_DEPLOYMENT_TARGET=15.1`, outside-repo DerivedData, zero simulator boot, `meer-mono` git status unchanged) and synced to `p3/apps/Meer.app` (`Meer` `0b07eb34…`, `main.jsbundle` `07383000…`).
+  - Built `<mobile-checkout>/apps/mobile` (`com.edufelip.meer` v1.14.0, 128 MB, 10.77 MB Hermes `main.jsbundle`, all 7 embedded frameworks including MapboxCommon/MapboxCoreMaps/MapboxMaps/Turf/React/ReactNativeDependencies/hermes `x86_64`) on Mac (`Release`, `iphonesimulator`, `IPHONEOS_DEPLOYMENT_TARGET=15.1`, outside-repo DerivedData, zero simulator boot, checkout status unchanged) and synced to `p3/apps/Meer.app` (`Meer` `0b07eb34…`, `main.jsbundle` `07383000…`).
   - Booted `Meer.app` live on Linux via `p2/run-sim.sh --app p3/apps/Meer.app --label meer1 --port 8767`: `iOS simulator is up` in **`98.60 s`**, installed & launched cleanly on first run with **zero crashes**.
   - By `t+6 s` (`seq=62`, `4,971` distinct colors, `26.5%` non-white), the full **Guia Brechó** login screen rendered cleanly (logo, Google/Apple buttons, e-mail/senha inputs, Entrar button). Center tap `(201, 413)` delivered cleanly (`seq 62 → 63`). Clean `SIGINT` teardown (`exit=130` in `6.08 s`).
-Evidence: `p2/bin/a5-launch-fast.iossim.x86_64`, `p3/apps/Meer.app`, `p3/runs/meer1/{meer-t2.png,meer-t6.png,meer-t12.png,meer-after-tap.png,summary.txt}`, `/mnt/nvme-work/ios-sim-linux-tmp/p2/session-meer1/`.
+Evidence: `p2/bin/a5-launch-fast.iossim.x86_64`, `p3/apps/Meer.app`, `p3/runs/meer1/{meer-t2.png,meer-t6.png,meer-t12.png,meer-after-tap.png,summary.txt}`, `<scratch-root>/ios-sim-linux-tmp/p2/session-meer1/`.
 
 ## Phase 3 Track D — Interactive Typing & Guest Navigation inside `Meer.app` (`meer2`)
 Result: PASS for typing + guest navigation (2026-12-04; swipe unproven due to empty offline feed)
@@ -388,7 +388,7 @@ What I did:
   - **HID keyboard typing:** Tapping `(201, 459)` focused the E-mail `<TextInput>` and `ctl.py text "oi@meer.app"` typed directly into the real React Native input (`meer2-03-email-typed.png`; instant 0 ms burst committed `"oi@m"` — adding ~40 ms inter-key pacing is a clean follow-up).
   - **Guest navigation:** Tapping `(201, 793)` ("Continuar como visitante") navigated cleanly into the Guia Brechó guest home screen (`meer2-12-guest-clean.png`: `"São Paulo, BR"`, Feed | Mapa toggle, offline banner, 4 bottom navigation tabs).
   - **Swipe / post-guest observations:** Offline feed had no scrollable items; post-guest taps/drags in runs C2/D did not advance `seq` past 83 (open item if we want deep multi-screen navigation or networking next).
-Evidence: `p3/runs/meer2/{meer2-03-email-typed.png,meer2-12-guest-clean.png,summary.md}`, `/mnt/nvme-work/ios-sim-linux-tmp/p2/session-meer2/simhid.log`.
+Evidence: `p3/runs/meer2/{meer2-03-email-typed.png,meer2-12-guest-clean.png,summary.md}`, `<scratch-root>/ios-sim-linux-tmp/p2/session-meer2/simhid.log`.
 
 ## Phase 3 — Networking & Live Online Guia Brechó (`Meer-nomap.app`, `meer6`)
 Result: PASS (2026-12-04; `meer4`, `diag15`, `meer5`, `meer6`)
@@ -400,6 +400,6 @@ What I did:
   4. **`SCDynamicStoreCopyProxiesWithOptions` bypass** (`$prefix/Library/Managed Preferences/mobile/com.apple.SystemConfiguration.plist` seeded in `p2/run-sim.sh`), eliminating the `configd_sim` `MIG_NO_REPLY` hang that stalled `Meer`'s `NSURLSession` queue for 15–25 s.
 - Root-caused the Mapbox Metal deadlock and built `Meer-nomap.app`: `HomeHubScreen.tsx:41` (`shouldRenderMap = isFocused`) mounted `<Mapbox.MapView>` at opacity `0` behind the Feed tab; without `com.apple.metal.simulator`, `[CAMetalLayer nextDrawable]` returned `nil` 3× and frame 4 deadlocked the main thread in `dserver_callnum_semaphore_wait` (`#65`, triple-buffering semaphore). Rebuilt the Hermes `main.jsbundle` (`05f02334…`, HBC v96) with `EXPO_PUBLIC_E2E_DISABLE_NATIVE_MAP=1` into `p3/apps/Meer-nomap.app` (`Meer.app` untouched).
 - Verified live (`meer4`, `diag15`, `meer5`, `meer6`):
-  - `netprobe-ios`: `https://example.com/` HTTP 200 in 0.88 s, `https://api.guiabrecho.com.br/` HTTP 401 in 1.77 s, `https://api.dev.guiabrecho.com.br/mobile/config` HTTP 401 in 1.23 s (full DNS + TCP + TLS + `trustd`).
+  - `netprobe-ios`: public reference endpoint HTTP 200 in 0.88 s, production API endpoint HTTP 401 in 1.77 s, DEV configuration endpoint HTTP 401 in 1.23 s (full DNS + TCP + TLS + `trustd`).
   - `meer6` (`Meer-nomap.app`): boot `121.12 s`, **52 × HTTP 200**, **0 × -1001**, **0 × CAMetalLayer**, 4 distinct frames (`seq` 48 → 84 → 165 → 246): live feed with real Guia Brechó stores and photos (`meer6-02-guest-feed.png`), scrolled catalog (`meer6-03-feed-scrolled.png`), and "Brechó Da Thaly" store detail with a live rendered map (`meer6-04-store-detail.png`), clean SIGINT teardown (`exit=130`, `5.93 s`).
-Evidence: `p3/net/` (4 patches, `mdns_shim.py`, `test_mdns_shim.py`, `backup-live-2026-12-04/`), `p3/net/runs/`, `p3/net-probe/`, `p3/apps/Meer-nomap.app` (`main.jsbundle` SHA-256 `05f0233486bf8297f4ee9b26039208709cc16daa71dc5edd60f2334478ee0524`), `p3/runs/meer6/{meer6-01-login.png,meer6-02-guest-feed.png,meer6-03-feed-scrolled.png,meer6-04-store-detail.png,meer6-result.txt,meer6-stream.log}`; live `libsystem_kernel.dylib` SHA-256 `2112a530194332e9c786513b139e49bb8370a3e5fa03623f283aa1f076aa17b1`; session logs `/mnt/nvme-work/ios-sim-linux-tmp/p3/{meer4,meer5,meer6}` and `p2/session-{meer6,diag15}`. Workspace after the pass: research tree clean, `darlingserver=0`, `viewer.py=0`, `mdns_shim.py=0`, `a5/darling-run.lock` free.
+Evidence: `p3/net/` (4 patches, `mdns_shim.py`, `test_mdns_shim.py`, `backup-live-2026-12-04/`), `p3/net/runs/`, `p3/net-probe/`, `p3/apps/Meer-nomap.app` (`main.jsbundle` SHA-256 `05f0233486bf8297f4ee9b26039208709cc16daa71dc5edd60f2334478ee0524`), `p3/runs/meer6/{meer6-01-login.png,meer6-02-guest-feed.png,meer6-03-feed-scrolled.png,meer6-04-store-detail.png,meer6-result.txt,meer6-stream.log}`; live `libsystem_kernel.dylib` SHA-256 `2112a530194332e9c786513b139e49bb8370a3e5fa03623f283aa1f076aa17b1`; session logs `<scratch-root>/ios-sim-linux-tmp/p3/{meer4,meer5,meer6}` and `p2/session-{meer6,diag15}`. Workspace after the pass: research tree clean, `darlingserver=0`, `viewer.py=0`, `mdns_shim.py=0`, `a5/darling-run.lock` free.

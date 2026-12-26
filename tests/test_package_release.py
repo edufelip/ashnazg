@@ -18,13 +18,36 @@ def populate_ios_fixture(root: Path) -> Path:
 
 
 class ReleaseNotesTests(unittest.TestCase):
+    def test_setup_and_release_body_use_the_same_versioned_notes(self):
+        repo = Path(__file__).resolve().parents[1]
+        workflow = (repo / ".github/workflows/release.yml").read_text()
+        version = re.search(r'^version = "([^"]+)"$', (repo / "Cargo.toml").read_text(), re.M)[1]
+        notes = ".github/release-notes.md.in"
+        self.assertIn(f"      - {notes}\n", workflow)
+        for flag in ("--notes-file", "--setup-file"):
+            self.assertEqual(re.findall(rf"{flag} (\S+)", workflow), [notes])
+        self.assertIn(f"releases/download/v{version}/ashnazg-v{version}-macos-aarch64.zip",
+                      (repo / notes).read_text())
+
+    def test_public_install_commands_target_published_host_archives(self):
+        # Update the pin only after both host archives have been published and checked.
+        guide = (Path(__file__).resolve().parents[1] / "docs/releases.md").read_text()
+        downloads = set(re.findall(r"https://github.com/edufelip/ashnazg/releases/download/([^\s)]+)", guide))
+        self.assertEqual(downloads, {
+            "v0.3.1/SHA256SUMS",
+            "v0.3.1/ashnazg-v0.3.1-linux-x86_64.zip",
+            "v0.3.1/ashnazg-v0.3.1-macos-aarch64.zip",
+        })
+
     def test_links_work_outside_the_docs_directory(self):
-        # release.yml ships docs/releases.md as README-SETUP.md in each ZIP and as the
-        # GitHub release body. Relative links resolve in neither place.
+        # The ZIP setup file and the GitHub release body both need absolute links.
         repo = Path(__file__).resolve().parents[1]
         version = re.search(r'^version = "([^"]+)"$', (repo / "Cargo.toml").read_text(), re.M)[1]
-        targets = re.findall(r"\]\(([^)\s]+)\)", (repo / "docs/releases.md").read_text())
-        self.assertTrue(targets)
+        targets = []
+        for path in ("docs/releases.md", ".github/release-notes.md.in"):
+            links = re.findall(r"\]\(([^)\s]+)\)", (repo / path).read_text())
+            self.assertTrue(links, path)
+            targets.extend(links)
         self.assertEqual([t for t in targets if not t.startswith(("https://", "#"))], [])
 
         prefix = "https://github.com/edufelip/ashnazg/blob/"

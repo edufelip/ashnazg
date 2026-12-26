@@ -1,13 +1,15 @@
 # Step 1 Research Log — iOS Simulator on Linux (Mac Baseline Measurement)
 
+> Privacy note. The original Mac home directory is shown as `$HOME` throughout this transcript.
+
 Started: `2026-11-26T06:39:39-03:00`
 Machine: `Mac` (macOS 27.2.1 Build 26B131, Xcode 27.2 Build 27B52)
 
 ---
 
 ### [2026-11-26T06:39:39-03:00] Mac — Create working directory
-- **Command:** `mkdir -p /Users/eduwaldo/research/ios-sim-linux && ls -la /Users/eduwaldo/research/ios-sim-linux`
-- **Output:** Empty directory created at `/Users/eduwaldo/research/ios-sim-linux`.
+- **Command:** `mkdir -p $HOME/research/ios-sim-linux && ls -la $HOME/research/ios-sim-linux`
+- **Output:** Empty directory created at `$HOME/research/ios-sim-linux`.
 
 ### [2026-11-26T06:39:39-03:00] Mac — List CoreSimulator device types
 - **Command:** `xcrun simctl list devicetypes`
@@ -42,7 +44,7 @@ Machine: `Mac` (macOS 27.2.1 Build 26B131, Xcode 27.2 Build 27B52)
 - **Output:** `E252155B-FC11-495A-9EBD-E4CC7EF7FEE3`
 
 ### [2026-11-26T06:45:38-03:00] Mac — First locked probe run (`E252155B-FC11-495A-9EBD-E4CC7EF7FEE3`)
-- **Command:** `~/.claude/bin/mobile-lock run --wait-minutes 1 -- /Users/eduwaldo/research/ios-sim-linux/run_step1_probe.sh`
+- **Command:** `~/.claude/bin/mobile-lock run --wait-minutes 1 -- $HOME/research/ios-sim-linux/run_step1_probe.sh`
 - **Output & Surprises:**
   1. `services.txt`: `388` total lines (`387` background service entries excluding the `PID Status Label` header).
   2. `xctrace record ... --launch -- com.apple.Preferences` failed immediately with `posix_spawn failure while launching: com.apple.Preferences (No such file or directory)` — `--launch` requires the `.app` bundle path, not a bundle ID.
@@ -65,7 +67,7 @@ Machine: `Mac` (macOS 27.2.1 Build 26B131, Xcode 27.2 Build 27B52)
 - **Output:** `BCB52560-D3AF-463B-926C-201969BE7B2C`
 
 ### [2026-11-26T06:48:45-03:00] Mac — Run `otool -L` on all Mac-side host libraries (`Step 1.4`)
-- **Command:** `otool -L` across all 4 files found in `<RuntimeRoot>/usr/lib/system/*_host.dylib` and `<RuntimeRoot>/usr/lib/system/host/*` (saved to `/Users/eduwaldo/research/ios-sim-linux/host-libs-otool.txt`).
+- **Command:** `otool -L` across all 4 files found in `<RuntimeRoot>/usr/lib/system/*_host.dylib` and `<RuntimeRoot>/usr/lib/system/host/*` (saved to `$HOME/research/ios-sim-linux/host-libs-otool.txt`).
 - **Output:**
   1. `libsystem_sim_kernel_host.dylib` (`arm64`, 264.100.1) -> `/usr/lib/system/libdyld.dylib`, `/usr/lib/system/libcompiler_rt.dylib`, `/usr/lib/system/libsystem_kernel.dylib` (`reexport`, 10002.1.13).
   2. `libsystem_sim_platform_host.dylib` (`arm64`, 264.100.1) -> `/usr/lib/system/libdyld.dylib`, `/usr/lib/system/libcompiler_rt.dylib`, `/usr/lib/system/libsystem_platform.dylib` (`reexport`, 306.0.1).
@@ -75,22 +77,22 @@ Machine: `Mac` (macOS 27.2.1 Build 26B131, Xcode 27.2 Build 27B52)
   - Simulator `libSystem.B.dylib` (1356.0.0) reexports simulator-built `libdispatch`, `libxpc`, `libsystem_c`, etc., plus `libsystem_sim_{kernel,platform,pthread}.dylib`, which in turn reexport `libsystem_sim_{kernel,platform,pthread}_host.dylib` -> macOS host `libsystem_{kernel,platform,pthread}.dylib`.
 
 ### [2026-11-26T06:49:05-03:00 -> 2026-11-26T06:54:00-03:00] Mac — Full locked Step 1.3 probe run (`BCB52560-D3AF-463B-926C-201969BE7B2C`)
-- **Command:** `~/.claude/bin/mobile-lock run --wait-minutes 2 -- /Users/eduwaldo/research/ios-sim-linux/run_step1_probe.sh`
+- **Command:** `~/.claude/bin/mobile-lock run --wait-minutes 2 -- $HOME/research/ios-sim-linux/run_step1_probe.sh`
 - **Output:**
   - Booted `BCB52560-D3AF-463B-926C-201969BE7B2C` in 19s (`xcrun simctl bootstatus ... -b`).
   - `xcrun simctl spawn BCB52560-D3AF-463B-926C-201969BE7B2C launchctl list > services.txt`: `385` total lines (`384` non-header service entries).
-  - `xcrun xctrace record --template 'System Trace' --device BCB52560-D3AF-463B-926C-201969BE7B2C --time-limit 30s --no-prompt --output /Users/eduwaldo/research/ios-sim-linux/settings-systrace.trace --launch -- <RuntimeRoot>/Applications/Preferences.app`:
+  - `xcrun xctrace record --template 'System Trace' --device BCB52560-D3AF-463B-926C-201969BE7B2C --time-limit 30s --no-prompt --output $HOME/research/ios-sim-linux/settings-systrace.trace --launch -- <RuntimeRoot>/Applications/Preferences.app`:
     - Launched `Preferences.app/Preferences` (host PID `72656`; simulator `launchd_sim` PID `72234`).
     - Completed 30s capture at `t=36.0s`, finalized and saved `settings-systrace.trace` at `t=271.7s` (`EXIT_CODE: 0`).
   - Deleted `BCB52560-D3AF-463B-926C-201969BE7B2C` (`xcrun simctl delete`) and verified `VERIFIED_DELETED_FROM_SIMCTL`.
 
 ### [2026-11-26T06:54:20-03:00 -> 2026-11-26T07:01:19-03:00] Mac — Export `settings-systrace.trace` tables and run `parse_systrace.py` (`Step 1.5`)
 - **Commands:**
-  - `xcrun xctrace export --input /Users/eduwaldo/research/ios-sim-linux/settings-systrace.trace --output /Users/eduwaldo/research/ios-sim-linux/systrace-toc.xml --toc`
-  - `xcrun xctrace export --input /Users/eduwaldo/research/ios-sim-linux/settings-systrace.trace --xpath '/trace-toc/run[@number="1"]/data/table[@schema="syscall"]' --output /Users/eduwaldo/research/ios-sim-linux/export-syscall.xml`
-  - `xcrun xctrace export --input /Users/eduwaldo/research/ios-sim-linux/settings-systrace.trace --xpath '/trace-toc/run[@number="1"]/data/table[@schema="syscall-name-map"]' --output /Users/eduwaldo/research/ios-sim-linux/export-syscall-name-map.xml`
-  - `xcrun xctrace export --input /Users/eduwaldo/research/ios-sim-linux/settings-systrace.trace --xpath '/trace-toc/run[@number="1"]/data/table[26]' --output /Users/eduwaldo/research/ios-sim-linux/export-kdebug-sc.xml`
-  - `python3 /Users/eduwaldo/research/ios-sim-linux/parse_systrace.py`
+  - `xcrun xctrace export --input $HOME/research/ios-sim-linux/settings-systrace.trace --output $HOME/research/ios-sim-linux/systrace-toc.xml --toc`
+  - `xcrun xctrace export --input $HOME/research/ios-sim-linux/settings-systrace.trace --xpath '/trace-toc/run[@number="1"]/data/table[@schema="syscall"]' --output $HOME/research/ios-sim-linux/export-syscall.xml`
+  - `xcrun xctrace export --input $HOME/research/ios-sim-linux/settings-systrace.trace --xpath '/trace-toc/run[@number="1"]/data/table[@schema="syscall-name-map"]' --output $HOME/research/ios-sim-linux/export-syscall-name-map.xml`
+  - `xcrun xctrace export --input $HOME/research/ios-sim-linux/settings-systrace.trace --xpath '/trace-toc/run[@number="1"]/data/table[26]' --output $HOME/research/ios-sim-linux/export-kdebug-sc.xml`
+  - `python3 $HOME/research/ios-sim-linux/parse_systrace.py`
 - **Output:**
   - `Preferences` (`pid=72656`, 8 threads) accounted for 100% of rows in `schema="syscall"` (`target-pid="SINGLE"`).
   - Total completed calls: `9,278` (`6,529` BSD `BSC_*` + `2,749` Mach `MSC_*`).
@@ -98,10 +100,10 @@ Machine: `Mac` (macOS 27.2.1 Build 26B131, Xcode 27.2 Build 27B52)
   - Top 5 calls: `mach_vm_protect_trap` (1,617), `stat64` (1,419), `madvise` (1,015), `open` (716), `mach_msg2_trap` (483).
 
 ### [2026-11-26T07:02:15-03:00] Mac — Write `step1-report.md` and `REPORT.md` (`Steps 1.6 & 1.7`)
-- **Output:** Wrote `/Users/eduwaldo/research/ios-sim-linux/step1-report.md` and `/Users/eduwaldo/research/ios-sim-linux/REPORT.md`, preparing `rsync` of text/markdown/script artifacts to `pc:~/research/ios-sim-linux/`.
+- **Output:** Wrote `$HOME/research/ios-sim-linux/step1-report.md` and `$HOME/research/ios-sim-linux/REPORT.md`, preparing `rsync` of text/markdown/script artifacts to `pc:~/research/ios-sim-linux/`.
 
 ### [2026-11-26T07:04:12-03:00] Mac — Sync Step 1 artifacts to `pc:~/research/ios-sim-linux/` (`Step 1.8`)
-- **Command:** `rsync -avz --exclude='*.trace/' --exclude='*.trace' --exclude='export-*.xml' /Users/eduwaldo/research/ios-sim-linux/ pc:~/research/ios-sim-linux/`
+- **Command:** `rsync -avz --exclude='*.trace/' --exclude='*.trace' --exclude='export-*.xml' $HOME/research/ios-sim-linux/ pc:~/research/ios-sim-linux/`
 - **Output:** Synced `LOG.md`, `REPORT.md`, `step1-report.md`, `services.txt`, `services-during-trace.txt`, `host-libs-otool.txt`, `parse_systrace.py`, `run_step1_probe.sh`, `systrace-parsed.txt`, `systrace-summary.json`, `systrace-toc.xml`, `preferences-pid.txt`, and `xctrace-record.log` to `pc:~/research/ios-sim-linux/`.
 
 ---
@@ -202,12 +204,12 @@ Started: `2026-11-26T10:08:49Z` (`2026-11-26T07:08:49-03:00`)
   - `find ~/Library/Caches/com.apple.dt.Xcode ~/Library/Developer /Library/Developer -maxdepth 4 \( -iname '*downloadable*' -o -iname '*index*.plist' \) 2>/dev/null`
   - `xcrun simctl runtime match list -v`
   - `plutil -p /System/Library/AssetsV2/com_apple_MobileAsset_iOSSimulatorRuntime/com_apple_MobileAsset_iOSSimulatorRuntime.xml` and `*.asset/Info.plist`
-  - `curl -sSL -D /Users/eduwaldo/research/ios-sim-linux/index2.headers.txt https://devimages-cdn.apple.com/downloads/xcode/simulators/index2.plist -o /Users/eduwaldo/research/ios-sim-linux/index2.plist`
+  - `curl -sSL -D $HOME/research/ios-sim-linux/index2.headers.txt https://devimages-cdn.apple.com/downloads/xcode/simulators/index2.plist -o $HOME/research/ios-sim-linux/index2.plist`
   - `grep -aoE 'https://[a-zA-Z0-9._/-]+(simulators|downloadable|MobileAsset|index[0-9]*\.plist)[a-zA-Z0-9._/-]*' /Applications/Xcode.app/Contents/SharedFrameworks/DVTFoundation.framework/Versions/A/DVTFoundation`
-  - `curl -sSL -D /Users/eduwaldo/research/ios-sim-linux/index2.dvtdownloadableindex.headers.txt https://devimages-cdn.apple.com/downloads/xcode/simulators/index2.dvtdownloadableindex -o /Users/eduwaldo/research/ios-sim-linux/index2.dvtdownloadableindex`
-  - Parsed all 140 iOS simulator entries via Python `plistlib` into `/Users/eduwaldo/research/ios-sim-linux/ios-simulators-catalog.json` and checked `df -h /` (`125Gi` available).
+  - `curl -sSL -D $HOME/research/ios-sim-linux/index2.dvtdownloadableindex.headers.txt https://devimages-cdn.apple.com/downloads/xcode/simulators/index2.dvtdownloadableindex -o $HOME/research/ios-sim-linux/index2.dvtdownloadableindex`
+  - Parsed all 140 iOS simulator entries via Python `plistlib` into `$HOME/research/ios-sim-linux/ios-simulators-catalog.json` and checked `df -h /` (`125Gi` available).
 - **Output & Key Findings:**
-  1. Local plists: `/Users/eduwaldo/Library/Developer/Xcode/SDKToSimulatorIndexMapping.plist` (363 SDK-to-simulator build mappings) and `/Users/eduwaldo/Library/Developer/Xcode/XcodeToMetalToolchainIndexMapping.plist`; MobileAsset cache `/System/Library/AssetsV2/com_apple_MobileAsset_iOSSimulatorRuntime/com_apple_MobileAsset_iOSSimulatorRuntime.xml` shows `DownloadedFromLive = https://gdmf.apple.com/v2/assets` and encrypted AppleArchive (`.aar`) delivery (`_DownloadSize = 8,053,063,680` for `24A434`).
+  1. Local plists: `$HOME/Library/Developer/Xcode/SDKToSimulatorIndexMapping.plist` (363 SDK-to-simulator build mappings) and `$HOME/Library/Developer/Xcode/XcodeToMetalToolchainIndexMapping.plist`; MobileAsset cache `/System/Library/AssetsV2/com_apple_MobileAsset_iOSSimulatorRuntime/com_apple_MobileAsset_iOSSimulatorRuntime.xml` shows `DownloadedFromLive = https://gdmf.apple.com/v2/assets` and encrypted AppleArchive (`.aar`) delivery (`_DownloadSize = 8,053,063,680` for `24A434`).
   2. `xcrun simctl runtime match list -v`: Known SDKs `appletvos27.2` (`24K122`), `iphoneos27.2` (`24B8118` -> default runtime `24B8118`), `watchos27.2` (`24S118`), `xros27.2` (`24N120`); no overrides.
   3. Legacy `index2.plist` returned `HTTP/1.1 403 Forbidden` (`<h1>not found</h1>`, 19 bytes). `DVTFoundation` pointed to the active catalog URL `https://devimages-cdn.apple.com/downloads/xcode/simulators/index2.dvtdownloadableindex` (`HTTP/1.1 200 OK`, `601,051` bytes, `Last-Modified: Mon, 16 Nov 2026 18:21:24 GMT`).
   4. Across `447` total downloadables, **`140` are iOS Simulator runtimes** (`iOS 12.4` through `iOS 27.3 beta 2`):
@@ -222,7 +224,7 @@ Started: `2026-11-26T10:08:49Z` (`2026-11-26T07:08:49-03:00`)
        - `12.4`–`15.5` (`19` entries): unauthenticated CDN `.pkg`-in-`.dmg` (`package`) on `devimages-cdn.apple.com`, `authentication = None`, `2,568,097,085` – `5,430,783,739` B (`15.5` `19F70` universal = `5,430,783,739` B / `5.431 GB`).
 
 ### [2026-11-26T10:17:02Z] Mac — Sync Step 2.1 artifacts to `pc:~/research/ios-sim-linux/` (`Step 2.1 Check 5`)
-- **Command:** `rsync -avz --exclude='*.trace/' --exclude='*.trace' --exclude='export-*.xml' /Users/eduwaldo/research/ios-sim-linux/ pc:~/research/ios-sim-linux/`
+- **Command:** `rsync -avz --exclude='*.trace/' --exclude='*.trace' --exclude='export-*.xml' $HOME/research/ios-sim-linux/ pc:~/research/ios-sim-linux/`
 - **Output:** Synced updated `LOG.md`, `step2-mac-runtime-facts.md`, `ios-simulators-catalog.json`, `index2.dvtdownloadableindex`, `index2.dvtdownloadableindex.headers.txt`, `index2.headers.txt`, and `index2.plist` to `pc:~/research/ios-sim-linux/`.
 
 
@@ -261,7 +263,7 @@ Started: `2026-11-26T10:08:49Z` (`2026-11-26T07:08:49-03:00`)
 
 
 ## 2026-11-26T07:39:44-03:00 | Machine: Mac
-- **Command:** `xcodebuild -downloadPlatform iOS -buildVersion 26.5 -architectureVariant universal -exportPath /Users/eduwaldo/research/ios-sim-linux/runtime-export` && `hdiutil attach -nobrowse -readonly` && `lipo -archs "$RROOT/usr/lib/dyld_sim"`
+- **Command:** `xcodebuild -downloadPlatform iOS -buildVersion 26.5 -architectureVariant universal -exportPath $HOME/research/ios-sim-linux/runtime-export` && `hdiutil attach -nobrowse -readonly` && `lipo -archs "$RROOT/usr/lib/dyld_sim"`
 - **Output:**
   - Exported `iphonesimulator_26.5_23F73.exportedBundle/Restore/iOSSimulatorRuntime_Cryptex.dmg` (`10,598,344,696` bytes).
   - `lipo -archs "$RROOT/usr/lib/dyld_sim"` -> **`x86_64 arm64`** (and `x86_64` slices confirmed on `sbin/launchd_sim`, `libSystem.B.dylib`, all 4 `*_host`/`liblaunch_sim` dylibs, and loose frameworks on disk with no `dyld_sim_shared_cache` stripping).
@@ -854,7 +856,7 @@ Started: `2026-11-26T10:08:49Z` (`2026-11-26T07:08:49-03:00`)
 
 ## 2026-11-28T13:47:01-03:00 | Machine: PC + Mac — getattrlist FULLPATH fix live (container_realpath)
 
-- Haiku worker (`a5/container-realpath/`): `container_realpath` (libsystem_containermanager) → `container_realpathat(AT_FDCWD)` → `getattrlist(path, {bitmapcount 5, commonattr ATTR_CMN_FULLPATH}, buf, 0x40f, FSOPT_ATTR_CMN_EXTENDED)`. Darling's `getattrlist_generic.c` rejected FULLPATH with ENOTSUP unless RETURNED_ATTRS was set, and the legacy reply never packed FULLPATH. Mac: 0 for /Users/eduwaldo, /, /private/tmp; Darling: -1/45. Fix: allow the bit, reserve space, pack the attrreference + string in XNU's layout (`patch/getattrlist-fullpath-legacy.patch`, af2e79ea…). Probe GREEN on private and live trees (matches the Mac line for line). Live libsystem_kernel 551edf74… → 62be94d0… (backup `a5/container-realpath/backup/libsystem_kernel.dylib.live-pre-fp1`); darlingserver 835809c5… unchanged (supervisor verified hashes).
+- Haiku worker (`a5/container-realpath/`): `container_realpath` (libsystem_containermanager) → `container_realpathat(AT_FDCWD)` → `getattrlist(path, {bitmapcount 5, commonattr ATTR_CMN_FULLPATH}, buf, 0x40f, FSOPT_ATTR_CMN_EXTENDED)`. Darling's `getattrlist_generic.c` rejected FULLPATH with ENOTSUP unless RETURNED_ATTRS was set, and the legacy reply never packed FULLPATH. Mac: 0 for $HOME, /, /private/tmp; Darling: -1/45. Fix: allow the bit, reserve space, pack the attrreference + string in XNU's layout (`patch/getattrlist-fullpath-legacy.patch`, af2e79ea…). Probe GREEN on private and live trees (matches the Mac line for line). Live libsystem_kernel 551edf74… → 62be94d0… (backup `a5/container-realpath/backup/libsystem_kernel.dylib.live-pre-fp1`); darlingserver 835809c5… unchanged (supervisor verified hashes).
 - Not yet run: regression set, probes, A3/A4, c19 with HOME, A5 session. Dispatched Haiku worker for those (rollback on any regression).
 
 ## 2026-11-28T14:13:24-03:00 | Machine: PC — getattrlist fix verified; containermanagerd and installd up; install fails at IXPlaceholder
