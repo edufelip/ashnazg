@@ -14,6 +14,8 @@ final class WaitRecheck {
      * A numeric target belongs to one snapshot and another read can only make it stale: no timed re-check.
      */
     static long sleepMs(long remainingMs, long lastReadMs, boolean numericTarget) {
-        return numericTarget ? remainingMs : Math.min(remainingMs, Math.max(MIN_GAP_MS, lastReadMs));
+        long gap = Math.max(MIN_GAP_MS, lastReadMs);
+        // A read that cannot finish in time would only delay the one that follows the deadline.
+        return numericTarget || gap + lastReadMs >= remainingMs ? remainingMs : gap;
     }
 }
