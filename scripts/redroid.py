@@ -57,6 +57,7 @@ DISPLAY = {"width": 720, "height": 1280, "dpi": 320, "fps": 30, "renderer": "sof
 MAX_LOG_BYTES = 16_384
 # The image download has its own limits, so a slow link does not use up the boot timeout.
 PULL_LIMIT = 1200  # seconds for the whole download, however steadily it runs
+PULL_REPORT_INTERVAL = 30
 PULL_STALL = 120  # seconds without any progress
 PULL_PROGRESS = re.compile(rb"([0-9a-f]{12}): ((?:Downloading|Verifying Checksum|Download complete|"
                            rb"Extracting|Pull complete|Already exists)[^\r\n\x1b]*)")
@@ -733,7 +734,11 @@ class RedroidSupervisor:
                             latest = re.sub(r"\[[=> ]*\]\s*", "", state.decode("utf-8", "replace")).strip()
                     unread = unread[end:][-MAX_LOG_BYTES:]
                 now = time.monotonic()
-                if now - reported >= 30:
+                if now - reported >= PULL_REPORT_INTERVAL:
+                    # Forward only new progress to the native startup watchdog.
+                    # The human-readable status may repeat while a link stalls.
+                    if changed > reported:
+                        print("ashnazg: image pull advanced", file=sys.stderr, flush=True)
                     reported = now
                     print(f"redroid: Android image: {latest}", file=sys.stderr, flush=True)
                 if now - changed > PULL_STALL:

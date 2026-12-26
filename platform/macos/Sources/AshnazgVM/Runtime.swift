@@ -113,14 +113,42 @@ struct RuntimeReceipt: Encodable {
     }
 }
 
+/// Accept only a complete marker from this boot's serial stream, never old
+/// log contents. Keep bounded state even for an unterminated console line.
+struct PullProgress {
+    private static let marker = Array("ashnazg: image pull advanced".utf8)
+    private var line: [UInt8] = []
+
+    mutating func consume(_ data: Data) -> Bool {
+        var advanced = false
+        for byte in data {
+            if byte == 10 {
+                if line.last == 13 { line.removeLast() }
+                if line == Self.marker { advanced = true }
+                line.removeAll(keepingCapacity: true)
+            } else if line.count <= Self.marker.count + 1 {
+                line.append(byte)
+            }
+        }
+        return advanced
+    }
+}
+
 final class SerialLog {
+    private var progress = PullProgress()
     private let handle: FileHandle
     init(url: URL) throws {
         let fd = open(url.path, O_CREAT | O_APPEND | O_WRONLY | O_NOFOLLOW, S_IRUSR | S_IWUSR)
         guard fd >= 0 else { throw AssetError.invalid("cannot open serial.log: \(String(cString: strerror(errno)))") }
         handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
-    func append(_ data: Data) { try? handle.write(contentsOf: data) }
+    func append(_ data: Data) {
+        try? handle.write(contentsOf: data)
+        // Never copy guest output to a helper pipe. Stdout stays receipt-only.
+        if progress.consume(data) {
+            FileHandle.standardError.write(Data("image-progress\n".utf8))
+        }
+    }
 }
 
 final class OwnedState {

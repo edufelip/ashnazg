@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import subprocess
@@ -857,6 +858,13 @@ class ImagePullTests(unittest.TestCase):
         error, supervisor = self.pull(script, stall=1.5, limit=20)
         self.assertLess(supervisor.receipt["image_pull"]["seconds"], 10)
         self.assertEqual(error, "image download timeout: no progress for 1.5s (last: Downloading 7MB/693.6MB)")
+
+    def test_only_fresh_layer_progress_sends_a_vm_signal(self):
+        script = f"{self.LAYER} 1; sleep 0.2; {self.LAYER} 1"
+        with patch.object(redroid, "PULL_REPORT_INTERVAL", 0), patch("sys.stderr", new_callable=io.StringIO) as log:
+            error, _ = self.pull(script)
+        self.assertIsNone(error)
+        self.assertEqual(log.getvalue().splitlines().count("ashnazg: image pull advanced"), 1)
 
     def test_steady_progress_cannot_pass_the_hard_limit(self):
         script = f"n=0; while :; do n=$((n+1)); {self.LAYER} $n; sleep 0.1; done"
