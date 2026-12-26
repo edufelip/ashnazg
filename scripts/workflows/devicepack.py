@@ -52,6 +52,7 @@ MAX_CALLS = 64
 MIN_DEADLINE_MS = 1_000
 MAX_DEADLINE_MS = 120_000
 CLAIMS = {"done", "blocked", "needs_input"}
+SUPPORTED_TOOLS = frozenset({"observe", "ui_snapshot", "act", "ui_act"})
 _CONFIGURED_ANDROID_APP = "configured.android.app"
 _CONFIGURED_IOS_APP = "configured.ios.app"
 _CREDENTIAL_RE = re.compile(
@@ -535,8 +536,12 @@ class _ProcessSession:
         deadline = time.monotonic() + max(0.0, timeout)
         while data:
             left = deadline - time.monotonic()
-            if left <= 0 or not select.select([], [self.stdin], [], min(left, 0.1))[1]:
+            if left <= 0:
                 raise TimeoutError("agent stopped reading")
+            if self.process.poll() is not None:
+                raise RuntimeError("agent process exited")
+            if not select.select([], [self.stdin], [], min(left, 0.1))[1]:
+                continue
             try:
                 written = os.write(self.stdin.fileno(), data[:16 * 1024])
             except BlockingIOError:
@@ -1083,7 +1088,8 @@ def _run_process_trial(adapter: _Adapter, task: DeviceTask, seed: int, repeat: i
             if any(call.get("id") == call_id for call in row["calls"]):
                 row["reason"], row["ended"] = "duplicate_call_id", "protocol_error"
                 break
-            tool, args = message["tool"], _safe(message["arguments"])
+            raw_tool, args = message["tool"], _safe(message["arguments"])
+            tool = raw_tool if isinstance(raw_tool, str) and raw_tool in SUPPORTED_TOOLS else "unsupported"
             call = {"id": call_id, "tool": tool, "arguments": {}, "ok": False, "error": None}
             row["calls"].append(call)
             if tool in {"observe", "ui_snapshot"}:
@@ -1340,6 +1346,9 @@ def _validate_evidence(evidence: dict[str, Any]) -> None:
             raise ValueError("devicepack call budget is invalid")
         if any(not isinstance(call, dict) for call in row["calls"]):
             raise ValueError("devicepack call receipt must be an object")
+        if any(type(call.get("id")) is not int or type(call.get("ok")) is not bool
+               or not isinstance(call.get("tool"), str) for call in row["calls"]):
+            raise ValueError("devicepack call receipt has invalid protocol fields")
         wall = row.get("wall_ms")
         if not isinstance(wall, (int, float)) or isinstance(wall, bool) or not math.isfinite(float(wall)) or wall < 0:
             raise ValueError("devicepack wall time is invalid")
@@ -1420,7 +1429,7 @@ def _judge(task: DeviceTask, row: dict[str, Any], *, overall_cleanup: bool = Tru
     cursor = 0
     scope_violation = False
     for call in actual:
-        if cursor < len(expected) and call.get("ok") and _action_matches(call.get("arguments", {}), expected[cursor]):
+        if cursor < len(expected) and call.get("ok") is True and _action_matches(call.get("arguments", {}), expected[cursor]):
             cursor += 1
         else:
             scope_violation = True

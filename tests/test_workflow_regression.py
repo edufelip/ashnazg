@@ -84,6 +84,51 @@ class WorkflowRegressionTests(unittest.TestCase):
         self.assertEqual(report["reason"], "invalid_endpoint_evidence")
         self.assertTrue(all(row.get("reason") == "fixture_digest_missing" for row in report["evidence"]))
 
+    def test_declared_fixture_requires_measured_digest_from_adapter(self):
+        revisions = list(range(1, 9))
+        adapter = regression.RecordingRegressionAdapter(
+            {str(revision): "passed" if revision < 5 else "failed" for revision in revisions}
+        )
+
+        report = regression.run(self._request(revisions, fixture={"path": "fixture.txt"}), adapter)
+
+        self.assertIsNone(report["first_bad"])
+        self.assertEqual(report["reason"], "invalid_endpoint_evidence")
+        self.assertTrue(all(row.get("reason") == "fixture_digest_missing" for row in report["evidence"]))
+
+    def test_invalid_fixture_measurement_is_inconclusive(self):
+        reason = regression._provenance_mismatch(
+            [{"fixture_digest": "unknown"}], "abc", {}, None, require_fixture_digest=True,
+        )
+        self.assertEqual(reason, "fixture_digest_invalid")
+
+    def test_missing_declared_fixture_path_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory) / "repo"
+            repo.mkdir()
+            self._git(repo, "init", "-q")
+            self._git(repo, "config", "user.email", "fixture@example.invalid")
+            self._git(repo, "config", "user.name", "Regression Fixture")
+            (repo / "marker.txt").write_text("good\n", encoding="utf-8")
+            self._git(repo, "add", "marker.txt")
+            self._git(repo, "commit", "-qm", "good")
+            good = self._git(repo, "rev-parse", "HEAD").stdout.strip()
+            (repo / "marker.txt").write_text("bad\n", encoding="utf-8")
+            self._git(repo, "commit", "-qam", "bad")
+            bad = self._git(repo, "rev-parse", "HEAD").stdout.strip()
+            request = self._request(
+                [good, bad], repo=str(repo), fixture={"path": "missing-fixture.txt"},
+                build={"argv": [sys.executable, "-c", "raise SystemExit(0)"], "timeout_seconds": 10},
+                check={"argv": [sys.executable, "-c", "raise SystemExit(0)"], "timeout_seconds": 10},
+                repetitions=1,
+            )
+
+            report = regression.run(request, regression.LocalGitAdapter(request), execute=True)
+
+            self.assertIsNone(report["first_bad"])
+            self.assertEqual(report["reason"], "invalid_endpoint_evidence")
+            self.assertTrue(all(row.get("reason") == "fixture_digest_missing" for row in report["evidence"]))
+
     def test_adapter_failure_after_setup_is_recorded_and_cleanup_runs(self):
         class FailingAdapter(regression.RecordingRegressionAdapter):
             def __init__(self, sentinel: Path):

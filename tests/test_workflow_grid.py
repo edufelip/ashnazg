@@ -239,6 +239,38 @@ class GridContractTests(unittest.TestCase):
             self.assertEqual(report["status"], "blocked")
             self.assertIn("build", report["results"][0]["error_code"])
 
+    def test_existing_session_directory_is_never_adopted_or_removed(self):
+        with _tmpdir() as tmp:
+            root = Path(tmp)
+            with grid.GridScheduler([_host()], workspace=root) as scheduler:
+                collision = root / "sessions" / "example-1"
+                collision.mkdir(mode=0o700)
+                original = collision / "session.json"
+                original.write_text("keep this file")
+                result = scheduler.run([_request("example")])
+                self.assertEqual(result["status"], "blocked")
+                self.assertEqual(original.read_text(), "keep this file")
+                self.assertFalse(scheduler.leases.active)
+
+    def test_session_marker_tamper_preserves_work_and_lease(self):
+        with _tmpdir() as tmp:
+            with grid.GridScheduler([_host()], workspace=Path(tmp)) as scheduler:
+                command = (sys.executable, "-c", "open('session.json', 'w').write('{}')")
+                report = scheduler.run([grid.SessionRequest("tamper", command)])
+                self.assertFalse(report["cleanup"])
+                self.assertEqual(len(scheduler.leases.active), 1)
+                self.assertTrue((Path(tmp) / "sessions/tamper-1/session.json").exists())
+
+    def test_ssh_cannot_run_without_a_persistent_lease_registry(self):
+        host = grid.HostSpec("remote", "linux_android", ("android",), runner="ssh",
+                             endpoint="lab.example.invalid", trusted=True)
+        runner = mock.Mock()
+        with grid.GridScheduler([host], runners={"remote": runner}) as scheduler:
+            report = scheduler.run([_request("test")])
+            self.assertEqual(report["status"], "blocked")
+            self.assertIn("--workspace", report["results"][0]["error_code"])
+            runner.run.assert_not_called()
+
     def test_ssh_uncertain_exit_retains_host_even_after_local_client_closes(self):
         for script in ("exit 255", "kill -TERM $$", "exec sleep 10"):
             with self.subTest(script=script), _tmpdir() as tmp:

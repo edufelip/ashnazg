@@ -65,7 +65,11 @@ are not resolved against the local checkout.
 
 ## Leases, fencing, and recovery
 
+SSH scheduling requires an explicit, persistent `--workspace`. Reuse that
+directory and the same host IDs for every invocation against the same pool.
 Only one scheduler or recovery process can hold a workspace lock at a time.
+Session directories are created exclusively. A collision blocks launch and
+leaves the existing files untouched.
 An outstanding lease blocks reuse of its host until recovery. Recovery checks
 the recorded lease, session marker and directory before deleting local state.
 

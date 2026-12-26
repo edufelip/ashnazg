@@ -45,7 +45,7 @@ MAX_TIMEOUT_SECONDS = 15 * 60
 MAX_INVALIDATED_IDS = 4096
 
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@+-]{0,127}\Z", re.ASCII)
-_BEARER = re.compile(r"(?i)\bbearer\s+[^\s,;]+")
+_AUTH_SCHEME = re.compile(r"(?i)\b(bearer|basic)\s+[^\s,;]+")
 _SECRET_ASSIGNMENT = re.compile(
     r"(?i)\b(token|password|passwd|secret|authorization|api[-_]?key|cookie|otp|mfa)\b"
     r"(\s*(?:=|:)\s*|\s+)([^&\s,;]+)"
@@ -162,7 +162,7 @@ def redact(value: Any) -> Any:
 
     if isinstance(value, Mapping):
         return {
-            str(key): "<redacted>" if _secret_key(key) else redact(item)
+            redact(str(key)): "<redacted>" if _secret_key(key) else redact(item)
             for key, item in value.items()
         }
     if isinstance(value, (list, tuple)):
@@ -180,7 +180,7 @@ def redact(value: Any) -> Any:
             return _redact_url(match.group(0))
 
         value = re.sub(r"(?i)\bhttps?://[^\s<>]+", clean_url, value)
-        value = _BEARER.sub("Bearer <redacted>", value)
+        value = _AUTH_SCHEME.sub(r"\1 <redacted>", value)
         value = _SECRET_ASSIGNMENT.sub(lambda match: f"{match.group(1)}=<redacted>", value)
         return value[:MAX_TEXT]
     return value
@@ -324,7 +324,7 @@ def validate_action(value: Mapping[str, Any]) -> dict[str, Any]:
         action["duration_ms"] = duration
     elif kind == "type":
         text = _bounded_text(value.get("text"), "type text")
-        if _SECRET_ASSIGNMENT.search(text) or _BEARER.search(text):
+        if _SECRET_ASSIGNMENT.search(text) or _AUTH_SCHEME.search(text):
             raise ConsoleError("credential-like text cannot be queued")
         action["text"] = text
     elif kind == "key":

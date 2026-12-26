@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import time
 import unittest
+from unittest import mock
 
 from scripts.workflows import devicepack
 
@@ -174,6 +175,38 @@ class WorkflowDevicepackTest(unittest.TestCase):
         broken["cleanup_verified"] = False
         self.assertEqual(devicepack.score(broken)["trials"][0]["reason"], "cleanup_failed")
 
+    def test_non_boolean_call_ok_cannot_satisfy_an_action(self):
+        evidence = devicepack.run_synthetic(tasks=["android.counter.increment-once"], seed=7)
+        evidence["trials"][0]["calls"][0]["ok"] = 1
+        with self.assertRaises(ValueError):
+            devicepack.score(evidence)
+
+    def test_rejected_tool_names_are_fixed_labels_in_receipts(self):
+        class ScriptedSession:
+            def __init__(self, _command):
+                self.messages = [
+                    {"type": "call", "id": 1, "tool": "Bearer CANARY123", "arguments": {}},
+                    {"type": "finish", "claim": "done"},
+                ]
+
+            def send(self, _message, **_kwargs):
+                return None
+
+            def receive(self, _seconds):
+                return self.messages.pop(0)
+
+            def close(self):
+                return True
+
+        task = devicepack._TASK_BY_ID["android.counter.increment-once"]
+        adapter = devicepack.FixtureAdapter()
+        with mock.patch.object(devicepack, "_ProcessSession", ScriptedSession):
+            row = devicepack._run_process_trial(adapter, task, 7, 0, ["unused"], 30_000)
+        encoded = json.dumps(row, sort_keys=True)
+        self.assertNotIn("CANARY123", encoded)
+        self.assertEqual(row["calls"][0]["tool"], "unsupported")
+        self.assertEqual(row["forbidden_effects"][0]["tool"], "unsupported")
+
     def test_identity_validation_ignores_navigation_metadata_but_rejects_malformed_calls(self):
         evidence = devicepack.run_synthetic(tasks=["android.counter.increment-once"], seed=7)
         row = evidence["trials"][0]
@@ -185,6 +218,17 @@ class WorkflowDevicepackTest(unittest.TestCase):
         broken["trials"][0]["calls"].append("malformed")
         with self.assertRaises(ValueError):
             devicepack.score(broken)
+
+    def test_temporary_backpressure_does_not_consume_the_whole_deadline(self):
+        session = devicepack._ProcessSession([sys.executable, "-c", "input()"])
+        try:
+            with mock.patch.object(devicepack.select, "select", side_effect=[
+                ([], [], []), ([], [session.stdin], []),
+            ]) as ready:
+                session.send({"type": "reply"}, timeout=2)
+            self.assertEqual(ready.call_count, 2)
+        finally:
+            session.close()
 
     def test_agent_send_is_bounded_when_child_stops_reading(self):
         session = devicepack._ProcessSession([sys.executable, "-c", "import time; time.sleep(5)"])

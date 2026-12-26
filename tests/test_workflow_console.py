@@ -156,6 +156,13 @@ class WorkflowConsoleTest(unittest.TestCase):
         with self.assertRaises(console.FreshSnapshotError):
             controller.queue_action({"kind": "key", "key": "ENTER"}, "agent", controller.epoch)
 
+    def test_authorization_redaction_consumes_the_whole_credential(self):
+        for scheme in ("Bearer", "Basic", "bAsIc"):
+            header = f"Authorization: {scheme} CANARY123"
+            with self.subTest(scheme=scheme):
+                self.assertNotIn("CANARY123", json.dumps(console.redact({header: header})))
+                self.assertNotIn("CANARY123", console.redact(header))
+
     def test_takeover_reason_redacts_bearer_credentials(self):
         controller = console.ConsoleController(RecordingAdapter())
         controller.snapshot()

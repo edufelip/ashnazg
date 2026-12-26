@@ -53,7 +53,8 @@ _SECRET_KEYS = frozenset({
     "privatekey", "credential", "credentials",
 })
 _SECRET_TEXT = re.compile(
-    r"(?i)\b(?:password|passwd|passphrase|secret|authorization|bearer|api[-_]?key)\b"
+    r"(?i)\b(?:password|passwd|passphrase|secret|authorization|bearer|basic|token|"
+    r"access[-_]?token|refresh[-_]?token|api[-_]?key)\b"
     r"(?:\s*(?:=|:)\s*|\s+)\S"
 )
 
@@ -143,6 +144,8 @@ def _json_bytes(value: Any) -> bytes:
 def _safe_key(value: Any, label: str) -> str:
     if not isinstance(value, str) or not value or len(value) > 128:
         raise BackendError(f"{label} must be a bounded string")
+    if _SECRET_TEXT.search(value):
+        raise BackendError("credential_text_rejected")
     folded = re.sub(r"[-_]", "", value.casefold())
     if folded in _SECRET_KEYS:
         raise BackendError("credential_input_rejected")
