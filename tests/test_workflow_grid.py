@@ -82,7 +82,17 @@ class GridContractTests(unittest.TestCase):
 
         with _tmpdir() as tmp:
             root = Path(tmp)
-            requests = [_request(f"stress-{index}", sleep_ms=250, secret="stress-secret") for index in range(20)]
+            barrier = root / "ready"
+            barrier.mkdir(mode=0o700)
+            requests = [
+                grid.SessionRequest(
+                    f"stress-{index}",
+                    (sys.executable, str(WORKER), "--barrier-dir", str(barrier.resolve()),
+                     "--barrier-size", "20", "--secret", "stress-secret"),
+                    capabilities=("android",),
+                )
+                for index in range(20)
+            ]
             started = time.monotonic_ns()
             with grid.GridScheduler([_host(capacity=20)], workspace=root, max_sessions=20) as scheduler:
                 report = scheduler.run(requests)
@@ -90,6 +100,10 @@ class GridContractTests(unittest.TestCase):
             self.assertEqual(report["status"], "passed", report)
             self.assertTrue(report["cleanup"])
             self.assertEqual(len(report["results"]), 20)
+            markers = list(barrier.glob("*.ready"))
+            self.assertEqual(len(markers), 20)
+            self.assertEqual({path.read_text(encoding="utf-8") for path in markers},
+                             {request.session_id for request in requests})
             self.assertEqual(len({row["lease_id"] for row in report["results"]}), 20)
             self.assertTrue(all(row["runner"]["cleanup_verified"] for row in report["results"]))
             runner_starts = [row["runner"]["started_ns"] for row in report["results"]]
