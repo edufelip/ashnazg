@@ -180,6 +180,10 @@ class Tree:
         if len(reply) != 2 or reply[0] != b"ok": raise RuntimeError("tree app did not answer")
         return int(reply[1])
 
+    def log(self):
+        self.sock.sendall(b"log\n")
+        return self.file.readline().split()[1].decode()
+
 
 def binder_sent(pid):
     """Binder calls sent by one process so far, from the kernel's own counters."""
@@ -360,6 +364,115 @@ def flow_suite():
         host.close(); agent.close(); shell(f"am force-stop {TREE}")
 
 
+# ---------------------------------------------------------------- navigation
+
+NAV = {"base": 0, "abort": 16, "abort + window first": 48, "paced": 64, "both ends": 128, "no reads for 400 ms": 256}
+CHOICES = ("base", "abort", "abort + window first", "paced", "both ends")
+
+
+def navigate(agent, tree, arm, case, action, host=None, after=False):
+    """One navigation. Times come from one clock: the agent's samples and the app's own notes."""
+    agent.rpc.call("bench_nav"); agent.bench(flags=NAV[arm])
+    if host:
+        took, reply, size = host.tool("ui_act", action); result = reply["structuredContent"]
+    else:
+        took, result, size = agent.rpc.full("ui_act", action)
+    phases, samples = agent.bench(), agent.rpc.call("bench_nav")["nav"]
+    row = {"case": case, "arm": arm, "via": "mcp" if host else "rpc", "ms": took, "bytes": size, "samples": samples}
+    if after:
+        first = agent.rpc.call("bench_dump"); time.sleep(0.8)
+        phases["screen changed within 0.8 s of the reply (0 or 1)"] = int(first != agent.rpc.call("bench_dump"))
+    elif case.split(": ")[-1].startswith(("silent", "slow")): time.sleep(1.8)
+    marks = [m.rsplit(":", 1) for m in tree.log().split(",") if ":" in m]
+    row["marks"] = marks = [[name, int(at)] for name, at in marks]
+    sent = next((s[1] for s in samples if s[0] == "dispatch"), None)
+    walks = [s for s in samples if s[0] not in ("before", "dispatch")]
+    done = next((s[2] for s in samples if s[0] == "accepted"), None)
+    phases.update({"settled (0 or 1)": int(result["settled"]), "reads (count)": len(walks), "reading": sum(s[2] - s[1] for s in walks)})
+    phases["thrown away: moving"] = sum(s[2] - s[1] for s in walks if s[0] == "moving")
+    if sent:
+        for name, at in marks:
+            if at >= sent and "app: " + name not in phases: phases["app: " + name] = at - sent
+        if done:
+            phases["dispatch to accepted"] = done - sent
+            earlier = [at for name, at in marks if sent <= at <= done]
+            if earlier:
+                phases["truly still at accept"] = done - max(earlier)
+                phases["still under 500 (0 or 1)"] = int(done - max(earlier) < 500)
+    row["phases"] = phases; rows.append(row)
+    return row
+
+
+def shuffled(rounds, arms, seed=7):
+    rng = random.Random(seed)
+    for i in range(rounds):
+        order = list(arms); rng.shuffle(order)
+        yield i, order
+
+
+BACK, OPEN = {"action": "back"}, {"action": "deep_link", "text": "bigtree://detail"}
+
+
+def nav_suite():
+    agent = Agent(MEASURE); host = Mcp("ashnazg-base", agent.port, agent.token); tree = Tree()
+    sizes = (45,) if SUITE.startswith("navbig") else (9, 18) if "load" in SUITE else (9, 18, 45)
+    share = left() / len(sizes)
+    try:
+        for n, cards in enumerate(sizes):
+            tree.send(f"build cards {cards}"); time.sleep(1); nodes = still(agent)["visited"]
+            for i, order in shuffled(21, NAV):
+                if left() < max(60, share * (len(sizes) - 1 - n)): facts.setdefault("rounds", {})[nodes] = i - 1; break
+                for arm in order:
+                    a = navigate(agent, tree, arm, f"{nodes} nodes: deep link", OPEN, host); b = navigate(agent, tree, arm, f"{nodes} nodes: back", BACK, host)
+                    if not i: rows.remove(a); rows.remove(b)
+    finally:
+        host.close(); agent.close(); shell(f"am force-stop {TREE}")
+
+
+def truth_suite():
+    """Changes that send no event, at random moments after the new screen is drawn."""
+    agent, tree, rng = Agent(MEASURE), Tree(), random.Random(11)
+    try:
+        tree.send("build cards 18"); time.sleep(1); still(agent)
+        for i, order in shuffled(40, CHOICES):
+            plans = {"silent change once": (rng.randrange(0, 900), -1, -1), "slow content": (-1, -1, rng.randrange(100, 1500))}
+            for back in (30, 100, 250): plans[f"silent there and back in {back} ms"] = (rng.randrange(0, 900), back, -1)
+            for name, plan in plans.items():
+                for arm in order:
+                    if left() < 60: facts["rounds"] = i; return
+                    tree.send("plan %d %d %d" % plan)
+                    navigate(agent, tree, arm, name, OPEN)
+                    agent.rpc.call("ui_act", BACK); tree.log()
+    finally:
+        agent.close(); shell(f"am force-stop {TREE}")
+
+
+def kinds_suite():
+    for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"): shell(f"settings put global {key} 1")
+    shell("settings put secure show_ime_with_hard_keyboard 1")
+    agent, tree = Agent(MEASURE), Tree()
+    try:
+        tree.send("build cards 18"); time.sleep(1); still(agent)
+        for i, order in shuffled(15, CHOICES, 5):
+            for kind in ("detail", "dialog", "ime", "route", "web", "compose", "react native"):
+                for arm in order:
+                    if left() < 90: facts["rounds"] = i; return
+                    if kind in ("dialog", "ime", "route"):
+                        tree.send(kind); time.sleep(1.5); tree.log()
+                        navigate(agent, tree, arm, f"animations on, {kind}: back", BACK, after=True)
+                        if kind == "ime": tree.send("build cards 18"); time.sleep(0.5)
+                        continue
+                    link = {"detail": "bigtree://detail", "web": "bigtree://web", "compose": "composefeed://20", "react native": "rnfeed://10"}[kind]
+                    package = {"compose": COMPOSE, "react native": NATIVE_RN}.get(kind)
+                    if package: shell(f"am force-stop {package}"); time.sleep(0.5)
+                    navigate(agent, tree, arm, f"animations on, {kind}: deep link", {"action": "deep_link", "text": link}, after=True)
+                    navigate(agent, tree, arm, f"animations on, {kind}: back", BACK, after=True)
+                    if package:
+                        shell(f"am start -W -n {TREE}/.MainActivity"); time.sleep(0.5); tree.log()
+    finally:
+        agent.close(); shell(f"am force-stop {TREE}")
+
+
 # ---------------------------------------------------------------- report
 
 def report():
@@ -369,7 +482,7 @@ def report():
         ms = [r["ms"] for r in found]
         names = dict.fromkeys(name for r in found for name in {**r.get("phases", {}), **{"@" + k: 0 for k in r.get("device", {})}})
         value = lambda r, n: r.get("device", {}).get(n[1:]) if n[0] == "@" else r.get("phases", {}).get(n)
-        phases = ", ".join(f"{n} {statistics.median([value(r, n) for r in found if value(r, n) is not None]):.1f}" for n in names)
+        phases = ", ".join(f"{n} {statistics.median([value(r, n) for r in found if value(r, n) is not None]):.1f}" if "(0 or 1)" not in n else f"{n} {sum(value(r, n) or 0 for r in found)} of {sum(value(r, n) is not None for r in found)}" for n in names)
         sizes = [r["bytes"] for r in found if "bytes" in r]
         out.append(f"| {' | '.join(key)} | {len(ms)} | {statistics.median(ms):.1f} | {quantile(ms, .9):.1f} | {min(ms):.1f} to {max(ms):.1f} | {statistics.median(sizes) if sizes else '-'} | {phases} |")
     out += ["", "```", json.dumps({"facts": facts, "problems": problems}, indent=1, ensure_ascii=True)[:30000], "```", ""]
@@ -394,7 +507,7 @@ class Supervisor(EmulatorSupervisor):
             for worker in workers: worker.start()
         load = os.getloadavg()
         try:
-            {"cause": cause_suite, "screens": screens_suite, "change": change_suite, "flow": flow_suite}[SUITE.split("-")[0]]()
+            {"cause": cause_suite, "screens": screens_suite, "change": change_suite, "flow": flow_suite, "nav": nav_suite, "navbig": nav_suite, "truth": truth_suite, "kinds": kinds_suite}[SUITE.split("-")[0]]()
         except Exception:
             problems.append(traceback.format_exc()[-3000:]); traceback.print_exc()
         finally:

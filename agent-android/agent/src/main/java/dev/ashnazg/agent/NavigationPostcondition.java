@@ -72,6 +72,8 @@ final class NavigationPostcondition {
     private State lastCandidate;
     private long stableSinceMs;
 
+    boolean tracking() { return lastCandidate != null; }
+
     NavigationPostcondition(State baseline) { this.baseline=baseline; }
 
     boolean observe(State candidate, long nowMs, long deadlineMs) {

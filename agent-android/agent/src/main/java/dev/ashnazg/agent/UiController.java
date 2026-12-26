@@ -1144,7 +1144,9 @@ final class UiController {
         deadlineHolder[0] = deadline;
         NavigationPostcondition.State before = null;
         while (SystemClock.elapsedRealtime() < deadline) {
+            long b = SystemClock.elapsedRealtime();
             before = navigationState();
+            Bench.nav("before", b);
             if (SystemClock.elapsedRealtime() >= deadline) return false;
             if (before != null && before.coherent && before.rootReady()) break;
             waitForNavigationSample(deadline);
@@ -1153,16 +1155,44 @@ final class UiController {
             return false;
 
         // Invoke once. Accessibility events only wake the postcondition sampler.
+        long d = SystemClock.elapsedRealtime();
         action.run();
+        Bench.nav("dispatch", d);
+        if (Bench.on(Bench.HOLD)) SystemClock.sleep(400);
         NavigationPostcondition postcondition = new NavigationPostcondition(before);
+        NavigationPostcondition.State previous = null;
+        long firstSeen = 0;
         while (SystemClock.elapsedRealtime() < deadline) {
+            long began = SystemClock.elapsedRealtime(), events = accessibilityEventGeneration.get();
             NavigationPostcondition.State candidate = navigationState();
             long now = SystemClock.elapsedRealtime();
-            if (postcondition.observe(candidate, now, deadline)) return true;
+            boolean done = postcondition.observe(candidate, now, deadline);
+            String kind = candidate == null ? "null" : !candidate.coherent ? "moving" : !candidate.rootReady() ? "unready"
+                    : !postcondition.tracking() ? "same" : done ? "accepted" : candidate.sameAs(previous) ? "stable" : "new";
+            Bench.nav(kind, began);
+            if (done) return true;
             if (now >= deadline) return false;
+            if (kind.equals("new")) firstSeen = now;
+            previous = postcondition.tracking() ? candidate : null;
+            if (Bench.on(Bench.ENDS) && previous != null) {
+                // Prototype only: trust events between the first and the last full read.
+                while (accessibilityEventGeneration.get() == events && SystemClock.elapsedRealtime() < Math.min(deadline, firstSeen + 500)) SystemClock.sleep(5);
+                continue;
+            }
+            if (Bench.on(Bench.PACE)) {
+                long rest = Math.min(Math.min(now - began, 250) - 50, deadline - SystemClock.elapsedRealtime());
+                if (rest > 0) SystemClock.sleep(rest);
+            }
             waitForNavigationSample(deadline);
         }
         return false;
+    }
+
+    /** Window events seen when the running walk began, or -1 to never stop early. */
+    private long walkGeneration = -1;
+
+    private static NavigationPostcondition.State rejected(int windowId, long generation) {
+        return new NavigationPostcondition.State(windowId, null, null, List.of(), false, false, generation, false);
     }
 
     private NavigationPostcondition.State navigationState() {
@@ -1175,7 +1205,21 @@ final class UiController {
         String packageName = rawPackage == null ? null : rawPackage.toString();
         long f0 = Bench.now();
         endRootPrefetch(root);
+        if (Bench.on(Bench.PRE)) {
+            // Windows are cached until the next event, so drop them again before the check after the walk.
+            WindowSnapshot window = findWindow(rootWindowId);
+            if (window == null || (!window.active && !window.focused) || windowEventGeneration.get() != generationBefore) {
+                root.recycle();
+                return rejected(rootWindowId, generationBefore);
+            }
+        }
+        walkGeneration = Bench.on(Bench.ABORT) ? generationBefore : -1;
         String fingerprint = semanticFingerprint(root);
+        if (Bench.on(Bench.ABORT) && windowEventGeneration.get() != generationBefore) {
+            root.recycle();
+            return rejected(rootWindowId, generationBefore);
+        }
+        if (Bench.on(Bench.PRE)) automation.clearCache();
         Bench.add("navigation walk", f0);
         root.recycle();
 
@@ -1216,6 +1260,7 @@ final class UiController {
 
     private void appendSemanticFingerprint(AccessibilityNodeInfo node, StringBuilder out, int[] visited, int depth) {
         if (node == null || depth > MAX_DEPTH || visited[0] >= MAX_NODES) return;
+        if (walkGeneration >= 0 && windowEventGeneration.get() != walkGeneration) return;
         visited[0]++;
         if (node.isVisibleToUser()) {
             boolean password = node.isPassword();

@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    val cards = intent.getIntExtra("cards", 0)
+                    val cards = intent.data?.host?.toInt() ?: intent.getIntExtra("cards", 0)
                     if (cards > 0) { Feed(cards, intent.getBooleanExtra("lazy", false)); return@Surface }
                     var count by remember { mutableIntStateOf(0) }
                     var input by remember { mutableStateOf("") }
