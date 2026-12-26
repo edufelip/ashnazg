@@ -79,6 +79,7 @@ object LateUi {
             }
             "composedialog" -> slot.addView(ComposeView(activity).apply { setContent { if (shown.isNotEmpty()) Dialog({}) { BasicText(shown) } } })
             "replace" -> first = { activity.startActivity(Intent(activity, OtherActivity::class.java)) }
+            "replacelow" -> first = { activity.startActivity(Intent(activity, OtherActivity::class.java).putExtra("low", true)) }
             "interop" -> slot.addView(ComposeView(activity).apply {
                 setContent { Column { AndroidView({ TextView(it).apply { text = "Inside" } }); if (shown.isNotEmpty()) BasicText(shown) } }
             }, FrameLayout.LayoutParams(-1, 300))
@@ -118,7 +119,10 @@ object LateUi {
 class OtherActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        setContentView(ComposeView(this).apply { setContent { Box(Modifier.fillMaxSize()) { BasicText(LateUi.shown) } } })
+        setContentView(ComposeView(this).apply {
+            if (intent.getBooleanExtra("low", false)) setPadding(0, 400, 0, 0)
+            setContent { Box(Modifier.fillMaxSize()) { BasicText(LateUi.shown) } }
+        })
     }
 }
 

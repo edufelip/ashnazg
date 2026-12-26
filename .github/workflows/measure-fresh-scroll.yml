@@ -8,20 +8,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: measure-limited-1
+  group: measure-limited-2
   cancel-in-progress: false
 
 env:
   BASE: 66c6c12
   FRESH: ebb594f56b2609c3d1168ecd65603e1592845491
   LIMITED: 79af7dd1f33af4fe8bee86b9b63563b27af7995d
+  MERGED: 8da47b88e73b8366389e742e7b19d70a93703e24
 
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        part: [agent, fixtures, late-1.0.5, late-1.2.1, late-1.4.3, late-1.7.6, late-1.9.4, late-debug]
+        part: [agent, fixtures, late-1.0.5, late-1.7.6]
     name: build ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -60,15 +61,17 @@ jobs:
             cp "../src-$1/agent-android/agent/build/outputs/apk/debug/agent-debug.apk" "out/agent.$1.apk"
           }
           agent base "$BASE" false
-          agent fresh "$FRESH" false
+          agent merged "$MERGED" false
           agent limited "$LIMITED" false
           agent sig "$LIMITED" false
           agent base.dbg "$BASE" true
           agent limited.dbg "$LIMITED" true
           aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
           "$aapt2" dump badging out/agent.limited.dbg.apk | grep -q application-debuggable
-          if "$aapt2" dump badging out/agent.fresh.apk | grep -q application-debuggable; then exit 1; fi
-          git show "$LIMITED:scripts/integration.py" > out/integration.py
+          if "$aapt2" dump badging out/agent.merged.apk | grep -q application-debuggable; then exit 1; fi
+          git show "$MERGED:scripts/integration.py" > out/integration.py
+          python3 ../src-merged/scripts/ci_gradle.py --workdir ../src-merged/agent-android -- :fixture:assembleDebug
+          cp ../src-merged/agent-android/fixture/build/outputs/apk/debug/fixture-debug.apk out/fixture.apk
           sha256sum out/*.apk | python3 -c 'import json,os,sys; print(json.dumps({**{k: os.environ[k] for k in ("BASE","FRESH","LIMITED","GITHUB_SHA")}, "sha256": dict(reversed(l.split()) for l in sys.stdin)}))' > out/build.json
       - if: matrix.part == 'fixtures'
         run: |
@@ -104,7 +107,7 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        suite: [late-1.7.6-idle, late-1.4.3-idle, late-1.2.1-idle, late-1.0.5-idle, late-1.9.4-idle, late-debug-idle, late-1.7.6-load, late-rn-idle, proof, cost-native-idle, cost-rn-idle, cost-compose-idle, cost-mixed-idle, cost-native-load, cost-rn-load, cost-compose-load, cost-mixed-load, tick-native-idle]
+        suite: [late-1.7.6-idle, late-1.0.5-idle, late-rn-idle, late-1.7.6-load, proof, cost-rn-load]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
