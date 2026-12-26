@@ -142,6 +142,36 @@ def deadline(mbit):
     shape(0)
 
 
+def supervisor(limit, label, **extra):
+    out = pathlib.Path(tempfile.mkdtemp()) / 'o'; began = time.time()
+    profile = ['--image-profile', 'android15-64only'] if ARM else []
+    done = subprocess.run(['python3', 'scripts/redroid.py', 'run', '--output-dir', str(out), '--adb-port', '5555', '--timeout', str(limit),
+                           *profile, '--', 'true'], cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    receipt = next((json.loads(p.read_text()) for p in out.rglob('receipt.json')), {})
+    note({'suite': MODE, 'arm': label, 'code': done.returncode, 'wall': time.time() - began, 'timings': receipt.get('setup_timings_seconds'),
+          'output': done.stdout[-700:], **extra})
+
+
+def limits():
+    """The Action's default 180 s limit on a slow link, then a start with the image present but no registry."""
+    image = GUEST_IMAGE if ARM else X64_IMAGE
+    sh('docker info | grep -iE "server version|storage driver|driver-type"', check=False)
+    sh(f'docker rmi -f {image}; docker image prune -af', check=False)
+    shape(40)
+    supervisor(180, 'default-limit-1', mbit=40); supervisor(180, 'default-limit-2', mbit=40)
+    shape(0)
+    supervisor(600, 'full-speed')
+    for command in ('docker context inspect --format "{{.Endpoints.docker.Host}}"', f'docker buildx imagetools inspect --raw {image}', 'adb devices -l'):
+        times = []
+        for _ in range(10):
+            began = time.time(); subprocess.run(command, shell=True, check=True, stdout=subprocess.DEVNULL); times.append(round(time.time() - began, 3))
+        note({'suite': MODE, 'arm': 'preflight-step', 'command': command.split('{')[0][:50], 'seconds': times})
+    sh('sudo iptables -I OUTPUT -p tcp --dport 443 -j REJECT --reject-with tcp-reset')
+    supervisor(180, 'image-present-no-registry')
+    sh('sudo iptables -D OUTPUT -p tcp --dport 443 -j REJECT --reject-with tcp-reset')
+
+
 if MODE == 'boot': boot()
+elif MODE == 'limits': limits()
 elif MODE == 'pull': pulls()
 else: deadline(int(MODE.split('-')[1]))
