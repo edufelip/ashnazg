@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from scripts.ci_emulator import (
+    EmulatorFailure,
     animation_settings_commands,
     EmulatorSupervisor,
     emulator_command,
