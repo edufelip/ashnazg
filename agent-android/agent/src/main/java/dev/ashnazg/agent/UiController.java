@@ -62,6 +62,7 @@ final class UiController {
     private Thread logThread;
     private boolean logTruncated;
     private int nextSnapshotId = 1;
+    private long lastCaptureMs;
     private int lastReadyWindowId = -1;
     private long lastReadyWindowGeneration = -1;
     private WindowGeometryStability.Bounds lastReadyWindowBounds;
@@ -481,8 +482,12 @@ final class UiController {
     private Snapshot capture(boolean includeInvisible, Long maxBytes, boolean keyed) throws JSONException {
         invalidateExploration();
         releaseCurrent();
+        long started = SystemClock.elapsedRealtime();
         int id = nextSnapshotId++;
         Snapshot snap = new Snapshot(id);
+        // Only events keep the client-side node cache up to date. Compose sends none to UiAutomation, and a
+        // silent window looks the same as an unchanged one, so every snapshot reads from the app.
+        automation.clearCache();
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) throw new NoActiveWindowException();
         walk(root, 0, snap, includeInvisible, 0, "0", null, -1);
@@ -490,7 +495,14 @@ final class UiController {
         snap.json = toJson(snap, maxBytes, keyed);
         remember(snap, includeInvisible);
         current = snap;
+        lastCaptureMs = SystemClock.elapsedRealtime() - started;
         return snap;
+    }
+
+    /** Replaces a sample that no client has seen. Keeping it would push a client's diff base out of the history. */
+    private Snapshot resample(Snapshot unreported, SelectorResolver.Target target) throws JSONException {
+        if (target.id == null) history.remove(unreported.id);
+        return capture(false);
     }
 
     private void walk(AccessibilityNodeInfo node, int depth, Snapshot snap, boolean includeInvisible,
@@ -1186,15 +1198,15 @@ final class UiController {
                 if (accessibilityEventGeneration.get() != generation) continue;
                 long remaining = deadline - SystemClock.elapsedRealtime();
                 if (remaining > 0) {
-                    try { accessibilityEventMonitor.wait(remaining); }
+                    try { accessibilityEventMonitor.wait(WaitRecheck.sleepMs(remaining, lastCaptureMs, expectation.target.id != null)); }
                     catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
                 }
             }
-            if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
+            if (SystemClock.elapsedRealtime() < deadline) sample = resample(sample, expectation.target);
         }
         // Always take one final semantic sample after the deadline. The event is
         // only a wake-up; it never proves the postcondition by itself.
-        Snapshot finalSample = expectation.target.id != null ? sample : capture(false);
+        Snapshot finalSample = expectation.target.id != null ? sample : resample(sample, expectation.target);
         UiWaitCondition.Result finalResult = UiWaitCondition.matches(waitSnapshot(finalSample), "visible", expectation.target, null);
         rejectStaleWait(finalResult);
         if (finalResult.matched) {
@@ -1240,13 +1252,13 @@ final class UiController {
                 if (accessibilityEventGeneration.get() != generation) continue;
                 long remaining = deadline - SystemClock.elapsedRealtime();
                 if (remaining > 0) {
-                    try { accessibilityEventMonitor.wait(remaining); }
+                    try { accessibilityEventMonitor.wait(WaitRecheck.sleepMs(remaining, lastCaptureMs, target.id != null)); }
                     catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
                 }
             }
-            if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
+            if (SystemClock.elapsedRealtime() < deadline) sample = resample(sample, target);
         }
-        Snapshot finalSample = target.id != null ? sample : capture(false);
+        Snapshot finalSample = target.id != null ? sample : resample(sample, target);
         UiWaitCondition.Result finalResult = UiWaitCondition.matches(waitSnapshot(finalSample), condition, target, value);
         rejectStaleWait(finalResult);
         if (finalResult.matched) return new JSONObject().put("matched", true).put("reason", "matched")
