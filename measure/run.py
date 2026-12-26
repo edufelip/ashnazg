@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Measure the first and second runtime start on a disposable hosted runner.
+
+usage: run.py SUITE   (binaries in $BIN, results in $OUT)
+Rows go to $OUT/SUITE.jsonl, one per process run, with every phase it printed."""
+import json, os, pathlib, platform, re, shutil, statistics, subprocess, sys, tempfile, threading, time
+
+BIN, OUT = pathlib.Path(os.environ['BIN']), pathlib.Path(os.environ['OUT'])
+WORK = pathlib.Path(os.environ.get('WORK') or tempfile.mkdtemp()).resolve()
+SUITE, ROWS = sys.argv[1], []
+MAC = platform.system() == 'Darwin'
+ALL = {'P_NOGUESTSYNC': '1', 'P_HASHTHREAD': '1', 'P_SPARSE': '1', 'P_OVERLAP': '1'}
+
+
+def sh(command, check=True):
+    print('+', command, flush=True)
+    return subprocess.run(command, shell=True, check=check, text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT).stdout
+
+
+def note(row):
+    ROWS.append(row)
+    with open(OUT / f'{SUITE}.jsonl', 'a') as stream:
+        stream.write(json.dumps(row) + '\n')
+    print(json.dumps(row), flush=True)
+
+
+def parse(text):
+    phases = {}
+    for name, value in re.findall(r'^PHASE (\S+) ([\d.]+)', text, re.M):
+        value = float(value)
+        if name in phases:
+            name = next(f'{name}.{i}' for i in range(2, 99) if f'{name}.{i}' not in phases)
+        phases[name] = value
+    return phases
+
+
+def acquire(arm, build='base', switches=None, warm=0, limit=900, root=None, keep=False, wrap=(), label=None, **extra):
+    """One process, one private cache."""
+    root = pathlib.Path(root or tempfile.mkdtemp(dir=WORK)); cache = root / 'r'
+    cache.mkdir(mode=0o700, exist_ok=True)
+    began = time.time()
+    done = subprocess.run([*wrap, str(BIN / f'acquire-{build}'), str(cache), str(warm), str(limit)],
+                          env={**os.environ, **(switches or {})}, text=True, stderr=subprocess.PIPE, stdout=subprocess.PIPE)
+    row = {'suite': SUITE, 'arm': arm, 'code': done.returncode, 'wall': round(time.time() - began, 3),
+           'at': round(began, 2), 'phases': parse(done.stderr), **extra}
+    errors = re.findall(r'^(?:FAILED|REQUEST_ERROR|BODY_ERROR|HTTP) .*', done.stderr, re.M)
+    row['http'] = [e for e in errors if e.startswith('HTTP')][:12]
+    row['errors'] = [e[:1200] for e in errors if not e.startswith('HTTP')]
+    if done.returncode not in (0, 3):
+        row['stderr'] = done.stderr[-1500:]
+    entries = list((cache / 'entries').glob('*')) if (cache / 'entries').exists() else []
+    row['left_in_cache'] = sorted(str(p.relative_to(cache)) for p in cache.rglob('*') if p.is_file())[:30]
+    rootfs = next(iter(cache.rglob('assets/rootfs.ext4')), None)
+    if rootfs:
+        row['rootfs_allocated_mib'] = rootfs.stat().st_blocks * 512 >> 20
+    note(row)
+    if not keep:
+        shutil.rmtree(root, ignore_errors=True)
+    return row
+
+
+# ---- link shaping (Linux): arriving port 443 traffic goes through one ifb device
+def device():
+    return sh("ip route show default | awk '{print $5; exit}'").strip()
+
+
+def shape(spec):
+    dev = device()
+    sh(f'sudo tc qdisc del dev {dev} ingress; sudo ip link del ifb9', check=False)
+    if not spec:
+        return
+    sh('sudo modprobe ifb numifbs=0; sudo modprobe sch_tbf; sudo modprobe sch_netem', check=False)
+    sh('sudo ip link add ifb9 type ifb && sudo ip link set ifb9 up')
+    sh(f'sudo tc qdisc add dev {dev} handle ffff: ingress')
+    sh(f'sudo tc filter add dev {dev} parent ffff: protocol ip u32 match ip sport 443 0xffff '
+       'action mirred egress redirect dev ifb9')
+    sh(f'sudo tc qdisc add dev ifb9 root {spec}')
+    print(sh('tc qdisc show dev ifb9'))
+
+
+def rate(mbit):
+    return f'tbf rate {mbit}mbit burst {max(64, mbit * 2)}kb latency 60ms' if mbit else None
+
+
+def rotate(arms, count):
+    for index in range(count):
+        order = arms[index % len(arms):] + arms[:index % len(arms)]
+        for arm in order:
+            yield arm
+
+
+def extract_suite():
+    arms = [('base', 'base', {}), ('new-liblzma', 'new', {}), ('hash-thread', 'base', {'P_HASHTHREAD': '1'}),
+            ('no-guest-sync', 'base', {'P_NOGUESTSYNC': '1'}), ('sparse', 'base', {'P_SPARSE': '1'}),
+            ('overlap', 'base', {'P_OVERLAP': '1', 'P_NOGUESTSYNC': '1'}),
+            ('all', 'new', ALL), ('base+sync-assets', 'base', {'P_SYNCASSETS': '1'}),
+            ('all+sync-assets', 'new', {**ALL, 'P_SYNCASSETS': '1'})]
+    for arm, build, switches in rotate(arms, int(os.environ.get('COUNT', 6))):
+        acquire(arm, build, switches, warm=20 if arm == 'base' else 0)
+
+
+def parts_suite():
+    archive = WORK / 'guest.tar.xz'
+    sh(f'curl -fsSL -o {archive} https://github.com/edufelip/ashnazg/releases/download/v0.3.1/'
+       'ashnazg-microvm-v0.3.1-linux-aarch64.tar.xz')
+    for index in range(8):
+        for build in ('base', 'new') if index % 2 else ('new', 'base'):
+            text = subprocess.run([str(BIN / f'parts-{build}'), str(archive)], text=True, check=True,
+                                  stderr=subprocess.PIPE).stderr
+            note({'suite': SUITE, 'arm': f'parts-{build}', 'code': 0, 'phases': parse(text)})
+
+
+def rates_suite(mbit):
+    counts = {10: 1, 100: 4, 1000: 6}
+    arms = [('base', 'base', {}), ('new-liblzma+thread+nosync', 'new', {'P_HASHTHREAD': '1', 'P_NOGUESTSYNC': '1'}),
+            ('all', 'new', ALL)]
+    shape(rate(mbit))
+    for arm, build, switches in rotate(arms, counts[mbit]):
+        acquire(arm, build, switches, mbit=mbit)
+    shape(None)
+
+
+def window_suite():
+    url = ('https://github.com/edufelip/ashnazg/releases/download/v0.3.1/ashnazg-microvm-v0.3.1-linux-aarch64.tar.xz')
+    arms = [('base', {}), ('adaptive', {'P_ADAPTIVE': '1'}), ('window16', {'P_WINDOW16': '1'}), ('curl', None)]
+    for delay in (0, 50, 150):
+        shape(f'netem delay {delay}ms limit 200000' if delay else None)
+        for arm, switches in rotate(arms, 5):
+            if switches is None:
+                began = time.time(); sh(f'curl -fsSL -o {WORK}/c {url}')
+                note({'suite': SUITE, 'arm': arm, 'code': 0, 'delay': delay, 'phases': {'fetch_Guest': time.time() - began}})
+            else:
+                acquire(arm, 'base', {**switches, 'P_DOWNLOAD_ONLY': '1', 'P_NOGUESTSYNC': '1'}, delay=delay)
+    shape(None)
+
+
+def stale_suite():
+    """The guest archive's sync takes S seconds. The production code then asks for the helper."""
+    (WORK / 'slow.c').write_text('''#define _GNU_SOURCE
+#include <unistd.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+int fsync(int fd){struct stat s;fstat(fd,&s);if(s.st_size>100000000&&s.st_size<1000000000)sleep(atoi(getenv("SYNC_S")));return 0;}
+''')
+    sh(f'cc -shared -fPIC -o {WORK}/slow.so {WORK}/slow.c')
+    def one(arm, seconds, switches):
+        acquire(arm, 'base', {**switches, 'P_DOWNLOAD_ONLY': '1', 'SYNC_S': str(seconds),
+                              'LD_PRELOAD': f'{WORK}/slow.so'}, sync=seconds)
+    for _ in range(3):
+        jobs = [('base', s, {}) for s in (0, 20, 40, 50, 55, 58, 61, 64, 70, 80, 86, 95)]
+        jobs += [('no-pool', s, {'P_NOPOOL': '1'}) for s in (0, 64, 80)]
+        jobs += [('idle-20s', s, {'P_IDLE20': '1'}) for s in (15, 64, 80)]
+        threads = [threading.Thread(target=one, args=j) for j in jobs]
+        for thread in threads:
+            thread.start(); time.sleep(0.2)
+        for thread in threads:
+            thread.join()
+
+
+def faults_suite():
+    # Two processes, one empty cache. The second must wait, then reuse.
+    for _ in range(3):
+        shared = pathlib.Path(tempfile.mkdtemp(dir=WORK)); (shared / 'r').mkdir(mode=0o700)
+        threads = [threading.Thread(target=acquire, args=(f'pair-{i}',), kwargs={'root': shared, 'keep': True}) for i in range(2)]
+        for thread in threads:
+            thread.start(); time.sleep(0.3)
+        for thread in threads:
+            thread.join()
+        shutil.rmtree(shared)
+    # Little disk space.
+    for mib in (150, 1500, 4300, 4700):
+        for arm, build, switches in (('disk-base', 'base', {}), ('disk-all', 'new', ALL)):
+            image, mount = WORK / 'disk.img', WORK / 'mnt'
+            mount.mkdir(exist_ok=True)
+            sh(f'truncate -s {mib}M {image} && mkfs.ext4 -q -m 0 -O ^has_journal {image} && sudo mount -o loop {image} {mount} && sudo chown $(id -u) {mount}')
+            root = mount / 'x'; root.mkdir()
+            acquire(arm, build, switches, root=root, disk_mib=mib)
+            sh(f'sudo umount {mount}; rm -f {image}')
+    # The connection breaks in the middle, then a second try. Throttled so that the moment is known.
+    shape(rate(200))
+    def cut(kind, after, seconds):
+        time.sleep(after)
+        target = 'REJECT --reject-with tcp-reset' if kind == 'reset' else 'DROP'
+        chain = 'OUTPUT -p tcp --dport 443' 
+        sh(f'sudo iptables -I {chain} -j {target}' + ('; sudo iptables -I INPUT -p tcp --sport 443 -j DROP' if kind == 'silent' else ''))
+        time.sleep(seconds)
+        sh(f'sudo iptables -D {chain} -j {target}' + ('; sudo iptables -D INPUT -p tcp --sport 443 -j DROP' if kind == 'silent' else ''))
+    for kind, seconds in (('reset', 3), ('silent', 20), ('silent', 100)):
+        root = pathlib.Path(tempfile.mkdtemp(dir=WORK))
+        thread = threading.Thread(target=cut, args=(kind, 6, seconds)); thread.start()
+        acquire(f'{kind}-{seconds}s', root=root, keep=True, limit=150)
+        thread.join()
+        acquire(f'{kind}-{seconds}s-again', root=root)
+    shape(None)
+
+
+def summary():
+    groups = {}
+    for row in ROWS:
+        key = tuple((k, row[k]) for k in ('arm', 'mbit', 'delay', 'sync', 'disk_mib', 'case') if k in row)
+        groups.setdefault(key, []).append(row)
+    lines = [f'## {SUITE} on {platform.system()} {platform.machine()}', '']
+    for key, rows in groups.items():
+        name = ' '.join(f'{v}' if k == 'arm' else f'{k}={v}' for k, v in key)
+        lines.append(f'### {name}: n={len(rows)}, exit codes {[r["code"] for r in rows]}')
+        names = list(dict.fromkeys(p for r in rows for p in r['phases']))
+        for p in names:
+            v = sorted(r['phases'][p] for r in rows if p in r['phases'])
+            lines.append(f'- {p}: p50 {statistics.median(v):.3f} (min {v[0]:.3f}, max {v[-1]:.3f}, n={len(v)})')
+        for error in dict.fromkeys(e for r in rows for e in r.get('errors', [])):
+            lines.append(f'- `{error[:300]}`')
+        lines.append('')
+    (OUT / f'{SUITE}.md').write_text('\n'.join(lines))
+
+
+OUT.mkdir(parents=True, exist_ok=True)
+(OUT / 'machine.txt').write_text(sh('uname -a; (nproc && lscpu && df -h . && free -m) || sysctl hw.ncpu hw.memsize machdep.cpu.brand_string', check=False))
+try:
+    if SUITE.startswith('rate-'):
+        rates_suite(int(SUITE[5:]))
+    else:
+        {'extract': extract_suite, 'parts': parts_suite, 'window': window_suite, 'stale': stale_suite,
+         'faults': faults_suite}[SUITE]()
+finally:
+    summary()

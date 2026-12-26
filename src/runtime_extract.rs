@@ -103,18 +103,18 @@ mod tests {
     }
 
     fn catalog_with(_bytes: &[u8], declared_size: u64, digest: &str) -> RuntimeCatalog {
-        catalog_with_version(declared_size, digest, "0.4.0")
+        catalog_with_version(declared_size, digest, "0.3.1")
     }
 
     fn catalog_with_version(declared_size: u64, digest: &str, version: &str) -> RuntimeCatalog {
         let json = format!(
-            r#"{{"schema_version":1,"version":"0.4.0","release_tag":"v0.4.0","source_sha":"{SOURCE}","artifacts":{{"guest":{{"name":"ashnazg-microvm-v0.4.0-linux-aarch64.tar.xz","platform":"linux-aarch64","source_sha":"{SOURCE}","size":{},"sha256":"{digest}"}},"helper":{{"name":"ashnazg-vm-v0.4.0-macos-aarch64","platform":"macos-aarch64","source_sha":"{SOURCE}","size":1,"sha256":"{}"}},"agent":{{"name":"ashnazg-agent-v0.4.0.apk","platform":"android","source_sha":"{SOURCE}","size":1,"sha256":"{}"}},"fixture":{{"name":"ashnazg-fixture-v0.4.0.apk","platform":"android","source_sha":"{SOURCE}","size":1,"sha256":"{}"}}}},"source_archives":[]}}"#,
+            r#"{{"schema_version":1,"version":"0.3.1","release_tag":"v0.4.0","source_sha":"{SOURCE}","artifacts":{{"guest":{{"name":"ashnazg-microvm-v0.4.0-linux-aarch64.tar.xz","platform":"linux-aarch64","source_sha":"{SOURCE}","size":{},"sha256":"{digest}"}},"helper":{{"name":"ashnazg-vm-v0.4.0-macos-aarch64","platform":"macos-aarch64","source_sha":"{SOURCE}","size":1,"sha256":"{}"}},"agent":{{"name":"ashnazg-agent-v0.4.0.apk","platform":"android","source_sha":"{SOURCE}","size":1,"sha256":"{}"}},"fixture":{{"name":"ashnazg-fixture-v0.4.0.apk","platform":"android","source_sha":"{SOURCE}","size":1,"sha256":"{}"}}}},"source_archives":[]}}"#,
             declared_size,
             "0".repeat(64),
             "0".repeat(64),
             "0".repeat(64)
         );
-        let json = json.replace("0.4.0", version);
+        let json = json.replace("0.3.1", version);
         RuntimeCatalog::parse(json.as_bytes(), version, SOURCE).unwrap()
     }
 
@@ -281,7 +281,7 @@ mod tests {
             .is_err()
         );
         for (from, to) in [
-            ("0.4.0", "0.5.0"),
+            ("0.3.1", "0.5.0"),
             (SOURCE, "9999999999999999999999999999999999999999"),
             ("aarch64", "x86_64"),
             ("6.12.117", "6.12.118"),
@@ -321,7 +321,7 @@ mod tests {
     fn rejects_a_matching_catalog_and_manifest_outside_the_helper_version_contract() {
         let json = String::from_utf8(manifest(b"kernel bytes", b"filesystem bytes"))
             .unwrap()
-            .replace("0.4.0", "0.5.0");
+            .replace("0.3.1", "0.5.0");
         let bytes = replace_manifest(&json);
         let f = fixture(&bytes);
         let catalog = catalog_with_version(
@@ -686,7 +686,7 @@ fn extract_with_limits(
     let expected = catalog.artifact(ArtifactRole::Guest);
     let metadata = archive.metadata()?;
     ensure!(
-        metadata.len() == expected.size(),
+        crate::bench::on("P_OVERLAP") || metadata.len() == expected.size(),
         "guest archive size does not match catalog"
     );
     let mut source = CompressedInput {
@@ -696,7 +696,10 @@ fn extract_with_limits(
         hasher: Sha256::new(),
         deadline,
         cancel,
+        read_time: Default::default(),
+        hash_time: Default::default(),
     };
+    let (mut write_time, mut hash_time) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
     let stream = Stream::new_stream_decoder(XZ_MEMORY_LIMIT, CONCATENATED)
         .context("could not initialize XZ decoder")?;
     let decoder = XzDecoder::new_stream(&mut source, stream);
@@ -748,38 +751,88 @@ fn extract_with_limits(
             );
 
             let output = create_member(&dest_fd, &name)?;
-            let mut hasher = Sha256::new();
             let mut member_size = 0u64;
             let mut this_manifest = if name == "manifest.json" {
                 Some(Vec::with_capacity(size as usize))
             } else {
                 None
             };
-            let mut buffer = [0u8; IO_CHUNK];
-            loop {
-                checkpoint(deadline, cancel)?;
-                let read = entry.read(&mut buffer)?;
-                if read == 0 {
-                    break;
+            let threaded = crate::bench::on("P_HASHTHREAD");
+            let digest = std::thread::scope(|scope| -> anyhow::Result<String> {
+                let (full, input) = std::sync::mpsc::sync_channel::<Vec<u8>>(8);
+                let (recycle, empty) = std::sync::mpsc::channel::<Vec<u8>>();
+                let worker = threaded.then(|| {
+                    scope.spawn(move || {
+                        let mut hasher = Sha256::new();
+                        for chunk in input {
+                            hasher.update(&chunk);
+                            let _ = recycle.send(chunk);
+                        }
+                        digest_hex(&hasher.finalize())
+                    })
+                });
+                let mut hasher = Sha256::new();
+                let chunk_size = if threaded { 256 * 1024 } else { IO_CHUNK };
+                let mut buffer = Vec::new();
+                loop {
+                    if threaded {
+                        buffer = empty.try_recv().unwrap_or_default();
+                    }
+                    buffer.resize(chunk_size, 0);
+                    let mut filled = 0;
+                    while filled < buffer.len() {
+                        checkpoint(deadline, cancel)?;
+                        let read = entry.read(&mut buffer[filled..])?;
+                        filled += read;
+                        if read == 0 || !threaded {
+                            break;
+                        }
+                    }
+                    if filled == 0 {
+                        break;
+                    }
+                    ensure!(
+                        member_size
+                            .checked_add(filled as u64)
+                            .is_some_and(|next| next <= size && next <= limits.members[index]),
+                        "runtime member exceeds its declared size or limit"
+                    );
+                    let step = Instant::now();
+                    if crate::bench::on("P_SPARSE") {
+                        write_sparse(&output, member_size, &buffer[..filled], deadline, cancel)?;
+                    } else {
+                        write_all_checked(&output, &buffer[..filled], deadline, cancel)?;
+                    }
+                    write_time += step.elapsed();
+                    if let Some(bytes) = &mut this_manifest {
+                        bytes.extend_from_slice(&buffer[..filled]);
+                    }
+                    member_size += filled as u64;
+                    if threaded {
+                        buffer.truncate(filled);
+                        full.send(std::mem::take(&mut buffer))
+                            .map_err(|_| anyhow::anyhow!("runtime member hasher stopped"))?;
+                    } else {
+                        let step = Instant::now();
+                        hasher.update(&buffer[..filled]);
+                        hash_time += step.elapsed();
+                    }
                 }
+                drop(full);
                 ensure!(
-                    member_size
-                        .checked_add(read as u64)
-                        .is_some_and(|next| next <= size && next <= limits.members[index]),
-                    "runtime member exceeds its declared size or limit"
+                    member_size == size,
+                    "runtime member length differs from its header"
                 );
-                write_all_checked(&output, &buffer[..read], deadline, cancel)?;
-                hasher.update(&buffer[..read]);
-                if let Some(bytes) = &mut this_manifest {
-                    bytes.extend_from_slice(&buffer[..read]);
+                if crate::bench::on("P_SPARSE") {
+                    output.set_len(size)?;
                 }
-                member_size += read as u64;
-            }
-            ensure!(
-                member_size == size,
-                "runtime member length differs from its header"
-            );
-            let digest = digest_hex(&hasher.finalize());
+                match worker {
+                    Some(worker) => worker
+                        .join()
+                        .map_err(|_| anyhow::anyhow!("runtime member hasher failed")),
+                    None => Ok(digest_hex(&hasher.finalize())),
+                }
+            })?;
             let record = ExtractedMember {
                 size,
                 sha256: digest,
@@ -853,6 +906,10 @@ fn extract_with_limits(
         compressed_sha256 == expected.sha256(),
         "guest archive SHA-256 does not match catalog"
     );
+    crate::bench::secs("extract_write", write_time.as_secs_f64());
+    crate::bench::secs("extract_hash_expanded", hash_time.as_secs_f64());
+    crate::bench::secs("extract_read_or_wait", source.read_time.as_secs_f64());
+    crate::bench::secs("extract_hash_compressed", source.hash_time.as_secs_f64());
     Ok(ExtractionReceipt {
         source_sha: catalog.source_sha().to_owned(),
         compressed_size: source.count,
@@ -873,7 +930,7 @@ pub(crate) fn validate_manifest(
         "runtime manifest schema_version must be 1"
     );
     ensure!(
-        manifest.version == "0.4.0" && manifest.version == catalog.version(),
+        manifest.version == "0.3.1" && manifest.version == catalog.version(),
         "runtime manifest version does not match the catalog and pinned helper contract"
     );
     ensure!(
@@ -920,13 +977,29 @@ struct CompressedInput<'a> {
     hasher: Sha256,
     deadline: Instant,
     cancel: &'a CancellationToken,
+    read_time: std::time::Duration,
+    hash_time: std::time::Duration,
 }
 
 impl Read for CompressedInput<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         checkpoint_io(self.deadline, self.cancel)?;
         let len = buffer.len().min(IO_CHUNK);
-        let read = self.file.read(&mut buffer[..len])?;
+        let step = Instant::now();
+        let read = loop {
+            // Read the state before the file: the archive never grows after state 0.
+            let state = crate::bench::FOLLOW.load(std::sync::atomic::Ordering::SeqCst);
+            let read = self.file.read(&mut buffer[..len])?;
+            if read > 0 || self.count == self.expected_size || state == 0 {
+                break read;
+            }
+            if state == 2 {
+                return Err(io::Error::other("the archive download failed"));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            checkpoint_io(self.deadline, self.cancel)?;
+        };
+        self.read_time += step.elapsed();
         let Some(next) = self.count.checked_add(read as u64) else {
             return Err(io::Error::other("compressed runtime size overflow"));
         };
@@ -934,7 +1007,9 @@ impl Read for CompressedInput<'_> {
             return Err(io::Error::other("compressed runtime exceeds catalog size"));
         }
         self.count = next;
+        let step = Instant::now();
         self.hasher.update(&buffer[..read]);
+        self.hash_time += step.elapsed();
         Ok(read)
     }
 }
@@ -979,6 +1054,39 @@ fn checkpoint(deadline: Instant, cancel: &CancellationToken) -> anyhow::Result<(
 
 fn checkpoint_io(deadline: Instant, cancel: &CancellationToken) -> io::Result<()> {
     checkpoint(deadline, cancel).map_err(|error| io::Error::other(error.to_string()))
+}
+
+/// Leaves whole zero blocks of a new file as holes; the caller sets the final length.
+fn write_sparse(
+    file: &File,
+    mut offset: u64,
+    mut bytes: &[u8],
+    deadline: Instant,
+    cancel: &CancellationToken,
+) -> anyhow::Result<()> {
+    use std::os::unix::fs::FileExt;
+    const BLOCK: u64 = 4096;
+    static ZERO: [u8; BLOCK as usize] = [0; BLOCK as usize];
+    let piece = |offset: u64, left: usize| ((BLOCK - offset % BLOCK) as usize).min(left);
+    let is_zero = |data: &[u8]| data == &ZERO[..data.len()];
+    while !bytes.is_empty() {
+        checkpoint(deadline, cancel)?;
+        let mut run = piece(offset, bytes.len());
+        let hole = is_zero(&bytes[..run]);
+        while run < bytes.len() {
+            let next = piece(offset + run as u64, bytes.len() - run);
+            if is_zero(&bytes[run..run + next]) != hole {
+                break;
+            }
+            run += next;
+        }
+        if !hole {
+            file.write_all_at(&bytes[..run], offset)?;
+        }
+        offset += run as u64;
+        bytes = &bytes[run..];
+    }
+    Ok(())
 }
 
 fn write_all_checked(
