@@ -423,9 +423,13 @@ def _stable_boolean(predicate: Any, case: Mapping[str, Any]) -> bool | None:
 
 
 def replay_failure(source: str | Path, *, max_runs: int = 64) -> dict[str, Any]:
-    if type(max_runs) is not int or isinstance(max_runs, bool) or not 2 <= max_runs <= MAX_REPLAY_RUNS:
+    return replay_case(_read_bounded_json(source), max_runs=max_runs)
+
+
+def replay_case(case: Mapping[str, Any], *, max_runs: int) -> dict[str, Any]:
+    """Execute the same bounded fixture for standalone replay and diagnosis."""
+    if type(max_runs) is not int or not 2 <= max_runs <= MAX_REPLAY_RUNS:
         raise ValueError(f"max-runs must be an integer from 2 to {MAX_REPLAY_RUNS}")
-    case = _read_bounded_json(source)
     if not isinstance(case, Mapping):
         raise ValueError("failure case must be a JSON object")
     case = dict(case)

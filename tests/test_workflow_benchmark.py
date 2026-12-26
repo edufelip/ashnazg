@@ -103,6 +103,8 @@ class WorkflowBenchmarkTest(unittest.TestCase):
         result = benchmark._judge(row, case)
         self.assertEqual(result["reason"], "recovery_not_verified")
         self.assertFalse(result["recovery_verified"])
+        row["recovery_events"] = []
+        self.assertFalse(benchmark._judge(row, case)["recovery_verified"])
 
     def test_external_session_kills_descendants_after_leader_exits(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -343,7 +343,7 @@ def select_runtime(
             row_qualified, row_eligible, row_reasons = _qualification_result(row_qualification)
             if not row_qualified or backend_id not in row_eligible:
                 reasons.extend(row_reasons or ["backend_not_qualified"])
-        elif row_qualification is not None:
+        elif row_qualification is not None or top_qualification is None:
             reasons.append("missing_backend_qualification")
 
         shadow_ok, shadow, shadow_reasons = _precomputed_shadow(item.get("shadow"), backend_id)

@@ -185,6 +185,11 @@ class WorkflowRoutingTests(unittest.TestCase):
         self.assertIsNone(malformed["selected_backend"])
         self.assertIn("invalid_qualified_backends", malformed["candidates"][0]["reasons"])
 
+    def test_missing_both_qualification_sources_blocks_automatic_routing(self):
+        result = select_runtime([_candidate("runtime-a", 1)], baseline_cost=10)
+        self.assertFalse(result["automatic"])
+        self.assertIn("missing_backend_qualification", str(result["evidence_limits"]))
+
     def test_candidate_qualification_cannot_override_workload_intersection(self):
         result = select_runtime(
             [_candidate("runtime-a", 1, qualification={
