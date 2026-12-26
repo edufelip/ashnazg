@@ -808,9 +808,13 @@ final class UiController {
         while (true) {
             try {
                 Rect bounds = stabilizeBounds(record, deadline, windowWait);
-                if (!SemanticPreInputRecovery.beforeDeadline(SystemClock.elapsedRealtime(), deadline))
-                    throw new IllegalStateException("target preparation exceeded its two-second deadline before input");
                 TapPoint point = tapPoint(record, bounds);
+                // Reading parents and windows can block. Discard a point computed across a window event.
+                TargetWindowWaitPolicy.Decision decision = windowWait.afterTapPoint(
+                        lastReadyWindowGeneration, windowEventGeneration.get(), SystemClock.elapsedRealtime());
+                if (decision == TargetWindowWaitPolicy.Decision.EXPIRED)
+                    throw new IllegalStateException("target preparation exceeded its two-second deadline before input");
+                if (decision == TargetWindowWaitPolicy.Decision.WAIT) continue;
                 return new PointerCoordinates(point.x, point.y);
             } catch (SelectorResolver.SelectorException invalidated) {
                 if (!invalidated.preInputInvalidation) throw invalidated;
