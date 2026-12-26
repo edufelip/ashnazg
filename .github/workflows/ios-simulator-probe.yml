@@ -192,6 +192,10 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: brew install xcodegen
+      # This workflow never runs on main, so each pull request keeps its own copy.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: host-debug
       - name: Build the pinned Rust CLI
         run: |
           rustup show active-toolchain
