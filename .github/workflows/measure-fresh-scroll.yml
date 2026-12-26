@@ -1,21 +1,26 @@
-name: Measure UI actions
+name: Measure fresh reads and scroll_to
 
 on:
   push:
-    branches: [10wh/measure-actions]
+    branches: [10wh/measure-fresh-scroll]
 
 permissions:
   contents: read
 
 concurrency:
-  group: measure-actions
+  group: measure-fresh-scroll
   cancel-in-progress: true
+
+env:
+  BASE: 66c6c12
+  FRESH: 39bc76a04ef0c4e2afb749f5dd4537b9874c9c99
+  SCROLL: 2c3c4aca64764381a22a7ae36cfafda480894bd7
 
 jobs:
   build:
     strategy:
       matrix:
-        part: [host, agent, fixtures]
+        part: [agent, fixtures]
     name: build ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -23,8 +28,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
-        if: matrix.part != 'host'
         with:
           distribution: temurin
           java-version: '17'
@@ -36,26 +41,34 @@ jobs:
           cache: npm
           cache-dependency-path: fixtures/reactnative/package-lock.json
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
-        if: matrix.part != 'host'
         with:
           packages: ${{ matrix.part == 'fixtures' && 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006 cmake;3.22.1' || 'platform-tools platforms;android-35 build-tools;35.0.0' }}
       - run: mkdir -p out
-      - if: matrix.part == 'host'
-        run: |
-          cargo build --release --locked --bin ashnazg
-          cp target/release/ashnazg out/ashnazg
       - if: matrix.part == 'agent'
         run: |
           set -eu
-          python3 scripts/ci_gradle.py --workdir agent-android -- :agent:assembleDebug :probe:assembleDebug
-          cp agent-android/agent/build/outputs/apk/debug/agent-debug.apk out/agent.apk
+          python3 scripts/ci_gradle.py --workdir agent-android -- :probe:assembleDebug
           cp measure/probe/build/outputs/apk/debug/probe-debug.apk out/probe.apk
-          python3 scripts/ci_gradle.py --workdir agent-android -- -Pdbg=true :agent:assembleDebug
-          cp agent-android/agent/build/outputs/apk/debug/agent-debug.apk out/agent-debuggable.apk
+          git config user.name measure; git config user.email measure@invalid
+          agent() { # arm, commit, debuggable: the commit's own sources under another application ID
+            git worktree add -q --detach "../src-$1" "$2"
+            [ "$1" != both ] || git -C "../src-$1" merge -q --no-edit "$SCROLL"
+            sed -i "s/applicationId 'dev.ashnazg.agent'/applicationId 'dev.ashnazg.agentx.$1'/; s/compileOptions/buildTypes { debug { debuggable $3 } }\n    compileOptions/" "../src-$1/agent-android/agent/build.gradle"
+            sed -i 's/android:name=".AgentInstrumentation"/android:name="dev.ashnazg.agent.AgentInstrumentation"/; s/android:targetPackage="dev.ashnazg.agent"/android:targetPackage="${applicationId}"/' "../src-$1/agent-android/agent/src/main/AndroidManifest.xml"
+            python3 "../src-$1/scripts/ci_gradle.py" --workdir "../src-$1/agent-android" -- :agent:assembleDebug
+            cp "../src-$1/agent-android/agent/build/outputs/apk/debug/agent-debug.apk" "out/agent.$1.apk"
+          }
+          agent base "$BASE" false
+          agent fresh "$FRESH" false
+          agent scroll "$SCROLL" false
+          agent both "$FRESH" false
+          agent base.dbg "$BASE" true
+          agent fresh.dbg "$FRESH" true
           aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
-          "$aapt2" dump badging out/agent-debuggable.apk | grep -q application-debuggable
-          if "$aapt2" dump badging out/agent.apk | grep -q application-debuggable; then exit 1; fi
-          sha256sum out/*.apk | python3 -c 'import json,os,sys; print(json.dumps({"base": "19beea3", "commit": os.environ["GITHUB_SHA"], "sha256": dict(reversed(l.split()) for l in sys.stdin)}))' > out/build.json
+          "$aapt2" dump badging out/agent.fresh.dbg.apk | grep -q application-debuggable
+          if "$aapt2" dump badging out/agent.fresh.apk | grep -q application-debuggable; then exit 1; fi
+          git show "$FRESH:scripts/integration.py" > out/integration.py
+          sha256sum out/*.apk | python3 -c 'import json,os,sys; print(json.dumps({**{k: os.environ[k] for k in ("BASE","FRESH","SCROLL","GITHUB_SHA")}, "sha256": dict(reversed(l.split()) for l in sys.stdin)}))' > out/build.json
       - if: matrix.part == 'fixtures'
         run: |
           set -eu
@@ -63,6 +76,9 @@ jobs:
           python3 scripts/ci_gradle.py --workdir fixtures -- -PreactNativeArchitectures=x86_64 :compose:assembleDebug :reactnative:assembleDebug
           cp fixtures/compose/build/outputs/apk/debug/compose-debug.apk out/compose.apk
           cp fixtures/reactnative/build/outputs/apk/debug/reactnative-debug.apk out/reactnative.apk
+          git checkout -q "$FRESH" -- fixtures/compose
+          python3 scripts/ci_gradle.py --workdir fixtures -- :compose:assembleDebug
+          cp fixtures/compose/build/outputs/apk/debug/compose-debug.apk out/compose-pr.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: measure-build-${{ matrix.part }}
@@ -73,11 +89,12 @@ jobs:
     name: ${{ matrix.suite }}
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     strategy:
       fail-fast: false
+      max-parallel: 7
       matrix:
-        suite: [second-native, second-compose, second-rn]  # the others ran on the first commit
+        suite: [proof, cost-compose-idle, cost-native-idle, cost-mixed-idle, cost-rn-idle, cost-compose-load, cost-native-load, cost-mixed-load, cost-rn-load]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -104,10 +121,7 @@ jobs:
           SOURCE_ROOT: ${{ github.workspace }}
           APK_DIR: ${{ github.workspace }}/out
           OUT_DIR: ${{ github.workspace }}/results
-          ASHNAZG_BIN: ${{ github.workspace }}/out/ashnazg
-        run: |
-          chmod +x out/ashnazg
-          python3 measure/run.py "${{ matrix.suite }}"
+        run: python3 measure/run2.py "${{ matrix.suite }}"
       - name: Summarize
         if: always()
         run: cat results/*.md >> "$GITHUB_STEP_SUMMARY" || true
