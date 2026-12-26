@@ -4,6 +4,8 @@ plugins {
     id "org.jetbrains.kotlin.plugin.compose"
 }
 def composeVersion = providers.gradleProperty("composeVersion").getOrElse("1.7.6")
+ext.set("react.internal.disableJavaVersionAlignment", true)
+
 android {
     namespace "dev.ashnazg.late"
     compileSdk 35
