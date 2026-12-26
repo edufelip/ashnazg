@@ -26,7 +26,7 @@ export default function App() {
     const open = url => {
       const q = query(url);
       config.current = {slow: q.slow || 0, late: q.late || 200};
-      setList(l => ({rows: q.rows || l.rows, eager: q.eager ?? l.eager, nested: q.nested ?? l.nested}));
+      setList(l => ({rows: q.rows || l.rows, eager: q.eager ?? l.eager, nested: q.nested ?? l.nested, edge: q.edge ?? l.edge}));
       if (q.reset === 1) { setValue(''); setLateText(''); }
       setState(s => ({...(q.reset === 1 ? ZERO : s), depth: q.depth || 0}));
     };
@@ -45,7 +45,7 @@ export default function App() {
   );
   const status = `p=${state.plain} s=${state.single} d=0 l=${state.longs} row=${state.row} rt=${state.taps} depth=${state.depth}`;
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, list.edge === 1 && {paddingBottom: 0}]}>
       <Text testID="status">{status}</Text>
       <Pressable testID="plain" style={styles.button} onPress={() => {
         const end = Date.now() + config.current.slow;

@@ -54,7 +54,7 @@ public final class ProbeActivity extends Activity {
         slow = number("slow", 0); late = number("late", 200);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(20, 180, 20, 140);
+        root.setPadding(20, 180, 20, number("edge", 0) == 1 ? 0 : 140);
         status = new TextView(this); status.setId(R.id.status); root.addView(status);
         Button p = button(R.id.plain, "Plain");
         p.setOnClickListener(v -> { note("click"); busy(); plain++; show(); }); root.addView(p);
