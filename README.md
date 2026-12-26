@@ -6,6 +6,11 @@ This repository is public and MIT licensed. A Rust MCP host connects to a persis
 
 ## Testing from a checkout
 
+Use [mobile agent workflows](docs/workflows.md) to inspect a project, run a
+reviewed check, schedule parallel work, investigate a failure or evaluate an
+agent on 50 resettable tasks. Start with `ashnazg workflow --help` on a fresh
+source build.
+
 Start with the [parallel testing guide](docs/parallel-testing.md) to inspect a
 plan, run the eight example journeys on dedicated Android emulators, and
 verify receipts offline. The [APK doctor](docs/android-apk-doctor.md) checks

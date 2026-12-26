@@ -81,6 +81,24 @@ def validate_plan(payload: dict, budget: int) -> Plan:
     return Plan(package, markers, taps, policy)
 
 
+def validate_goal(plan: Plan, goal: str | None) -> tuple[str, str] | None:
+    """Validate a goal before an adapter can issue its first observation."""
+
+    if goal is None:
+        return None
+    if not isinstance(goal, str):
+        raise ValueError("goal must be a screen name or approved test ID")
+    try:
+        goal = frontier.identifier(goal)
+    except ValueError as exc:
+        raise ValueError("goal must be a screen name or approved test ID") from exc
+    if goal in plan.taps:
+        return "screen", goal
+    if any(goal in aliases for aliases in plan.taps.values()):
+        return "testId", goal
+    raise ValueError("goal is not a declared screen or approved test ID")
+
+
 class AndroidAdapter:
     """Project visible controls into the plan's aliases. Never expose the raw tree."""
 
@@ -152,9 +170,14 @@ class AndroidAdapter:
         raise ValueError("live exploration cannot use Back")
 
 
-def explore(payload: dict, budget: int, step: Callable[..., dict]) -> dict:
+def explore(payload: dict, budget: int, step: Callable[..., dict], *, goal: str | None = None) -> dict:
     plan = validate_plan(payload, budget)
-    report = frontier._run_android(plan.policy, AndroidAdapter(plan, step))
+    goal_spec = validate_goal(plan, goal)
+    report = frontier._run_android(
+        plan.policy, AndroidAdapter(plan, step),
+        goal=None if goal_spec is None else goal_spec[1],
+        goal_kind=None if goal_spec is None else goal_spec[0],
+    )
     report["unvisited_screens"] = sorted(plan.taps.keys() - set(report["path"]))
     report["distinct_transitions"] = len(report["graph"]["edges"])
     return report
@@ -196,9 +219,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--generation", type=int, required=True)
     parser.add_argument("--owner-id", required=True)
     parser.add_argument("--proof-file", type=Path, required=True)
+    parser.add_argument("--goal", help="stop before another tap when this screen or approved ID is observed")
     args = parser.parse_args(argv)
     try:
-        report = explore(decode(read(args.plan)), args.budget, _host_step(args))
+        payload = decode(read(args.plan))
+        plan = validate_plan(payload, args.budget)
+        validate_goal(plan, args.goal)
+        # Validate the complete semantic plan and goal before constructing the
+        # subprocess adapter.  The adapter itself still revalidates at the
+        # exploration boundary before its first observation.
+        report = explore(payload, args.budget, _host_step(args), goal=args.goal)
     except OSError:
         parser.error("cannot read the plan or access the host executable")
     except ValueError as exc:
