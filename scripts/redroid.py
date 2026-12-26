@@ -319,6 +319,22 @@ def verify_image_index(raw: str, index_digest: str, architecture: str, *, profil
     return matches[0]
 
 
+def holds_pinned_image(inspect_raw: str, image: str, architecture: str) -> bool:
+    """Whether Docker already has `image`, a name with an index digest, for this architecture.
+
+    The digest is the SHA-256 of the image index, which names the platform manifest, the
+    configuration and every layer by their own hashes. Docker checks all of them while it
+    pulls. A tag proves nothing and is not looked at.
+    """
+    try:
+        found, = json.loads(inspect_raw)
+        return (re.fullmatch(r"[a-z0-9./-]+@sha256:[0-9a-f]{64}", image) is not None
+                and image in found["RepoDigests"]
+                and (found["Os"], found["Architecture"]) == ("linux", architecture))
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
 def check_port_available(port: int) -> None:
     """Probe an explicit port for diagnostics; Docker remains the allocator."""
     try:
@@ -518,10 +534,16 @@ class RedroidSupervisor:
             self.receipt["image"] = self.image
             self.receipt["requested_display"] = self.display
         else:
-            raw_index = self._command([self.docker_path, "buildx", "imagetools", "inspect", "--raw", self.image],
-                                      timeout=30).stdout
-            platform_digest = verify_image_index(raw_index, self.image_index, self.architecture,
-                                                 profile=self.image_profile)
+            local = self._command([self.docker_path, "image", "inspect", self.image], timeout=15, check=False)
+            if local.returncode == 0 and holds_pinned_image(local.stdout, self.image, self.architecture):
+                platform_digest = self.platform_digests[self.architecture]
+                self.receipt["image_identity"] = "local-digest"
+            else:
+                raw_index = self._command([self.docker_path, "buildx", "imagetools", "inspect", "--raw", self.image],
+                                          timeout=30).stdout
+                platform_digest = verify_image_index(raw_index, self.image_index, self.architecture,
+                                                     profile=self.image_profile)
+                self.receipt["image_identity"] = "registry-index"
             self.receipt["image_index"] = self.image_index
             self.receipt["image"] = self.image
             self.receipt["image_profile"] = self.image_profile
