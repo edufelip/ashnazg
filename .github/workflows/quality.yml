@@ -115,7 +115,7 @@ jobs:
         run: cargo build --release --locked
       - name: Build agent and real Compose/RN fixtures
         run: |
-          python3 scripts/ci_gradle.py --workdir agent-android -- assembleDebug
+          python3 scripts/ci_gradle.py --workdir agent-android -- assembleDebug :agent:assembleDebugAndroidTest
           python3 scripts/ci_gradle.py --workdir agent-android -- \
             -Pandroid.useAndroidX=true :fixture:assembleDebugAndroidTest
           python3 scripts/ci_gradle.py --workdir fixtures -- :compose:assembleDebug :reactnative:assembleDebug
