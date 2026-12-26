@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <testsuites>
-  <testsuite name="maestro-fixture" tests="2" failures="0" skipped="1">
+  <testsuite name="synthetic-skipped-case" tests="2" failures="0" skipped="1">
     <testcase id="login" name="login" classname="flows.login" time="1.10"/>
     <testcase id="checkout" name="checkout" classname="flows.checkout" time="0.00">
       <skipped message="precondition skipped"/>

@@ -1,0 +1,10 @@
+# Fails on purpose: one tap can never show 2. It exists to produce a real failure report.
+appId: dev.ashnazg.fixture
+name: counter-wrong-total
+---
+- launchApp
+- tapOn:
+    id: "dev.ashnazg.fixture:id/increment"
+- assertVisible:
+    id: "dev.ashnazg.fixture:id/increment"
+    text: "Count: 2"

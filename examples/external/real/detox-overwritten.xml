@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="3" failures="1" errors="0" time="32.083">
+  <testsuite name="counter" errors="0" failures="1" skipped="0" timestamp="2026-12-24T21:51:56" time="22.827" tests="2">
+    <testcase classname="counter increments once" name="counter increments once" time="10.188">
+    </testcase>
+    <testcase classname="counter wrong total" name="counter wrong total" time="7.29">
+      <failure>Test Failed: &apos;(view has effective visibility &lt;VISIBLE&gt; and view.getGlobalVisibleRect() covers at least &lt;75&gt; percent of the view&apos;s area)&apos; doesn&apos;t match the selected view.
+Expected: (view has effective visibility &lt;VISIBLE&gt; and view.getGlobalVisibleRect() covers at least &lt;75&gt; percent of the view&apos;s area)
+     Got: was null
+
+
+    at Object.toBeVisible (APP_ROOT/e2e/counter.test.js:15:70)
+    at Generator.next (&lt;anonymous&gt;)
+    at asyncGeneratorStep (APP_ROOT/node_modules/@babel/runtime/helpers/asyncToGenerator.js:3:17)
+    at _next (APP_ROOT/node_modules/@babel/runtime/helpers/asyncToGenerator.js:17:9)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)</failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="recovery" errors="0" failures="0" skipped="0" timestamp="2026-12-24T21:52:19" time="9.101" tests="1">
+    <testcase classname="recovery passes on retry" name="recovery passes on retry" time="7.581">
+    </testcase>
+  </testsuite>
+</testsuites>

@@ -1,0 +1,5 @@
+# The agent-device subset: ID presses, selector waits with a timeout, named screenshots.
+wait 'id="queue-root"' 5000
+press 'id="queue-start"'
+wait "id=\"queue-running\"" 8000
+screenshot queue-running.png

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="10" failures="1" errors="1" time="0.239">
+  <testsuite name="login" errors="0" failures="1" skipped="0" timestamp="2026-12-24T22:56:14" time="0.125" tests="7">
+    <testcase classname="login it&apos;s fine, really" name="login it&apos;s fine, really" time="0.006">
+    </testcase>
+    <testcase classname="login Forgot password flow" name="login Forgot password flow" time="0.005">
+    </testcase>
+    <testcase classname="login uses `code`" name="login uses `code`" time="0.005">
+    </testcase>
+    <testcase classname="login xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" name="login xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" time="0.006">
+    </testcase>
+    <testcase classname="login olá ✓" name="login olá ✓" time="0.005">
+    </testcase>
+    <testcase classname="login same" name="login same" time="0.006">
+    </testcase>
+    <testcase classname="login same" name="login same" time="0">
+      <failure>Error: second
+    at Object.&lt;anonymous&gt; (APP_ROOT/t/names.test.js:5:36)
+    at Promise.then.completed (APP_ROOT/node_modules/jest-circus/build/utils.js:298:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (APP_ROOT/node_modules/jest-circus/build/utils.js:231:10)
+    at _callCircusTest (APP_ROOT/node_modules/jest-circus/build/run.js:316:40)
+    at _runTest (APP_ROOT/node_modules/jest-circus/build/run.js:252:3)
+    at _runTestsForDescribeBlock (APP_ROOT/node_modules/jest-circus/build/run.js:126:9)
+    at _runTestsForDescribeBlock (APP_ROOT/node_modules/jest-circus/build/run.js:121:9)
+    at run (APP_ROOT/node_modules/jest-circus/build/run.js:71:3)
+    at runAndTransformResultsToJestFormat (APP_ROOT/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)
+    at jestAdapter (APP_ROOT/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)
+    at runTestInternal (APP_ROOT/node_modules/jest-runner/build/runTest.js:367:16)
+    at runTest (APP_ROOT/node_modules/jest-runner/build/runTest.js:444:34)</failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="teardown" errors="0" failures="0" skipped="0" timestamp="2026-12-24T22:56:14" time="0.035" tests="1">
+    <testcase classname="teardown works" name="teardown works" time="0.021">
+    </testcase>
+    <testcase classname=" Test execution failure: could be caused by test hooks like &apos;afterAll&apos;." name=" Test execution failure: could be caused by test hooks like &apos;afterAll&apos;." time="0">
+      <failure>{&quot;message&quot;:&quot;&quot;,&quot;stack&quot;:&quot;Error: cleanup failed\n    at Object.&lt;anonymous&gt; (APP_ROOT/t/after.test.js:2:26)\n    at Promise.then.completed (APP_ROOT/node_modules/jest-circus/build/utils.js:298:28)\n    at new Promise (&lt;anonymous&gt;)\n    at callAsyncCircusFn (APP_ROOT/node_modules/jest-circus/build/utils.js:231:10)\n    at _callCircusHook (APP_ROOT/node_modules/jest-circus/build/run.js:281:40)\n    at _runTestsForDescribeBlock (APP_ROOT/node_modules/jest-circus/build/run.js:154:7)\n    at _runTestsForDescribeBlock (APP_ROOT/node_modules/jest-circus/build/run.js:121:9)\n    at run (APP_ROOT/node_modules/jest-circus/build/run.js:71:3)\n    at runAndTransformResultsToJestFormat (APP_ROOT/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapterInit.js:122:21)\n    at jestAdapter (APP_ROOT/node_modules/jest-circus/build/legacy-code-todo-rewrite/jestAdapter.js:79:19)\n    at runTestInternal (APP_ROOT/node_modules/jest-runner/build/runTest.js:367:16)\n    at runTest (APP_ROOT/node_modules/jest-runner/build/runTest.js:444:34)&quot;}</failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="notes" errors="0" failures="0" skipped="1" timestamp="2026-12-24T22:56:14" time="0.034" tests="2">
+    <testcase classname="notes saves a note" name="notes saves a note" time="0.021">
+    </testcase>
+    <testcase classname="notes shares a note" name="notes shares a note" time="0">
+    </testcase>
+    <testcase classname="notes prints a note" name="notes prints a note" time="0">
+      <skipped/>
+    </testcase>
+  </testsuite>
+  <testsuite name="t/load.test.js" errors="1" failures="0" skipped="0" timestamp="1970-01-01T00:00:00" time="0" tests="0">
+    <testcase classname="Test suite failed to run" name="t/load.test.js" time="0">
+      <error>  ● Test suite failed to run
+
+    cannot load
+
+    &gt; 1 | throw new Error(&apos;cannot load&apos;);
+        |                               ^
+      2 |
+
+      at Object.&lt;anonymous&gt; (t/load.test.js:1:31)
+</error>
+    </testcase>
+    <testcase classname="Test suite failed to run" name="t/load.test.js" time="0">
+      <failure>{}</failure>
+    </testcase>
+  </testsuite>
+</testsuites>
