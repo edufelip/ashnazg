@@ -9,6 +9,8 @@ import android.graphics.Color;
 import android.graphics.ColorSpace;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.Region;
+import android.graphics.RegionIterator;
 import android.graphics.Typeface;
 import android.content.Intent;
 import android.net.Uri;
@@ -45,6 +47,7 @@ import java.util.concurrent.atomic.AtomicLong;
 final class UiController {
     private static final String TAG = "AshnazgAgent";
     private static final int MAX_NODES = 10000, MAX_DEPTH = 128, MAX_SCROLLS = 12;
+    private static final long SWIPE_REST_MS = 50;
     private final UiAutomation automation;
     private final Instrumentation instrumentation;
     private final String secretToken;
@@ -52,7 +55,7 @@ final class UiController {
     private final Object logLock = new Object();
     private final Object accessibilityEventMonitor = new Object();
     private final AtomicLong lastAccessibilityEventAtMs = new AtomicLong();
-    private final AtomicLong accessibilityEventGeneration = new AtomicLong();
+    private final EventWake accessibilityEvents = new EventWake(SystemClock::elapsedRealtime);
     private final AtomicLong windowEventGeneration = new AtomicLong();
     private final AtomicLong nextFrameId = new AtomicLong();
     private final LinkedHashMap<Integer, SnapshotState> history = new LinkedHashMap<Integer, SnapshotState>() {
@@ -63,6 +66,8 @@ final class UiController {
     private Thread logThread;
     private boolean logTruncated;
     private int nextSnapshotId = 1;
+    private long lastCaptureMs;
+    private boolean lastCaptureProvided;
     private int lastReadyWindowId = -1;
     private long lastReadyWindowGeneration = -1;
     private WindowGeometryStability.Bounds lastReadyWindowBounds;
@@ -82,7 +87,7 @@ final class UiController {
         this.secretToken = secretToken;
         automation.setOnAccessibilityEventListener(event -> {
             lastAccessibilityEventAtMs.set(SystemClock.elapsedRealtime());
-            accessibilityEventGeneration.incrementAndGet();
+            accessibilityEvents.signal();
             int type = event.getEventType();
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
                 windowEventGeneration.incrementAndGet();
@@ -243,6 +248,8 @@ final class UiController {
         Record selected = null;
         if (pointerAction || "type".equals(action) || "clear".equals(action)) {
             selected = selectRecord(before == null ? capturePointerSnapshot(pointerDeadline) : before, target);
+            // The two seconds bound the geometry check. On a big screen the read above can take most of them.
+            if (before == null) pointerDeadline = SystemClock.elapsedRealtime() + 2000;
         }
         resolvePhase.close();
 
@@ -356,7 +363,8 @@ final class UiController {
         Snapshot freshSnapshot;
         JSONObject postcondition = null;
         if (expectation != null) {
-            ExpectationResult result = awaitExpectation(expectation, capture(false));
+            long eventMark = accessibilityEvents.mark();
+            ExpectationResult result = awaitExpectation(expectation, capture(false), eventMark);
             freshSnapshot = result.snapshot;
             postcondition = result.json;
         } else {
@@ -495,22 +503,45 @@ final class UiController {
     private Snapshot capture(boolean includeInvisible, Long maxBytes, boolean keyed) throws JSONException {
         invalidateExploration();
         releaseCurrent();
+        long started = SystemClock.elapsedRealtime();
         int id = nextSnapshotId++;
+        Snapshot snap = read(id, includeInvisible, lastCaptureProvided);
+        // Views send an event when they, or a view inside them, change. So the cached tree is only behind where
+        // a provider made the nodes, and it always shows that provider's host.
+        if (snap.provided && !lastCaptureProvided) {
+            discard(snap);
+            snap = read(id, includeInvisible, true);
+        }
+        lastCaptureProvided = snap.provided;
+        snap.json = toJson(snap, maxBytes, keyed);
+        remember(snap, includeInvisible);
+        current = snap;
+        lastCaptureMs = SystemClock.elapsedRealtime() - started;
+        return snap;
+    }
+
+    /** Only events keep the client-side node cache up to date. A fresh read does not use it. */
+    private Snapshot read(int id, boolean includeInvisible, boolean fresh) throws JSONException {
         Snapshot snap = new Snapshot(id);
+        if (fresh) automation.clearCache();
         AccessibilityNodeInfo root = automation.getRootInActiveWindow();
         if (root == null) throw new NoActiveWindowException();
         walk(root, 0, snap, includeInvisible, 0, "0", null, -1);
         root.recycle();
-        snap.json = toJson(snap, maxBytes, keyed);
-        remember(snap, includeInvisible);
-        current = snap;
         return snap;
+    }
+
+    /** Replaces a sample that no client has seen. Keeping it would push a client's diff base out of the history. */
+    private Snapshot resample(Snapshot unreported, SelectorResolver.Target target) throws JSONException {
+        if (target.id == null) history.remove(unreported.id);
+        return capture(false);
     }
 
     private void walk(AccessibilityNodeInfo node, int depth, Snapshot snap, boolean includeInvisible,
                       int parentId, String path, String scopedPackage, int scopedWindowId) throws JSONException {
         if (depth > MAX_DEPTH || snap.visited >= MAX_NODES) { snap.truncated = true; return; }
         snap.visited++;
+        if (!snap.provided) snap.provided = ProvidedNode.matches(node);
         boolean visible = node.isVisibleToUser();
         CharSequence raw = node.getText();
         boolean password = node.isPassword();
@@ -552,7 +583,7 @@ final class UiController {
                     walk(child, depth + 1, snap, includeInvisible, semanticParent, path + "/" + i,
                             scopedPackage, scopedWindowId);
                 } finally { child.recycle(); }
-            }
+            } else snap.provided = true; // A node that cannot be read cannot be trusted either.
             if (snap.visited >= MAX_NODES) { snap.truncated = true; break; }
         }
     }
@@ -820,9 +851,14 @@ final class UiController {
         while (true) {
             try {
                 Rect bounds = stabilizeBounds(record, deadline, windowWait);
-                if (!SemanticPreInputRecovery.beforeDeadline(SystemClock.elapsedRealtime(), deadline))
+                TapPoint point = tapPoint(record, bounds);
+                // Reading parents and windows can block. Discard a point computed across a window event.
+                TargetWindowWaitPolicy.Decision decision = windowWait.afterTapPoint(
+                        lastReadyWindowGeneration, windowEventGeneration.get(), SystemClock.elapsedRealtime());
+                if (decision == TargetWindowWaitPolicy.Decision.EXPIRED)
                     throw new IllegalStateException("target preparation exceeded its two-second deadline before input");
-                return new PointerCoordinates(bounds.centerX(), bounds.centerY());
+                if (decision == TargetWindowWaitPolicy.Decision.WAIT) continue;
+                return new PointerCoordinates(point.x, point.y);
             } catch (SelectorResolver.SelectorException invalidated) {
                 if (!invalidated.preInputInvalidation) throw invalidated;
                 long now = SystemClock.elapsedRealtime();
@@ -838,6 +874,35 @@ final class UiController {
                             "stale target semantic identity or package changed before input");
             }
         }
+    }
+
+    /** Reported bounds can reach past the list around the target, or under the navigation bar or another window. */
+    private TapPoint tapPoint(Record record, Rect bounds) {
+        List<WindowGeometryStability.Bounds> clips = new ArrayList<>(), touchable = new ArrayList<>();
+        if (current != null) for (int id = record.parentId; id > 0; id = current.records.get(id - 1).parentId) {
+            Record parent = current.records.get(id - 1);
+            if (!parent.scrollable || !parent.node.refresh()) continue;
+            Rect clip = new Rect();
+            parent.node.getBoundsInScreen(clip);
+            clips.add(geometry(clip));
+        }
+        List<android.view.accessibility.AccessibilityWindowInfo> windows = automation.getWindows();
+        Region open = new Region();
+        int layer = Integer.MAX_VALUE;
+        for (android.view.accessibility.AccessibilityWindowInfo window : windows)
+            if (window.getId() == record.node.getWindowId()) {
+                window.getRegionInScreen(open);
+                layer = window.getLayer();
+            }
+        for (android.view.accessibility.AccessibilityWindowInfo window : windows) {
+            Region above = new Region();
+            window.getRegionInScreen(above);
+            if (window.getLayer() > layer) open.op(above, Region.Op.DIFFERENCE);
+            window.recycle();
+        }
+        RegionIterator parts = new RegionIterator(open);
+        for (Rect part = new Rect(); parts.next(part); ) touchable.add(geometry(part));
+        return TapPoint.choose(geometry(bounds), clips, touchable);
     }
 
     private Snapshot capturePointerSnapshot(long deadline) throws JSONException {
@@ -904,18 +969,26 @@ final class UiController {
         for (int i = 1; i <= 12; i++) {
             float fraction = i / 12f;
             long eventTime = downTime + i * 25L;
+            sleepUntil(eventTime);
             outcome = DispatchOutcome.combine(outcome, injectMotion(downTime, eventTime, MotionEvent.ACTION_MOVE, fromX + (toX - fromX) * fraction, fromY + (toY - fromY) * fraction));
-            SystemClock.sleep(25);
         }
+        // Rest before lifting. Android treats a pointer that stood still for 40 ms as stopped, so this is not a fling.
+        SystemClock.sleep(SWIPE_REST_MS);
         return DispatchOutcome.combine(outcome, injectMotion(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, toX, toY));
     }
 
     private DispatchOutcome injectTap(float x, float y, long durationMs) {
         long downTime = SystemClock.uptimeMillis();
         DispatchOutcome outcome = injectMotion(downTime, downTime, MotionEvent.ACTION_DOWN, x, y);
-        SystemClock.sleep(durationMs);
+        sleepUntil(downTime + durationMs);
         return DispatchOutcome.combine(outcome, injectMotion(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y));
     }
+
+    /** Injecting waits for the app, so a fixed sleep after it would make every gesture longer than planned. */
+    private static void sleepUntil(long uptimeMs) {
+        SystemClock.sleep(Math.max(0, uptimeMs - SystemClock.uptimeMillis()));
+    }
+
     private DispatchOutcome injectMotion(long downTime, long eventTime, int action, float x, float y) {
         MotionEvent event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0);
         try {
@@ -976,7 +1049,7 @@ final class UiController {
                 lastReadyWindowBounds = window.bounds;
                 return new Rect(nodeScreen);
             }
-            SystemClock.sleep(16);
+            SystemClock.sleep(stability.nextSampleMs(SystemClock.elapsedRealtime() - started));
         }
         throw new IllegalStateException("target window geometry did not become stable and active/focused within 2 seconds");
     }
@@ -1051,7 +1124,7 @@ final class UiController {
             long now = SystemClock.elapsedRealtime();
             if (postcondition.observe(candidate, now, deadline)) return true;
             if (now >= deadline) return false;
-            waitForNavigationSample(deadline);
+            waitForNavigationSample(postcondition.nextSampleAtMs(deadline));
         }
         return false;
     }
@@ -1064,8 +1137,10 @@ final class UiController {
         int rootWindowId = root.getWindowId();
         CharSequence rawPackage = root.getPackageName();
         String packageName = rawPackage == null ? null : rawPackage.toString();
-        String fingerprint = semanticFingerprint(root);
+        NavigationWalk walk = new NavigationWalk(MAX_NODES, MAX_DEPTH, generationBefore, windowEventGeneration::get);
+        String fingerprint = semanticFingerprint(root, walk);
         root.recycle();
+        if (walk.interrupted()) return NavigationPostcondition.State.incoherent(rootWindowId, generationBefore);
 
         List<NavigationPostcondition.Window> windows = new ArrayList<>();
         boolean rootActive = false, rootFocused = false;
@@ -1095,16 +1170,14 @@ final class UiController {
                 rootActive, rootFocused, generationAfter, generationBefore == generationAfter);
     }
 
-    private String semanticFingerprint(AccessibilityNodeInfo root) {
+    private String semanticFingerprint(AccessibilityNodeInfo root, NavigationWalk walk) {
         StringBuilder fingerprint = new StringBuilder();
-        int[] visited = {0};
-        appendSemanticFingerprint(root, fingerprint, visited, 0);
+        appendSemanticFingerprint(root, fingerprint, walk, 0);
         return fingerprint.toString();
     }
 
-    private void appendSemanticFingerprint(AccessibilityNodeInfo node, StringBuilder out, int[] visited, int depth) {
-        if (node == null || depth > MAX_DEPTH || visited[0] >= MAX_NODES) return;
-        visited[0]++;
+    private void appendSemanticFingerprint(AccessibilityNodeInfo node, StringBuilder out, NavigationWalk walk, int depth) {
+        if (node == null || !walk.enter(depth)) return;
         if (node.isVisibleToUser()) {
             boolean password = node.isPassword();
             String text = NodeText.snapshotText(node.getText(), password, node.isShowingHintText());
@@ -1131,10 +1204,10 @@ final class UiController {
                     .append(node.isLongClickable() ? '1' : '0').append(node.isEditable() ? '1' : '0')
                     .append(node.isScrollable() ? '1' : '0').append(password ? '1' : '0').append(';');
         }
-        for (int i = 0; i < node.getChildCount() && visited[0] < MAX_NODES; i++) {
+        for (int i = 0; i < node.getChildCount() && walk.canContinue(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null) {
-                try { appendSemanticFingerprint(child, out, visited, depth + 1); }
+                try { appendSemanticFingerprint(child, out, walk, depth + 1); }
                 finally { child.recycle(); }
             }
         }
@@ -1183,7 +1256,7 @@ final class UiController {
         return trace == null ? () -> {} : trace.begin(name);
     }
 
-    private ExpectationResult awaitExpectation(UiExpectation expectation, Snapshot initial) throws JSONException {
+    private ExpectationResult awaitExpectation(UiExpectation expectation, Snapshot initial, long eventMark) throws JSONException {
         long started = SystemClock.elapsedRealtime();
         long deadline = started + expectation.timeoutMs;
         Snapshot sample = initial;
@@ -1196,20 +1269,16 @@ final class UiController {
             }
             long now = SystemClock.elapsedRealtime();
             if (now >= deadline) break;
-            long generation = accessibilityEventGeneration.get();
-            synchronized (accessibilityEventMonitor) {
-                if (accessibilityEventGeneration.get() != generation) continue;
-                long remaining = deadline - SystemClock.elapsedRealtime();
-                if (remaining > 0) {
-                    try { accessibilityEventMonitor.wait(remaining); }
-                    catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
-                }
-            }
-            if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
+            long wakeAt = now + WaitRecheck.sleepMs(deadline - now, lastCaptureMs, sample.provided && expectation.target.id == null);
+            try { accessibilityEvents.awaitAfter(eventMark, wakeAt); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            // Read before the sample, so a change that lands while it is being taken causes another one.
+            eventMark = accessibilityEvents.mark();
+            if (SystemClock.elapsedRealtime() < deadline) sample = resample(sample, expectation.target);
         }
         // Always take one final semantic sample after the deadline. The event is
         // only a wake-up; it never proves the postcondition by itself.
-        Snapshot finalSample = expectation.target.id != null ? sample : capture(false);
+        Snapshot finalSample = expectation.target.id != null ? sample : resample(sample, expectation.target);
         UiWaitCondition.Result finalResult = UiWaitCondition.matches(waitSnapshot(finalSample), "visible", expectation.target, null);
         rejectStaleWait(finalResult);
         if (finalResult.matched) {
@@ -1242,6 +1311,7 @@ final class UiController {
         if (timeoutMs < 0 || timeoutMs > UiWaitCondition.MAX_TIMEOUT_MS) throw new IllegalArgumentException("timeoutMs must be between 0 and 5000");
         long started = SystemClock.elapsedRealtime();
         long deadline = started + timeoutMs;
+        long eventMark = accessibilityEvents.mark();
         Snapshot sample = target.id != null && current != null && target.snapshotId != null
                 && target.snapshotId == current.id ? current : capture(false);
         while (true) {
@@ -1249,19 +1319,16 @@ final class UiController {
             rejectStaleWait(result);
             if (result.matched) return new JSONObject().put("matched", true).put("reason", "matched")
                     .put("elapsedMs", Math.max(0, SystemClock.elapsedRealtime() - started)).put("snapshot", sample.json);
-            if (SystemClock.elapsedRealtime() >= deadline) break;
-            long generation = accessibilityEventGeneration.get();
-            synchronized (accessibilityEventMonitor) {
-                if (accessibilityEventGeneration.get() != generation) continue;
-                long remaining = deadline - SystemClock.elapsedRealtime();
-                if (remaining > 0) {
-                    try { accessibilityEventMonitor.wait(remaining); }
-                    catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
-                }
-            }
-            if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
+            long now = SystemClock.elapsedRealtime();
+            if (now >= deadline) break;
+            long wakeAt = now + WaitRecheck.sleepMs(deadline - now, lastCaptureMs, sample.provided && target.id == null);
+            try { accessibilityEvents.awaitAfter(eventMark, wakeAt); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            // Read before the sample, so a change that lands while it is being taken causes another one.
+            eventMark = accessibilityEvents.mark();
+            if (SystemClock.elapsedRealtime() < deadline) sample = resample(sample, target);
         }
-        Snapshot finalSample = target.id != null ? sample : capture(false);
+        Snapshot finalSample = target.id != null ? sample : resample(sample, target);
         UiWaitCondition.Result finalResult = UiWaitCondition.matches(waitSnapshot(finalSample), condition, target, value);
         rejectStaleWait(finalResult);
         if (finalResult.matched) return new JSONObject().put("matched", true).put("reason", "matched")
@@ -1398,7 +1465,7 @@ final class UiController {
 
     private void releaseCurrent() { if (current != null) { for (Record record : current.records) record.node.recycle(); current = null; } }
     private static final class Snapshot {
-        final int id; final List<Record> records = new ArrayList<>(); int visited; int windowId = -1; boolean truncated; boolean budgetLimited; JSONObject json;
+        final int id; final List<Record> records = new ArrayList<>(); int visited; int windowId = -1; boolean provided; boolean truncated; boolean budgetLimited; JSONObject json;
         Snapshot(int id) { this.id = id; }
     }
     private static final class ExploreObservation {

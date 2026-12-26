@@ -885,6 +885,85 @@ def verify_framework_fixture(client: RpcClient, harness: DeviceHarness, package:
     return [f"{package}_semantic_id", f"{package}_tap_count", f"{package}_unicode_type_clear", f"{package}_screenshot"]
 
 
+def verify_compose_late_changes(client: RpcClient) -> list[str]:
+    """Compose sends the agent no accessibility events. Reads and waits must still see its changes."""
+    def texts(snapshot: dict) -> list[str]:
+        return [node.get("text") for node in snapshot["nodes"]]
+
+    def start(button: str = "compose-late-start", **extra) -> dict:
+        return act(client, {"action": "tap", "target": {"testId": button}, **extra})
+
+    def wait(condition: str, text: str, timeout_ms: int = 5000) -> dict:
+        return client.call("ui_wait", {"condition": condition, "target": {"text": text}, "timeoutMs": timeout_ms})
+
+    start()
+    if wait("visible", "Compose late: 1")["matched"] is not True:
+        raise IntegrationFailure("ui_wait missed a Compose text that appeared")
+    start()
+    if wait("disappeared", "Compose late: 1")["matched"] is not True:
+        raise IntegrationFailure("ui_wait missed a Compose text that disappeared")
+
+    expected = client.call("ui_act", {"action": "tap", "target": {"testId": "compose-late-start"},
+                                      "expect": {"visible": {"text": "Compose late: 3"}, "timeoutMs": 5000}})
+    if expected.get("postcondition", {}).get("matched") is not True:
+        raise IntegrationFailure("expect missed a Compose text that appeared")
+
+    before = start()
+    if "Compose late: 3" not in texts(before):
+        raise IntegrationFailure("the late change landed before the action reply")
+    time.sleep(3)
+    diff = client.call("ui_snapshot", {"sinceSnapshotId": before["snapshotId"]})["diff"]
+    if diff.get("mode") != "delta" or "Compose late: 4" not in json.dumps(diff):
+        raise IntegrationFailure("a snapshot delta missed a Compose change")
+    start()
+    time.sleep(3)
+    if "Compose late: 5" not in texts(client.call("ui_snapshot")):
+        raise IntegrationFailure("ui_snapshot returned old Compose text")
+
+    # A native view in the same window does send an event. It must not vouch for the Compose nodes.
+    start("compose-mixed-start")
+    if wait("visible", "Compose late: 6")["matched"] is not True:
+        raise IntegrationFailure("ui_wait missed a Compose text next to a native view")
+    mixed = client.call("ui_snapshot")
+    if not {"Compose late: 6", "Native late: 1"} <= set(texts(mixed)):
+        raise IntegrationFailure("ui_snapshot returned old text on a mixed screen")
+
+    # The samples of a long wait must not push the caller's delta base out of the history.
+    if wait("visible", "Never shown", 2500)["matched"] is not False:
+        raise IntegrationFailure("ui_wait matched a text that is not there")
+    if client.call("ui_snapshot", {"sinceSnapshotId": mixed["snapshotId"]})["diff"].get("mode") != "delta":
+        raise IntegrationFailure("a long wait discarded the caller's snapshot delta base")
+    return ["compose_late_change_waits", "compose_late_change_expect", "compose_late_change_snapshot_and_delta",
+            "compose_mixed_native_late_change", "wait_keeps_delta_base"]
+
+
+def verify_compose_in_native_screen(client: RpcClient, harness: DeviceHarness) -> list[str]:
+    """Plain views may be read from Android's cache. That must end as soon as Compose appears, even if it is still empty."""
+    harness.launch_fixture("com.ashnazg.fixture.compose", ".HostActivity")
+    for number in (1, 2):
+        reply = act(client, {"action": "tap", "target": {"text": "Add Compose later"}})
+        if any(node.get("text") == f"Hosted text {number}" for node in reply["nodes"]):
+            raise IntegrationFailure("the hosted text landed before the action reply")
+        shown = client.call("ui_wait", {"condition": "visible", "target": {"text": f"Hosted text {number}"},
+                                        "timeoutMs": 5000})
+        if shown["matched"] is not True:
+            raise IntegrationFailure("ui_wait missed text in a Compose view that a native screen added")
+        time.sleep(1.5)
+        after = [node.get("text") for node in client.call("ui_snapshot")["nodes"]]
+        if f"Changed text {number}" not in after:
+            raise IntegrationFailure("ui_snapshot returned old text of a Compose view in a native screen")
+    return ["compose_added_to_native_screen"]
+def verify_taps_at_the_edge(client: RpcClient, harness: DeviceHarness) -> list[str]:
+    """The middle of a target can be hidden by the end of its list or by the navigation bar. The visible part must be hit."""
+    harness.launch_fixture("com.ashnazg.fixture.compose", ".EdgeActivity")
+    for target, done in (("edge-row-3", "Row 3 was tapped"), ("edge-bottom", "Bottom was tapped")):
+        reply = act(client, {"action": "tap", "target": {"testId": target}})
+        texts = [node.get("text") for node in reply["nodes"]]
+        if done not in texts:
+            raise IntegrationFailure(f"a tap on the partly hidden {target} missed it: {texts}")
+    return ["tap_partly_hidden_targets"]
+
+
 def prepare_native_fixture(client: RpcClient, harness: DeviceHarness) -> None:
     package = "dev.ashnazg.fixture"
     harness.adb_cmd("shell", "am", "force-stop", package)
@@ -1032,6 +1111,30 @@ def verify_live_notes(client: RpcClient, harness: DeviceHarness, artifact_dir: P
                       for name, check in report["checks"].items()}}
 
 
+def verify_change_during_snapshot(client: RpcClient, harness: DeviceHarness, rounds: int = 5) -> dict[str, int]:
+    """A message shown for 1.5 s while a wait takes its snapshot must be seen, by expect and by ui_wait.
+
+    A wait that misses it reports that it was never visible. Most rounds must succeed, not all:
+    Android can hold back accessibility events for about five seconds after an app starts.
+    """
+    harness.launch_fixture("dev.ashnazg.fixture", ".WaitActivity")
+    seen = {"expect": 0, "ui_wait": 0}
+    for number in range(1, 2 * rounds + 1):
+        condition = {"text": f"Message {number}"}
+        if number <= rounds:
+            result = client.call("ui_act", {"action": "tap", "target": {"text": "Show during expect"},
+                                            "expect": {"visible": condition, "timeoutMs": 3000}})
+            seen["expect"] += result["postcondition"]["matched"]
+        else:
+            client.call("ui_act", {"action": "tap", "target": {"text": "Show during wait"}})
+            time.sleep(1.2)  # the screen arms itself one second after the tap
+            result = client.call("ui_wait", {"condition": "visible", "target": condition, "timeoutMs": 3000})
+            seen["ui_wait"] += result["matched"]
+    if min(seen.values()) * 2 <= rounds:
+        raise IntegrationFailure(f"waits missed a message shown during their snapshot: saw {seen} of {rounds} each")
+    return seen
+
+
 def verify_native_audit(harness: DeviceHarness, root: Path, artifact_dir: Path) -> dict:
     """Run Android's own accessibility audit and require exactly the two labels missing on purpose."""
     from scripts import native_audit
@@ -1142,6 +1245,8 @@ def main() -> int:
             if args.framework_fixtures:
                 live_notes = verify_live_notes(client, harness, artifact_dir)
                 rpc_passed.append("live_notes_outcomes")
+                verify_change_during_snapshot(client, harness)
+                rpc_passed.append("wait_sees_change_during_snapshot")
                 if args.native_audit:
                     audited = verify_native_audit(harness, args.root, artifact_dir)
                     rpc_passed.append("native_accessibility_audit")
@@ -1151,6 +1256,9 @@ def main() -> int:
                 rpc_passed.extend(verify_framework_fixture(
                     client, harness, "com.ashnazg.fixture.compose", "com.ashnazg.fixture.compose.MainActivity",
                     "compose-button", "Compose count: 0", "Compose count: 1", artifact_dir))
+                rpc_passed.extend(verify_compose_late_changes(client))
+                rpc_passed.extend(verify_compose_in_native_screen(client, harness))
+                rpc_passed.extend(verify_taps_at_the_edge(client, harness))
                 rpc_passed.extend(verify_framework_fixture(
                     client, harness, "com.ashnazg.fixture.reactnative", "com.ashnazg.fixture.reactnative.MainActivity",
                     "rn-button", "React Native count: 0", "React Native count: 1", artifact_dir))

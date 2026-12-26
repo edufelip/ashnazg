@@ -29,4 +29,9 @@ final class TargetWindowWaitPolicy {
         if (visibleWindowId != null && visibleWindowId.equals(targetWindowId)) return Decision.READY;
         return Decision.WAIT;
     }
+
+    Decision afterTapPoint(long stableGeneration, long currentGeneration, long nowMs) {
+        if (nowMs >= deadlineMs) return Decision.EXPIRED;
+        return stableGeneration == currentGeneration ? Decision.READY : Decision.WAIT;
+    }
 }

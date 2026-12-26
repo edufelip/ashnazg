@@ -288,6 +288,9 @@ pub fn is_loopback_http_url(url: &str) -> bool {
 pub fn stage_tree_pinned(source: &Path, target: &Path) -> anyhow::Result<String> {
     let root = fs::canonicalize(source)
         .with_context(|| format!("failed to resolve {}", source.display()))?;
+    // The walk creates only the directories below the root, so a bundle whose
+    // first entry is a file needs the root to exist already.
+    fs::create_dir_all(target).with_context(|| format!("failed to create {}", target.display()))?;
     let mut hasher = Sha256::new();
     let files = stage_dir(source, target, source, &root, &mut hasher)
         .with_context(|| format!("failed to stage {}", source.display()))?;
@@ -921,6 +924,44 @@ mod shape_tests {
                 ),
             ],
         )
+    }
+
+    /// `simctl install` gets a copy that does not exist yet. Real bundles start
+    /// with a file or with a directory, depending on their names.
+    #[cfg(unix)]
+    #[test]
+    fn staging_creates_the_missing_bundle_root() {
+        use std::os::unix::fs::PermissionsExt;
+        for first in ["Info.plist", "Assets.bundle/data"] {
+            let source = tempfile::tempdir().unwrap();
+            let file = source.path().join(first);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, b"first").unwrap();
+            fs::write(source.path().join("Zapp"), b"binary").unwrap();
+            fs::set_permissions(
+                source.path().join("Zapp"),
+                fs::Permissions::from_mode(0o755),
+            )
+            .unwrap();
+            std::os::unix::fs::symlink("Zapp", source.path().join("Zlink")).unwrap();
+
+            let work = tempfile::tempdir().unwrap();
+            let staged = work.path().join("Demo.app");
+            let digest = stage_tree_pinned(source.path(), &staged)
+                .unwrap_or_else(|error| panic!("{first} comes first: {error:#}"));
+
+            let mode = fs::metadata(staged.join("Zapp"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o755);
+            assert_eq!(
+                fs::read_link(staged.join("Zlink")).unwrap(),
+                Path::new("Zapp")
+            );
+            let again = work.path().join("Again.app");
+            assert_eq!(stage_tree_pinned(&staged, &again).unwrap(), digest);
+        }
     }
 
     #[test]
