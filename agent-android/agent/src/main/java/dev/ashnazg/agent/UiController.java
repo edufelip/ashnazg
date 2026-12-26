@@ -45,6 +45,7 @@ import java.util.concurrent.atomic.AtomicLong;
 final class UiController {
     private static final String TAG = "AshnazgAgent";
     private static final int MAX_NODES = 10000, MAX_DEPTH = 128, MAX_SCROLLS = 12;
+    private static final long SWIPE_REST_MS = 50;
     private final UiAutomation automation;
     private final Instrumentation instrumentation;
     private final String secretToken;
@@ -905,18 +906,26 @@ final class UiController {
         for (int i = 1; i <= 12; i++) {
             float fraction = i / 12f;
             long eventTime = downTime + i * 25L;
+            sleepUntil(eventTime);
             outcome = DispatchOutcome.combine(outcome, injectMotion(downTime, eventTime, MotionEvent.ACTION_MOVE, fromX + (toX - fromX) * fraction, fromY + (toY - fromY) * fraction));
-            SystemClock.sleep(25);
         }
+        // Rest before lifting. Android treats a pointer that stood still for 40 ms as stopped, so this is not a fling.
+        SystemClock.sleep(SWIPE_REST_MS);
         return DispatchOutcome.combine(outcome, injectMotion(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, toX, toY));
     }
 
     private DispatchOutcome injectTap(float x, float y, long durationMs) {
         long downTime = SystemClock.uptimeMillis();
         DispatchOutcome outcome = injectMotion(downTime, downTime, MotionEvent.ACTION_DOWN, x, y);
-        SystemClock.sleep(durationMs);
+        sleepUntil(downTime + durationMs);
         return DispatchOutcome.combine(outcome, injectMotion(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y));
     }
+
+    /** Injecting waits for the app, so a fixed sleep after it would make every gesture longer than planned. */
+    private static void sleepUntil(long uptimeMs) {
+        SystemClock.sleep(Math.max(0, uptimeMs - SystemClock.uptimeMillis()));
+    }
+
     private DispatchOutcome injectMotion(long downTime, long eventTime, int action, float x, float y) {
         MotionEvent event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0);
         try {
@@ -977,7 +986,7 @@ final class UiController {
                 lastReadyWindowBounds = window.bounds;
                 return new Rect(nodeScreen);
             }
-            SystemClock.sleep(16);
+            SystemClock.sleep(stability.nextSampleMs(SystemClock.elapsedRealtime() - started));
         }
         throw new IllegalStateException("target window geometry did not become stable and active/focused within 2 seconds");
     }
@@ -1052,7 +1061,7 @@ final class UiController {
             long now = SystemClock.elapsedRealtime();
             if (postcondition.observe(candidate, now, deadline)) return true;
             if (now >= deadline) return false;
-            waitForNavigationSample(deadline);
+            waitForNavigationSample(postcondition.nextSampleAtMs(deadline));
         }
         return false;
     }

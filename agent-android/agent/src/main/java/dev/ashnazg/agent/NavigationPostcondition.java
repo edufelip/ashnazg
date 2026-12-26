@@ -78,6 +78,11 @@ final class NavigationPostcondition {
 
     NavigationPostcondition(State baseline) { this.baseline=baseline; }
 
+    /** Latest time for the next sample: the deadline, or the end of the current candidate's stable window. */
+    long nextSampleAtMs(long deadlineMs) {
+        return lastCandidate == null ? deadlineMs : Math.min(deadlineMs, stableSinceMs + STABLE_MS);
+    }
+
     boolean observe(State candidate, long nowMs, long deadlineMs) {
         if (nowMs >= deadlineMs || baseline == null || candidate == null || !candidate.coherent || !candidate.rootReady() ||
                 !isDistinctOutcome(baseline, candidate)) {
