@@ -14,9 +14,9 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { name: idle-b, mode: idle, kind: fixture, order: 'base,fix' }
-          - { name: opens-a, mode: opens, kind: app, order: 'base,fix,fix,base' }
-          - { name: opens-b, mode: opens, kind: app, order: 'fix,base,base,fix' }
+          - { name: hold-a, mode: hold, kind: app, holds: '250,500,1000' }
+          - { name: hold-b, mode: hold, kind: app, holds: '250,500,1000' }
+          - { name: probe, mode: probe, kind: fixture }
     name: ${{ matrix.name }}
     runs-on: macos-26
     timeout-minutes: 120
@@ -40,7 +40,7 @@ jobs:
           for arm in base fast faults; do echo "$arm $(git -C arms/$arm rev-parse HEAD)"; done | tee "$RUNNER_TEMP/out/commits.txt"
           export CARGO_TARGET_DIR="$PWD/target"
           (cd arms/faults && cargo build --release --locked --bin ashnazg); cp target/release/ashnazg "$RUNNER_TEMP/faults-bin"
-          if [ "${{ matrix.mode }}" != final ]; then
+          if [ "${{ matrix.mode }}" = opens ] || [ "${{ matrix.mode }}" = idle ]; then
             (cd arms/base && cargo build --release --locked --bin ashnazg); cp target/release/ashnazg "$RUNNER_TEMP/base-bin"
           fi
           if [ "${{ matrix.kind }}" = app ]; then
@@ -52,9 +52,19 @@ jobs:
         env:
           NO_PROBES: '1'
           KIND: ${{ matrix.kind }}
+          HOLDS: ${{ matrix.holds }}
           ORDER: ${{ matrix.order }}
         run: |
           set -euo pipefail
+          if [ "${{ matrix.mode }}" = probe ]; then
+            runtime=$(xcrun simctl list -j runtimes | jq -er '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier')
+            sim=$(xcrun simctl create MeasureProbe com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
+            xcrun simctl boot "$sim"; xcrun simctl bootstatus "$sim" -b >/dev/null
+            cd platform/ios && xcodegen generate
+            xcodebuild test -project AshnazgSimulatorProbe.xcodeproj -scheme AshnazgSimulatorProbe -only-testing:FixtureUITests/SnapshotProbeTests \
+              -destination "platform=iOS Simulator,id=$sim" 2>&1 | tee "$RUNNER_TEMP/out/probe.log"
+            exit
+          fi
           export HOST="$RUNNER_TEMP/faults-bin" BASE_BIN="$RUNNER_TEMP/base-bin" FIX_BIN="$RUNNER_TEMP/faults-bin"
           export BASE_SRC="$PWD/arms/base/platform/ios"
           if [ "${{ matrix.mode }}" != final ]; then FIX_SRC="$PWD/arms/faults/platform/ios"; else FIX_SRC="$PWD/arms/fast/platform/ios"; fi
