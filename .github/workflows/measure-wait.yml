@@ -1,0 +1,124 @@
+name: Measure missed events in waits
+
+on:
+  push:
+    branches: [10wh/measure-wait]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-wait
+  cancel-in-progress: true
+
+env:
+  FIX_SHA: b836b55210e1d60318630277b9799681212b3a6a
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Check out both arms
+        run: |
+          BASE_SHA=$(git merge-base "$FIX_SHA" origin/main)
+          echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
+          git worktree add --detach arms/base "$BASE_SHA"
+          git worktree add --detach arms/fix "$FIX_SHA"
+      - name: Build host once from the fix commit
+        run: cargo build --release --locked
+        working-directory: arms/fix
+      - name: Build both agents and the probe app
+        run: |
+          set -eu
+          mkdir -p out
+          # Only the application ID differs from the released agent, so both arms can stay installed.
+          for arm in base fix; do
+            sed -i "s/applicationId 'dev.ashnazg.agent'/applicationId 'dev.ashnazg.wt${arm:0:1}'/" arms/$arm/agent-android/agent/build.gradle
+            grep -q "dev.ashnazg.wt${arm:0:1}" arms/$arm/agent-android/agent/build.gradle
+            # The manifest names the target package and a class relative to the application ID; point both at this copy.
+            sed -i "s/android:targetPackage=\"dev.ashnazg.agent\"/android:targetPackage=\"dev.ashnazg.wt${arm:0:1}\"/; s/android:name=\"\.AgentInstrumentation\"/android:name=\"dev.ashnazg.agent.AgentInstrumentation\"/" arms/$arm/agent-android/agent/src/main/AndroidManifest.xml
+          done
+          echo "include ':probe'; project(':probe').projectDir = new File('$GITHUB_WORKSPACE/measure/probe')" >> arms/fix/agent-android/settings.gradle
+          python3 scripts/ci_gradle.py --workdir arms/base/agent-android -- :agent:assembleDebug
+          python3 scripts/ci_gradle.py --workdir arms/fix/agent-android -- :agent:assembleDebug :probe:assembleDebug
+          for arm in base fix; do cp arms/$arm/agent-android/agent/build/outputs/apk/debug/agent-debug.apk out/$arm.apk; done
+          for arm in base fix; do
+            "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump xmltree --file AndroidManifest.xml out/$arm.apk > manifest.txt
+            grep -q "targetPackage.*\"dev.ashnazg.wt${arm:0:1}\"" manifest.txt
+            grep -q "\"dev.ashnazg.agent.AgentInstrumentation\"" manifest.txt
+          done
+          cp measure/probe/build/outputs/apk/debug/probe-debug.apk out/probe.apk
+          cp arms/fix/target/release/ashnazg out/ashnazg
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          digest = lambda n: hashlib.sha256(pathlib.Path('out', n).read_bytes()).hexdigest()
+          build = {'base_commit': os.environ['BASE_SHA'], 'fix_commit': os.environ['FIX_SHA'], 'host_commit': os.environ['FIX_SHA'],
+                   'sha256': {n: digest(n) for n in ('base.apk', 'fix.apk', 'probe.apk', 'ashnazg')}}
+          pathlib.Path('out/build.json').write_text(json.dumps(build, indent=1) + '\n')
+          PY
+          cat out/build.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: measure-build
+          path: out/
+          if-no-files-found: error
+
+  measure:
+    name: ${{ matrix.suite }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [aimed, aimed-load, natural-1, natural-2, natural-3, natural-4, natural-1-load, natural-2-load, natural-3-load, natural-4-load, busy]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: 'platform-tools emulator system-images;android-35;default;x86_64'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: measure-build
+          path: out
+      - run: chmod +x out/ashnazg
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Measure
+        env:
+          SOURCE_ROOT: ${{ github.workspace }}
+          APK_DIR: ${{ github.workspace }}/out
+          OUT_DIR: ${{ github.workspace }}/results
+          ASHNAZG_BIN: ${{ github.workspace }}/out/ashnazg
+        run: python3 measure/run.py "${{ matrix.suite }}"
+      - name: Summarize
+        if: always()
+        run: cat results/*.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: samples-${{ matrix.suite }}
+          path: results/
+          if-no-files-found: warn
