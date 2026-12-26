@@ -8,6 +8,8 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.Region;
+import android.graphics.RegionIterator;
 import android.graphics.Typeface;
 import android.content.Intent;
 import android.net.Uri;
@@ -808,7 +810,8 @@ final class UiController {
                 Rect bounds = stabilizeBounds(record, deadline, windowWait);
                 if (!SemanticPreInputRecovery.beforeDeadline(SystemClock.elapsedRealtime(), deadline))
                     throw new IllegalStateException("target preparation exceeded its two-second deadline before input");
-                return new PointerCoordinates(bounds.centerX(), bounds.centerY());
+                TapPoint point = tapPoint(record, bounds);
+                return new PointerCoordinates(point.x, point.y);
             } catch (SelectorResolver.SelectorException invalidated) {
                 if (!invalidated.preInputInvalidation) throw invalidated;
                 long now = SystemClock.elapsedRealtime();
@@ -824,6 +827,28 @@ final class UiController {
                             "stale target semantic identity or package changed before input");
             }
         }
+    }
+
+    /** Reported bounds can reach past the list around the target, or under the navigation bar or another window. */
+    private TapPoint tapPoint(Record record, Rect bounds) {
+        List<WindowGeometryStability.Bounds> clips = new ArrayList<>(), touchable = new ArrayList<>();
+        if (current != null) for (int id = record.parentId; id > 0; id = current.records.get(id - 1).parentId) {
+            Record parent = current.records.get(id - 1);
+            if (!parent.scrollable || !parent.node.refresh()) continue;
+            Rect clip = new Rect();
+            parent.node.getBoundsInScreen(clip);
+            clips.add(geometry(clip));
+        }
+        for (android.view.accessibility.AccessibilityWindowInfo window : automation.getWindows()) {
+            if (window.getId() == record.node.getWindowId()) {
+                Region region = new Region();
+                window.getRegionInScreen(region);
+                RegionIterator parts = new RegionIterator(region);
+                for (Rect part = new Rect(); parts.next(part); ) touchable.add(geometry(part));
+            }
+            window.recycle();
+        }
+        return TapPoint.choose(geometry(bounds), clips, touchable);
     }
 
     private Snapshot capturePointerSnapshot(long deadline) throws JSONException {

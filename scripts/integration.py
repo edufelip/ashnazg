@@ -879,6 +879,17 @@ def verify_framework_fixture(client: RpcClient, harness: DeviceHarness, package:
     return [f"{package}_semantic_id", f"{package}_tap_count", f"{package}_unicode_type_clear", f"{package}_screenshot"]
 
 
+def verify_taps_at_the_edge(client: RpcClient, harness: DeviceHarness) -> list[str]:
+    """The middle of a target can be hidden by the end of its list or by the navigation bar. The visible part must be hit."""
+    harness.launch_fixture("com.ashnazg.fixture.compose", ".EdgeActivity")
+    for target, done in (("edge-row-3", "Row 3 was tapped"), ("edge-bottom", "Bottom was tapped")):
+        reply = act(client, {"action": "tap", "target": {"testId": target}})
+        texts = [node.get("text") for node in reply["nodes"]]
+        if done not in texts:
+            raise IntegrationFailure(f"a tap on the partly hidden {target} missed it: {texts}")
+    return ["tap_partly_hidden_targets"]
+
+
 def prepare_native_fixture(client: RpcClient, harness: DeviceHarness) -> None:
     package = "dev.ashnazg.fixture"
     harness.adb_cmd("shell", "am", "force-stop", package)
@@ -1145,6 +1156,7 @@ def main() -> int:
                 rpc_passed.extend(verify_framework_fixture(
                     client, harness, "com.ashnazg.fixture.compose", "com.ashnazg.fixture.compose.MainActivity",
                     "compose-button", "Compose count: 0", "Compose count: 1", artifact_dir))
+                rpc_passed.extend(verify_taps_at_the_edge(client, harness))
                 rpc_passed.extend(verify_framework_fixture(
                     client, harness, "com.ashnazg.fixture.reactnative", "com.ashnazg.fixture.reactnative.MainActivity",
                     "rn-button", "React Native count: 0", "React Native count: 1", artifact_dir))
