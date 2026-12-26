@@ -83,6 +83,7 @@ final class UiController {
             lastAccessibilityEventAtMs.set(SystemClock.elapsedRealtime());
             accessibilityEventGeneration.incrementAndGet();
             int type = event.getEventType();
+            Bench.mark("ev:" + type);
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
                 windowEventGeneration.incrementAndGet();
             synchronized (accessibilityEventMonitor) { accessibilityEventMonitor.notifyAll(); }
@@ -220,6 +221,7 @@ final class UiController {
         String action = stringParam(params, "action", "");
         if (!List.of("tap", "long_press", "type", "clear", "scroll_to", "back", "deep_link").contains(action))
             throw new IllegalArgumentException("unsupported action");
+        Bench.mark("act"); Bench.upCalledAtMs = 0; Bench.swipeEndedAtMs = 0;
         boolean traceRequested = booleanParam(params, "trace", false);
         UiExpectation expectation = params.has("expect") ? UiExpectation.parse(params.optJSONObject("expect")) : null;
         PhaseTrace trace = traceRequested ? new PhaseTrace(SystemClock::elapsedRealtimeNanos) : null;
@@ -271,7 +273,7 @@ final class UiController {
                             PointerCoordinates pointer = preparePointerInput(selected, target, pointerDeadline);
                             geometryPhase.close();
                             PhaseTrace.Scope dispatchPhase = beginPhase(trace, "dispatch");
-                            outcome = progress.attempt(() -> injectTap(pointer.x, pointer.y, "long_press".equals(action) ? 800 : 80));
+                            outcome = progress.attempt(() -> injectTap(pointer.x, pointer.y, "long_press".equals(action) ? Bench.longHold : Bench.hold));
                             dispatchPhase.close();
                         }
                     } else {
@@ -301,7 +303,7 @@ final class UiController {
                             display.observe(scroll);
                             outcome = DispatchOutcome.combine(outcome, scroll);
                             acted = true;
-                            settle();
+                            settle(); Bench.mark("swipe.settled");
                         }
                     }
                     geometryPhase.close();
@@ -344,9 +346,13 @@ final class UiController {
         } finally { geometryPhase.close(); }
         if (navigationDeadline[0] == 0 && !"scroll_to".equals(action)) display.observe(outcome);
         long actionCompletedAtMs = SystemClock.elapsedRealtime();
+        Bench.mark("acted");
+        if (Bench.on(Bench.QUIET_FROM_UP) && Bench.upCalledAtMs != 0) actionCompletedAtMs = Bench.upCalledAtMs;
+        if (Bench.on(Bench.SCROLL_QUIET) && Bench.swipeEndedAtMs != 0) actionCompletedAtMs = Bench.swipeEndedAtMs;
         long quietDeadline = navigationDeadline[0] == 0 ? actionCompletedAtMs + 2000 : navigationDeadline[0];
         PhaseTrace.Scope postPhase = beginPhase(trace, "postcondition");
         boolean quiet = !acted || awaitQuietWindow(actionCompletedAtMs, quietDeadline);
+        Bench.mark("quiet.end");
         boolean settled = !acted || (NavigationBarrier.settled(navigationObserved, true) &&
                 NavigationBarrier.afterMutation(mutationObserved, true) && quiet);
         Snapshot freshSnapshot;
@@ -886,27 +892,42 @@ final class UiController {
             case "right": fromX = bounds.left + bounds.width() * .2f; toX = bounds.left + bounds.width() * .8f; break;
         }
         long downTime = SystemClock.uptimeMillis();
+        Bench.mark("swipe.down");
         DispatchOutcome outcome = injectMotion(downTime, downTime, MotionEvent.ACTION_DOWN, fromX, fromY);
+        Bench.mark("swipe.down.done");
+        boolean paced = Bench.on(Bench.SWIPE_PACE) || Bench.on(Bench.SWIPE_STOP);
         for (int i = 1; i <= 12; i++) {
             float fraction = i / 12f;
             long eventTime = downTime + i * 25L;
+            if (paced) SystemClock.sleep(Math.max(0, eventTime - SystemClock.uptimeMillis()));
             outcome = DispatchOutcome.combine(outcome, injectMotion(downTime, eventTime, MotionEvent.ACTION_MOVE, fromX + (toX - fromX) * fraction, fromY + (toY - fromY) * fraction));
-            SystemClock.sleep(25);
+            if (!paced) SystemClock.sleep(25);
         }
-        return DispatchOutcome.combine(outcome, injectMotion(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, toX, toY));
+        // 50 ms at rest, so the lift is not a fling (Android treats a pointer as stopped after 40 ms).
+        if (paced) SystemClock.sleep(Bench.on(Bench.SWIPE_STOP) ? 50 : 8);
+        Bench.mark("swipe.up");
+        outcome = DispatchOutcome.combine(outcome, injectMotion(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, toX, toY));
+        Bench.mark("swipe.up.done"); Bench.swipeEndedAtMs = SystemClock.elapsedRealtime();
+        return outcome;
     }
 
     private DispatchOutcome injectTap(float x, float y, long durationMs) {
         long downTime = SystemClock.uptimeMillis();
+        Bench.mark("down");
         DispatchOutcome outcome = injectMotion(downTime, downTime, MotionEvent.ACTION_DOWN, x, y);
-        SystemClock.sleep(durationMs);
-        return DispatchOutcome.combine(outcome, injectMotion(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y));
+        Bench.mark("down.done");
+        SystemClock.sleep(Bench.on(Bench.PACE) ? Math.max(0, downTime + durationMs - SystemClock.uptimeMillis()) : durationMs);
+        Bench.mark("up"); Bench.upCalledAtMs = SystemClock.elapsedRealtime();
+        outcome = DispatchOutcome.combine(outcome, injectMotion(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y));
+        Bench.mark("up.done");
+        return outcome;
     }
     private DispatchOutcome injectMotion(long downTime, long eventTime, int action, float x, float y) {
         MotionEvent event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0);
         try {
             event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-            boolean accepted = automation.injectInputEvent(event, true);
+            boolean accepted = automation.injectInputEvent(event, !(action == MotionEvent.ACTION_DOWN && Bench.on(Bench.ASYNC_DOWN)
+                    || action == MotionEvent.ACTION_UP && Bench.on(Bench.ASYNC_UP)));
             return DispatchOutcome.fromInjection(accepted);
         } finally {
             event.recycle();
@@ -931,6 +952,7 @@ final class UiController {
                 Math.max(0, deadline - started), lastReadyWindowId, lastReadyWindowGeneration,
                 lastReadyWindowBounds);
         while (SystemClock.elapsedRealtime() < deadline) {
+            Bench.mark("geo");
             long generationBefore = windowEventGeneration.get();
             automation.clearCache();
             Rect nodeScreen = refreshRecord(record);
@@ -960,9 +982,11 @@ final class UiController {
                 lastReadyWindowId = window.id;
                 lastReadyWindowGeneration = generationAfter;
                 lastReadyWindowBounds = window.bounds;
+                Bench.mark("geo.ready");
                 return new Rect(nodeScreen);
             }
-            SystemClock.sleep(16);
+            long untilReady = stability.remainingMs(SystemClock.elapsedRealtime() - started);
+            SystemClock.sleep(Bench.on(Bench.PRECISE) && untilReady >= 0 ? Math.min(16, Math.max(1, untilReady)) : 16);
         }
         throw new IllegalStateException("target window geometry did not become stable and active/focused within 2 seconds");
     }
@@ -1029,14 +1053,20 @@ final class UiController {
             return false;
 
         // Invoke once. Accessibility events only wake the postcondition sampler.
+        Bench.mark("nav");
         action.run();
+        Bench.mark("nav.dispatched");
         NavigationPostcondition postcondition = new NavigationPostcondition(before);
         while (SystemClock.elapsedRealtime() < deadline) {
             NavigationPostcondition.State candidate = navigationState();
             long now = SystemClock.elapsedRealtime();
-            if (postcondition.observe(candidate, now, deadline)) return true;
+            boolean reached = postcondition.observe(candidate, now, deadline);
+            long untilStable = postcondition.remainingMs(now);
+            Bench.mark("nav.sample:" + (candidate == null ? "null" : !candidate.coherent ? "moving" : !candidate.rootReady() ? "unready" : untilStable < 0 ? "same" : untilStable == NavigationPostcondition.STABLE_MS ? "new" : "stable"));
+            if (reached) return true;
             if (now >= deadline) return false;
-            waitForNavigationSample(deadline);
+            waitForNavigationSample(Bench.on(Bench.PRECISE) && untilStable > 0 && untilStable < 50
+                    ? Math.min(deadline, now + untilStable) : deadline);
         }
         return false;
     }

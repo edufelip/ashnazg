@@ -1,0 +1,119 @@
+name: Measure UI actions
+
+on:
+  push:
+    branches: [10wh/measure-actions]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-actions
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        part: [host, agent, fixtures]
+    name: build ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        if: matrix.part != 'host'
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: matrix.part == 'fixtures'
+        with:
+          node-version: '24.15.0'
+          cache: npm
+          cache-dependency-path: fixtures/reactnative/package-lock.json
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        if: matrix.part != 'host'
+        with:
+          packages: ${{ matrix.part == 'fixtures' && 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006 cmake;3.22.1' || 'platform-tools platforms;android-35 build-tools;35.0.0' }}
+      - run: mkdir -p out
+      - if: matrix.part == 'host'
+        run: |
+          cargo build --release --locked --bin ashnazg
+          cp target/release/ashnazg out/ashnazg
+      - if: matrix.part == 'agent'
+        run: |
+          set -eu
+          python3 scripts/ci_gradle.py --workdir agent-android -- :agent:assembleDebug :probe:assembleDebug
+          cp agent-android/agent/build/outputs/apk/debug/agent-debug.apk out/agent.apk
+          cp measure/probe/build/outputs/apk/debug/probe-debug.apk out/probe.apk
+          python3 scripts/ci_gradle.py --workdir agent-android -- -Pdbg=true :agent:assembleDebug
+          cp agent-android/agent/build/outputs/apk/debug/agent-debug.apk out/agent-debuggable.apk
+          aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          "$aapt2" dump badging out/agent-debuggable.apk | grep -q application-debuggable
+          if "$aapt2" dump badging out/agent.apk | grep -q application-debuggable; then exit 1; fi
+          sha256sum out/*.apk | python3 -c 'import json,os,sys; print(json.dumps({"base": "19beea3", "commit": os.environ["GITHUB_SHA"], "sha256": dict(reversed(l.split()) for l in sys.stdin)}))' > out/build.json
+      - if: matrix.part == 'fixtures'
+        run: |
+          set -eu
+          (cd fixtures/reactnative && npm ci --no-audit --no-fund)
+          python3 scripts/ci_gradle.py --workdir fixtures -- -PreactNativeArchitectures=x86_64 :compose:assembleDebug :reactnative:assembleDebug
+          cp fixtures/compose/build/outputs/apk/debug/compose-debug.apk out/compose.apk
+          cp fixtures/reactnative/build/outputs/apk/debug/reactnative-debug.apk out/reactnative.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: measure-build-${{ matrix.part }}
+          path: out/
+          if-no-files-found: error
+
+  measure:
+    name: ${{ matrix.suite }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [native-idle, native-load, compose-idle, compose-load, rn-idle, rn-load, debuggable, flow]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: 'platform-tools emulator system-images;android-35;default;x86_64'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: measure-build-*
+          merge-multiple: true
+          path: out
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Measure
+        env:
+          SOURCE_ROOT: ${{ github.workspace }}
+          APK_DIR: ${{ github.workspace }}/out
+          OUT_DIR: ${{ github.workspace }}/results
+          ASHNAZG_BIN: ${{ github.workspace }}/out/ashnazg
+        run: |
+          chmod +x out/ashnazg
+          python3 measure/run.py "${{ matrix.suite }}"
+      - name: Summarize
+        if: always()
+        run: cat results/*.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: samples-${{ matrix.suite }}
+          path: results/
+          if-no-files-found: warn

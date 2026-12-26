@@ -138,6 +138,13 @@ final class RpcServer implements Closeable {
     private JSONObject invoke(String method, JSONObject params, DispatchProgress progress) throws Exception {
         switch (method) {
             case "ping": return new JSONObject().put("version", "0.1.0").put("apiLevel", Build.VERSION.SDK_INT);
+            case "bench": {
+                JSONObject drained = Bench.drain();
+                Bench.flags = params.optInt("flags", Bench.flags);
+                Bench.hold = params.optInt("hold", Bench.hold);
+                Bench.longHold = params.optInt("longHold", Bench.longHold);
+                return drained;
+            }
             case "scope_foreground": return ui.scopeForeground(params);
             case "scoped_ui_snapshot": return ui.scopedSnapshot(params);
             case "scoped_ui_act": return ui.scopedAct(params, progress);

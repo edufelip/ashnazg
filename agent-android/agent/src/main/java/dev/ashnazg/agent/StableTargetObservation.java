@@ -83,6 +83,12 @@ final class StableTargetObservation {
                 ? Decision.READY : Decision.WAIT;
     }
 
+    /** Time until the current observation can become ready, or -1 when there is none. */
+    long remainingMs(long elapsedMs) {
+        if (lastNode == null) return -1;
+        return Math.max(0, (changedWindow ? CHANGED_WINDOW_MS : STEADY_WINDOW_MS) - (elapsedMs - stableSince));
+    }
+
     void resetAfterMissingWindow() { reset(); }
 
     private void reset() {

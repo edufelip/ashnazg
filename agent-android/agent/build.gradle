@@ -3,8 +3,9 @@ plugins { id 'com.android.application' }
 android {
     namespace 'dev.ashnazg.agent'
     compileSdk 35
-    defaultConfig { applicationId 'dev.ashnazg.agent'; minSdk 34; targetSdk 35; testInstrumentationRunner 'android.test.InstrumentationTestRunner' }
+    defaultConfig { applicationId 'dev.ashnazg.agentx'; minSdk 34; targetSdk 35; testInstrumentationRunner 'android.test.InstrumentationTestRunner' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    buildTypes { debug { debuggable providers.gradleProperty('dbg').orNull == 'true' } }
     testOptions { unitTests.returnDefaultValues = true }
 }
 
