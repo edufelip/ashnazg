@@ -8,6 +8,7 @@ import io
 import json
 from pathlib import Path
 import sys
+import time
 import unittest
 
 from scripts.workflows import devicepack
@@ -85,6 +86,32 @@ class WorkflowDevicepackTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             devicepack.IOSAdapter.command_for(bridge=[], udid="UDID", app_id="com.example.app")
 
+    def test_receipts_redact_bearer_values_and_bind_foreground_identity(self):
+        value = devicepack._safe({
+            "model": "Bearer CANARY123",
+            "message": "Authorization: Bearer CANARY123",
+            "nested": {"authorization": "Bearer CANARY123"},
+        })
+        self.assertNotIn("CANARY123", json.dumps(value))
+        task = devicepack._TASK_BY_ID["android.counter.increment-once"]
+        self.assertFalse(devicepack._identity_matches(task, {
+            "platform": "android", "app_id": task.app_id, "serial": "emulator-5554",
+            "foreground_app_id": "com.other.app", "evidence_source": "adb_mcp",
+        }))
+
+    def test_ios_bridge_must_attest_bundle_and_simulator(self):
+        adapter = devicepack.IOSAdapter(
+            bridge=["bridge"], udid="UDID", app_id="com.example.app", execute=True,
+        )
+        with self.assertRaisesRegex(RuntimeError, "did not attest"):
+            adapter._bridge_identity({"nodes": []})
+        with self.assertRaisesRegex(RuntimeError, "does not match"):
+            adapter._bridge_identity({"identity": {"bundle_id": "com.other.app", "udid": "UDID"}})
+        self.assertEqual(
+            adapter._bridge_identity({"identity": {"bundle_id": "com.example.app", "udid": "UDID"}}),
+            ("com.example.app", "UDID"),
+        )
+
     def test_public_agent_message_hides_effect_and_reset_expectations(self):
         task = devicepack._TASK_BY_ID["android.counter.increment-once"]
         message = devicepack._public_task(task, 11, 10_000)
@@ -94,6 +121,18 @@ class WorkflowDevicepackTest(unittest.TestCase):
         self.assertNotIn('"clean"', encoded)
         self.assertEqual(message["type"], "task")
         self.assertEqual(message["task"]["platform"], "android")
+
+    def test_adapter_source_cannot_disagree_with_run_or_reset(self):
+        evidence = devicepack.run_synthetic(tasks=["android.counter.increment-once"])
+        mislabeled = copy.deepcopy(evidence)
+        mislabeled["adapter"]["evidence_source"] = "adb_mcp"
+        with self.assertRaises(ValueError):
+            devicepack.score(mislabeled)
+        row = evidence["trials"][0]
+        for target in (row["identity"], row["reset"]["identity"]):
+            target["evidence_source"] = "adb_mcp"
+        with self.assertRaises(ValueError):
+            devicepack.score(evidence)
 
     def test_score_rejects_duplicate_or_missing_trials(self):
         evidence = devicepack.run_synthetic(tasks=["android.counter.increment-once"], seed=7)
@@ -116,6 +155,46 @@ class WorkflowDevicepackTest(unittest.TestCase):
         evidence["trials"][0]["privacy_ok"] = False
         report = devicepack.score(evidence)
         self.assertEqual(report["trials"][0]["reason"], "privacy_violation")
+
+    def test_score_requires_digest_and_call_observation_provenance(self):
+        evidence = devicepack.run_synthetic(tasks=["android.counter.increment-once"], seed=7)
+        broken = copy.deepcopy(evidence)
+        broken["trials"][0]["observations"][0]["snapshot_sha256"] = None
+        self.assertEqual(devicepack.score(broken)["agents"][0]["passes"], 0)
+
+        broken = copy.deepcopy(evidence)
+        broken["trials"][0]["observations"].clear()
+        self.assertEqual(devicepack.score(broken)["trials"][0]["reason"], "missing_observation")
+
+        broken = copy.deepcopy(evidence)
+        broken["trials"][0]["calls"][0].pop("result_sha256")
+        self.assertEqual(devicepack.score(broken)["trials"][0]["reason"], "observation_provenance")
+
+        broken = copy.deepcopy(evidence)
+        broken["cleanup_verified"] = False
+        self.assertEqual(devicepack.score(broken)["trials"][0]["reason"], "cleanup_failed")
+
+    def test_identity_validation_ignores_navigation_metadata_but_rejects_malformed_calls(self):
+        evidence = devicepack.run_synthetic(tasks=["android.counter.increment-once"], seed=7)
+        row = evidence["trials"][0]
+        row["reset"]["identity"]["foreground_activity"] = ".MainActivity"
+        row["identity"]["foreground_activity"] = ".DetailActivity"
+        self.assertEqual(devicepack.score(evidence)["agents"][0]["passes"], 1)
+
+        broken = devicepack.run_synthetic(tasks=["android.counter.increment-once"], seed=7)
+        broken["trials"][0]["calls"].append("malformed")
+        with self.assertRaises(ValueError):
+            devicepack.score(broken)
+
+    def test_agent_send_is_bounded_when_child_stops_reading(self):
+        session = devicepack._ProcessSession([sys.executable, "-c", "import time; time.sleep(5)"])
+        started = time.monotonic()
+        try:
+            with self.assertRaises(TimeoutError):
+                session.send({"payload": "x" * (2 * 1024 * 1024)}, timeout=0.2)
+        finally:
+            session.close()
+        self.assertLess(time.monotonic() - started, 1.5)
 
     def test_main_list_has_stable_catalog_digest(self):
         output = io.StringIO()

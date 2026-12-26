@@ -481,6 +481,7 @@ def _safe_command_result(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, Mapping):
         return {"status": "inconclusive", "reason": "invalid_adapter_result"}
     allowed = {"status", "reason", "returncode", "output_tail", "source_revision", "fixture_digest",
+               "fixture_digest_before", "fixture_digest_after", "fixture_changed",
                "capability", "assertion", "seed", "artifact_id", "artifact_sha256", "duration_ms",
                "process_group_stopped"}
     result: dict[str, Any] = {}
@@ -491,7 +492,8 @@ def _safe_command_result(raw: Any) -> dict[str, Any]:
                 value = withhold_lines(str(value))[-MAX_OUTPUT_TAIL:]
             elif key == "status" and isinstance(value, bool):
                 value = "passed" if value else "failed"
-            elif key in {"status", "reason", "source_revision", "fixture_digest", "capability", "assertion", "seed", "artifact_id", "artifact_sha256"}:
+            elif key in {"status", "reason", "source_revision", "fixture_digest", "fixture_digest_before",
+                         "fixture_digest_after", "capability", "assertion", "seed", "artifact_id", "artifact_sha256"}:
                 if value is not None:
                     value = _safe_text(value, f"adapter.{key}", max_length=512)
             result[key] = value
@@ -633,15 +635,33 @@ class LocalGitAdapter:
         return env
 
     def build(self, handle: _LocalHandle, command: dict[str, Any], revision: str) -> dict[str, Any]:
+        before = self._fixture_digest(handle.path)
+        if before != handle.fixture_digest:
+            return {"status": "inconclusive", "reason": "fixture_changed", "source_revision": revision,
+                    "fixture_digest": before, "fixture_digest_before": before,
+                    "fixture_digest_after": before, "fixture_changed": True}
         result = _execute(_render_argv(command, revision=revision, checkout=handle.path, fixture=self.request.get("fixture")),
                           cwd=handle.path, timeout=command["timeout_seconds"], env=self._command_env(handle, command))
-        result.update(source_revision=revision, fixture_digest=handle.fixture_digest)
+        after = self._fixture_digest(handle.path)
+        result.update(source_revision=revision, fixture_digest=after,
+                      fixture_digest_before=before, fixture_digest_after=after)
+        if after != before:
+            result.update(status="inconclusive", reason="fixture_changed", fixture_changed=True)
         return result
 
     def check(self, handle: _LocalHandle, command: dict[str, Any], revision: str, attempt: int) -> dict[str, Any]:
+        before = self._fixture_digest(handle.path)
+        if before != handle.fixture_digest:
+            return {"status": "inconclusive", "reason": "fixture_changed", "source_revision": revision,
+                    "fixture_digest": before, "fixture_digest_before": before,
+                    "fixture_digest_after": before, "fixture_changed": True}
         result = _execute(_render_argv(command, revision=revision, checkout=handle.path, fixture=self.request.get("fixture")),
                           cwd=handle.path, timeout=command["timeout_seconds"], env=self._command_env(handle, command))
-        result.update(source_revision=revision, fixture_digest=handle.fixture_digest)
+        after = self._fixture_digest(handle.path)
+        result.update(source_revision=revision, fixture_digest=after,
+                      fixture_digest_before=before, fixture_digest_after=after)
+        if after != before:
+            result.update(status="inconclusive", reason="fixture_changed", fixture_changed=True)
         return result
 
     def cleanup(self, handle: Any) -> bool:
@@ -768,6 +788,9 @@ def _evaluate_revision(adapter: Any, config: dict[str, Any], revision: str, inde
             checks.append(_safe_command_result(check(handle, config.get("check"), revision, attempt)))
         evidence["checks"] = checks
         check_states = [_status(item) for item in checks]
+        if any(item.get("fixture_changed") is True for item in checks):
+            evidence["reason"] = "fixture_changed"
+            return evidence, observed_fixture
         expected_provenance = {**config.get("provenance", {})}
         for key in ("fixture_digest", "capability", "assertion", "seed"):
             if artifact_row.get(key) is not None:

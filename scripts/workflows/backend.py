@@ -54,7 +54,7 @@ _SECRET_KEYS = frozenset({
 })
 _SECRET_TEXT = re.compile(
     r"(?i)\b(?:password|passwd|passphrase|secret|authorization|bearer|api[-_]?key)\b"
-    r"\s*(?:=|:)\s*\S"
+    r"(?:\s*(?:=|:)\s*|\s+)\S"
 )
 
 
@@ -626,7 +626,10 @@ class _ReplayTransport:
             raise ReplayMismatch("recording_exhausted")
         expected = self.rows[self.index]
         actual_request = _request_row(method, path, headers, body)
-        if actual_request != expected["request"]:
+        # Python considers ``False == 0`` and ``True == 1``.  A replay must
+        # preserve the fixture's JSON types as well as their values, because
+        # those types can change server behavior (for example revision 0).
+        if _json_bytes(actual_request) != _json_bytes(expected["request"]):
             raise ReplayMismatch("request_diverged")
         self.index += 1
         response = expected["response"]
@@ -701,6 +704,12 @@ def run(request: Mapping[str, Any], adapter: BackendAdapter | None = None) -> di
     """Run one isolated record or replay job and return a sanitized receipt."""
 
     parsed = _parse_request(request)
+    if adapter is not None and parsed["upstream"] is not None:
+        raise BackendError("conflicting_record_transports")
+    if parsed["mode"] == "replay" and adapter is not None:
+        # Replay is evidence from the recording only.  An injected adapter
+        # must never get a chance to execute an unrecorded request.
+        raise BackendError("replay_adapter_rejected")
     clock = FixtureClock(parsed["clock"]["start"])
     state = _StateModel(parsed["initial_state"])
     mode = parsed["mode"]
@@ -764,7 +773,7 @@ def run(request: Mapping[str, Any], adapter: BackendAdapter | None = None) -> di
             # The owned HTTP fixture already mutates ``state``.  Replay has
             # no service, so apply successful writes to the local model there
             # to prove that the final state is identical.
-            if mode == "replay" or (fixture is None and adapter is not None):
+            if fixture is None:
                 state.apply(method, path, body, response)
             event_reason = reason or _reason_for_response(response, operation.get("fault"))
             events.append({"seq": index, "logical_time": clock.now(), "method": method,
@@ -787,14 +796,19 @@ def run(request: Mapping[str, Any], adapter: BackendAdapter | None = None) -> di
         try:
             if fixture is not None:
                 cleanup_verified = fixture.close()
+        except Exception:
+            cleanup_verified = False
+        try:
             if adapter is not None and callable(getattr(adapter, "reset", None)):
-                result = adapter.reset()
-                if result is False:
-                    reset_verified = False
+                reset_verified = adapter.reset() is not False
+        except Exception:
+            reset_verified = False
+        try:
             if adapter is not None and callable(getattr(adapter, "close", None)):
-                result = adapter.close()
-                if result is False:
-                    cleanup_verified = False
+                cleanup_verified = adapter.close() is not False
+        except Exception:
+            cleanup_verified = False
+        try:
             state.reset()
             reset_verified = reset_verified is not False and state.snapshot() == {
                 "revision": 0, "values": copy.deepcopy(parsed["initial_state"])
@@ -806,8 +820,17 @@ def run(request: Mapping[str, Any], adapter: BackendAdapter | None = None) -> di
     final_state = final_state or {"revision": 0, "values": copy.deepcopy(parsed["initial_state"])}
     if not cleanup_verified and reason is None:
         reason = "cleanup_failed"
-    status = "passed" if reason is None and cleanup_verified else "failed"
-    live_execution = "replayed" if mode == "replay" else "injected_adapter" if adapter is not None else "loopback_fixture"
+    if not reset_verified and reason is None:
+        reason = "reset_failed"
+    status = "passed" if reason is None and cleanup_verified and reset_verified else "failed"
+    if mode == "replay":
+        live_execution = "replayed"
+    elif adapter is not None:
+        live_execution = "injected_adapter"
+    elif parsed["upstream"] is not None:
+        live_execution = "loopback_upstream"
+    else:
+        live_execution = "loopback_fixture"
     clock_snapshot = clock.snapshot()
     return {
         "schema": SCHEMA_VERSION,
@@ -822,6 +845,8 @@ def run(request: Mapping[str, Any], adapter: BackendAdapter | None = None) -> di
         "external_calls": 0,
         "network_calls": 0,
         "reset_verified": reset_verified,
+        "reset_scope": "owned_fixture" if fixture else "local_state_model",
+        "upstream_reset_verified": None,
         "cleanup_verified": cleanup_verified,
         "clock": {"start": parsed["clock"]["start"], "now": clock_snapshot["now"],
                   "advances": clock_snapshot["advances"]},

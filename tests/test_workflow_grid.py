@@ -132,6 +132,34 @@ class GridContractTests(unittest.TestCase):
             self.assertEqual(report["evidence_scope"], "host_simulation")
             self.assertEqual(report["configured_evidence_scopes"], ["device"])
 
+    def test_one_workspace_has_one_scheduler_and_no_concurrent_recovery(self):
+        with _tmpdir() as tmp:
+            root = Path(tmp)
+            with grid.GridScheduler([_host()], workspace=root):
+                with self.assertRaises(grid.GridError):
+                    grid.GridScheduler([_host()], workspace=root)
+                with self.assertRaises(grid.GridError):
+                    grid.recover(root)
+            with grid.GridScheduler([_host()], workspace=root) as replacement:
+                self.assertTrue(replacement.close())
+
+    def test_corrupt_recovery_path_preserves_unrelated_files_and_lease(self):
+        with _tmpdir() as tmp:
+            root = Path(tmp)
+            unrelated = root / "backup"
+            unrelated.mkdir()
+            sentinel = unrelated / "keep"
+            sentinel.write_text("mine")
+            manager = grid.LeaseManager(root)
+            lease = manager.acquire(session_id="dead", host_id="linux")
+            manager.update_runtime(lease, runner="local", workspace=unrelated)
+            record = grid._read_record(lease.marker)
+            record.update(owner_pid=1000000000, process_pid=1000000001)
+            grid._safe_record(lease.marker, record)
+            self.assertEqual(grid.recover(root)["uncertain"], 1)
+            self.assertEqual(sentinel.read_text(), "mine")
+            self.assertTrue(lease.marker.exists())
+
     def test_fencing_tamper_blocks_release(self):
         with _tmpdir() as tmp:
             manager = grid.LeaseManager(Path(tmp))
@@ -159,13 +187,18 @@ class GridContractTests(unittest.TestCase):
             root = Path(tmp)
             manager = grid.LeaseManager(root)
             local = manager.acquire(session_id="dead-local", host_id="linux")
-            local_workspace = root / "sessions" / "dead-local"
+            local_workspace = root / "sessions" / f"dead-local-{local.fencing_token}"
             (root / "sessions").mkdir(mode=0o700)
             local_workspace.mkdir(mode=0o700)
             manager.update_runtime(local, runner="local", workspace=local_workspace)
             local_record = grid._read_record(local.marker)
-            local_record.update({"owner_pid": 0, "owner_start": None, "process_pid": 0, "process_start": None})
+            local_record.update(owner_pid=1000000000, owner_start=None, process_pid=1000000001, process_start=None)
             grid._safe_record(local.marker, local_record)
+            session = {**local_record, "state": "running"}
+            grid._safe_record(local_workspace / "session.json", {**session, "process_pid": 1000000002})
+            self.assertEqual(grid.recover(root)["uncertain"], 1)
+            self.assertTrue(local.marker.exists())
+            grid._safe_record(local_workspace / "session.json", session)
 
             remote = manager.acquire(session_id="dead-remote", host_id="linux")
             manager.update_runtime(remote, runner="ssh")
@@ -205,6 +238,23 @@ class GridContractTests(unittest.TestCase):
                 report = scheduler.run([request])
             self.assertEqual(report["status"], "blocked")
             self.assertIn("build", report["results"][0]["error_code"])
+
+    def test_ssh_uncertain_exit_retains_host_even_after_local_client_closes(self):
+        for script in ("exit 255", "kill -TERM $$", "exec sleep 10"):
+            with self.subTest(script=script), _tmpdir() as tmp:
+                root = Path(tmp)
+                client = root / "fake-ssh"
+                client.write_text("#!/bin/sh\n" + script + "\n")
+                client.chmod(0o700)
+                host = grid.HostSpec("remote", "linux_android", ("android",), runner="ssh",
+                                     endpoint="lab.example.invalid", trusted=True)
+                runner = grid.SSHStdioRunner(host.endpoint, ssh_binary=str(client))
+                with grid.GridScheduler([host], workspace=root, runners={"remote": runner}) as scheduler:
+                    result = scheduler.run([_request("lost", timeout=0.2)])
+                    self.assertFalse(result["cleanup"])
+                    self.assertEqual(result["quarantined_hosts"], ["remote"])
+                    self.assertEqual(scheduler.run([_request("next")])["status"], "blocked")
+                self.assertEqual(grid.recover(root)["preserved"], 1)
 
     def test_ssh_command_is_explicit_and_shell_argument_safe(self):
         runner = grid.SSHStdioRunner("builder@example.invalid")
@@ -329,8 +379,11 @@ class GridContractTests(unittest.TestCase):
                 })
                 grid._safe_record(marker, record)
                 recovered = scheduler.recover()
-                self.assertEqual(recovered["removed"], 1)
-                self.assertTrue(scheduler.close())
+                self.assertEqual(recovered["uncertain"], 1)
+                self.assertTrue(marker.exists())
+                self.assertFalse(scheduler.close())
+            with grid.GridScheduler([_host()], workspace=root) as reopened:
+                self.assertEqual(reopened.run([_request("still-held")])["status"], "blocked")
 
 
 if __name__ == "__main__":

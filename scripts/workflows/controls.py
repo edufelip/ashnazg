@@ -580,6 +580,14 @@ def evaluate_repair(snapshot: Mapping[str, Any], request: Mapping[str, Any] | No
     original = _object(snapshot, "snapshot")
     supplied = _object(request, "request") if request is not None else {}
     guard = _snapshot_guard(original)
+    expected = _snapshot_build(supplied)
+    actual = _snapshot_build(original)
+    if any(actual.get(key) != value for key, value in expected.items() if key != "digest"):
+        guard = "stale_build"
+    snapshot_id = _text(_first(original, "snapshotId", "snapshot_id"))
+    for key in ("snapshotId", "snapshot_id"):
+        if key in supplied and (not snapshot_id or _text(supplied[key]) != snapshot_id):
+            guard = "stale_snapshot"
     if guard:
         return {
             "schema": SCHEMA_VERSION, "kind": "selector_repair", "status": "stale_build" if guard == "stale_build" else "blocked",
@@ -639,9 +647,16 @@ def evaluate_repair(snapshot: Mapping[str, Any], request: Mapping[str, Any] | No
     margin = top - second if candidates else 0.0
     # A tie is intentionally wider than floating-point equality so tiny visual
     # differences cannot silently choose one row after a redesign.
-    ambiguous = len(considered) != 1 or margin < 0.12
+    # A selector addresses every matching node, including weak semantic matches.
+    best = considered[0][0] if considered else {}
+    replacement_id = _node_id(best)
+    unique = bool(replacement_id) and sum(_node_id(node) == replacement_id for node in visible) == 1
+    ambiguous = len(considered) != 1 or margin < 0.12 or not unique
+    disabled = best.get("enabled") is False and (
+        operation in CONSEQUENTIAL_OPERATIONS or operation in {"assert_enabled", "focus"}
+    )
     confident = top >= 0.82 and margin >= 0.12
-    auto = bool(considered and confident and not ambiguous and low_risk)
+    auto = bool(considered and confident and not ambiguous and not disabled and low_risk)
     if auto:
         status, decision, requires_review = "auto_recovered", "auto_recover", False
         reason = "one_confident_low_risk_candidate"
@@ -651,13 +666,16 @@ def evaluate_repair(snapshot: Mapping[str, Any], request: Mapping[str, Any] | No
     elif ambiguous:
         status, decision, requires_review = "review", "review", True
         reason = "ambiguous_candidates"
+    elif disabled:
+        status, decision, requires_review = "review", "review", True
+        reason = "disabled_candidate"
     elif not low_risk:
         status, decision, requires_review = "review", "review", True
         reason = "consequential_operation"
     else:
         status, decision, requires_review = "review", "review", True
         reason = "candidate_below_confidence_threshold"
-    proposed = alternatives[0]["selector"] if alternatives and (confident or len(considered) == 1) else None
+    proposed = alternatives[0]["selector"] if not ambiguous and not disabled else None
     return {
         "schema": SCHEMA_VERSION, "kind": "selector_repair", "status": status, "decision": decision,
         "reason": reason, "auto_applied": auto, "requires_review": requires_review,
@@ -907,9 +925,10 @@ def build_source_index(repo: str | Path, *, build_digest: str | None = None) -> 
         rows = _entries_from_payload(payload, repo=root)
         if rows:
             instrumentation.extend(rows)
-            for key in ("build_digest", "bundle_digest", "source_sha256", "manifest_sha256"):
-                if _text(payload.get(key)):
-                    metadata[key] = _text(payload[key])
+            for key, value in _index_build(payload).items():
+                if key in metadata and metadata[key].casefold() != value.casefold():
+                    raise ControlsError("conflicting instrumentation identities")
+                metadata[key] = value
     scanned: list[dict[str, Any]] = []
     commit_cache: dict[str, list[dict[str, str]]] = {}
     for source in _walk_source_files(root):
@@ -946,14 +965,17 @@ def build_source_index(repo: str | Path, *, build_digest: str | None = None) -> 
     for key, value in metadata.items():
         index[key] = value
     if build_digest:
-        index["build_digest"] = build_digest
+        if index.get("build_digest", build_digest).casefold() != build_digest.casefold():
+            raise ControlsError("requested build differs from instrumentation")
+        index.setdefault("build_digest", build_digest)
     index["index_sha256"] = _sha256(index)
     return index
 
 
 def _index_build(index: Mapping[str, Any]) -> dict[str, str]:
-    result = {key: _text(index.get(key)) for key in ("build_digest", "bundle_digest", "source_sha256", "manifest_sha256")
-              if _text(index.get(key))}
+    build = _snapshot_build(index)
+    result = {key: build[key] for key in ("build_digest", "bundle_digest", "source_sha256", "manifest_sha256")
+              if key in build}
     if "build_digest" not in result and _text(index.get("digest")):
         result["build_digest"] = _text(index.get("digest")) or ""
     return result
@@ -1040,7 +1062,7 @@ def evaluate_locate(snapshot: Mapping[str, Any], index: Mapping[str, Any] | None
         if root is None:
             base.update({"status": "blocked", "reason": "missing_source_index", "location": None, "candidates": []})
             return base
-        index = build_source_index(root, build_digest=_snapshot_build(original).get("build_digest"))
+        index = build_source_index(root)
     checked = _object(index, "source index")
     entries = _entries_from_payload(checked, repo=root)
     checked = dict(checked)
@@ -1198,7 +1220,7 @@ def main(argv: list[str] | None = None) -> int:
             if parsed.write_index:
                 if repo is None:
                     raise ControlsError("--write-index requires --repo")
-                generated = build_source_index(repo, build_digest=_snapshot_build(snapshot).get("build_digest"))
+                generated = build_source_index(repo)
                 _write_new_json(parsed.write_index, generated)
                 if source_index is None:
                     source_index = generated

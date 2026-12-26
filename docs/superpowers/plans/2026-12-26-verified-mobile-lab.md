@@ -28,7 +28,7 @@ For each track write a failing control, exercise a valid path and apply the same
 ## Integration and delivery
 
 - [x] Register commands in scripts/workflows/__main__.py, embed explicit dependencies in src/workflow.rs and exercise rust-tests/workflow_bundle.rs outside the checkout.
-- [ ] Run Python discovery, cargo fmt --check, cargo clippy --locked --all-targets -- -D warnings, cargo test --locked, cargo build --release --locked and git diff --check.
+- [x] Run Python discovery, cargo fmt --check, cargo clippy --locked --all-targets -- -D warnings, cargo test --locked, cargo build --release --locked and git diff --check.
 - [ ] Open one PR against main. Review the combined changes and failed checks, group fixes by round and recheck the latest commit.
 
 Do not treat synthetic rates as platform targets. Record which adapter, reset state, device, workload and observation channel each claim covers. Hardware acceptance remains separate for the Android/iOS matrix, multi-host concurrency and real-world selector, source, visual and reliability targets.

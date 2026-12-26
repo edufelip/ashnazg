@@ -24,6 +24,7 @@ import argparse
 import contextlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+import fcntl
 import hashlib
 import json
 import os
@@ -456,8 +457,9 @@ class LeaseManager:
         if counter.exists():
             try:
                 value = _read_record(counter).get("next_token")
-                if type(value) is int and value >= 0:
-                    self._next_token = value
+                if type(value) is not int or value < 0:
+                    raise GridError("invalid fencing counter")
+                self._next_token = value
             except GridError:
                 # A malformed counter does not permit token reuse.  Refuse
                 # the workspace instead of silently resetting its epoch.
@@ -466,25 +468,29 @@ class LeaseManager:
 
     def _load_markers(self) -> None:
         for path in list(self.directory.glob("*.json")):
-            if path.is_symlink() or not path.is_file():
+            if path.name == COUNTER_MARKER:
                 continue
+            if path.is_symlink() or not path.is_file():
+                raise GridError("invalid lease marker")
             try:
                 raw = _read_record(path)
-                if raw.get("schema") != SCHEMA_VERSION or raw.get("state") != "held":
+                if raw.get("state") == "released":
                     continue
+                if raw.get("schema") != SCHEMA_VERSION or raw.get("state") != "held":
+                    raise GridError("unknown lease state")
                 lease_id = _identifier(raw.get("lease_id"), "lease ID")
                 token = raw.get("fencing_token")
                 if type(token) is not int or token < 1:
-                    continue
+                    raise GridError("invalid fencing token")
                 session_id = _identifier(raw.get("session_id"), "session ID")
                 host_id = _identifier(raw.get("host_id"), "host ID")
                 locks = _tuple_identifiers(raw.get("locks", ()), "lease lock", MAX_LOCKS)
                 if path.name != f"{lease_id}.json":
-                    continue
+                    raise GridError("lease marker mismatch")
                 lease = Lease(lease_id, token, session_id, host_id, locks,
                               int(raw.get("acquired_ns", 0)), path)
-            except (GridError, TypeError, ValueError):
-                continue
+            except (GridError, TypeError, ValueError) as error:
+                raise GridError("invalid lease marker") from error
             self._active[lease.lease_id] = lease
             self._next_token = max(self._next_token, lease.fencing_token)
 
@@ -594,7 +600,7 @@ class LeaseManager:
                 lease.marker.unlink()
 
     def recover(self) -> dict[str, Any]:
-        report = recover(self.root)
+        report = _recover_locked(self.root)
         # A scheduler may recover its own dead marker in-process during a
         # fault test or operator handoff.  Drop only entries whose durable
         # marker is no longer held; preserved remote markers stay fenced.
@@ -603,7 +609,7 @@ class LeaseManager:
                 try:
                     held = _read_record(lease.marker).get("state") == "held"
                 except GridError:
-                    held = False
+                    held = lease.marker.exists() or lease.marker.is_symlink()
                 if not held:
                     self._active.pop(lease_id, None)
         return report
@@ -713,7 +719,7 @@ def _execute_argv(command: Sequence[str], *, workspace: Path, timeout: float,
             status = "timeout"
         elif returncode == 0:
             status = "passed"
-        elif runner_kind == "ssh" and returncode == 255:
+        elif runner_kind == "ssh" and (returncode == 255 or returncode < 0):
             status = "connection_lost"
             error_code = "ssh_transport"
         else:
@@ -731,6 +737,10 @@ def _execute_argv(command: Sequence[str], *, workspace: Path, timeout: float,
             cleanup_verified = child.poll() is not None and not process_group_exists(child.pid)
         with contextlib.suppress(Exception):
             on_finished()
+    # Stopping the client cannot prove the remote command has exited. Only
+    # an ordinary SSH exit status carries the remote outcome.
+    if runner_kind == "ssh" and (timed_out or returncode is None or not 0 <= returncode < 255):
+        cleanup_verified = False
     finished_ns = time.monotonic_ns()
     return RunnerResult(
         status=status,
@@ -924,6 +934,21 @@ def _workspace_tmpdir() -> Path:
     return Path(tempfile.gettempdir())
 
 
+def _claim_workspace(root: Path):
+    """Hold an exclusive kernel lock for the full scheduler or recovery lifetime."""
+    fd = os.open(root / ".scheduler.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise GridError("invalid scheduler lock")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return os.fdopen(fd, "rb")
+    except BaseException as error:
+        os.close(fd)
+        if isinstance(error, BlockingIOError):
+            raise GridError("workspace already has a scheduler") from error
+        raise
+
+
 def _safe_workspace(root: Path | None) -> tuple[Path, bool]:
     if root is None:
         path = Path(tempfile.mkdtemp(prefix="ashnazg-grid-", dir=str(_workspace_tmpdir())))
@@ -1002,14 +1027,20 @@ class GridScheduler:
         self.allow_physical = allow_physical
         self._root, self._owned_root = _safe_workspace(workspace)
         self.run_id = secrets.token_hex(16)
-        self._session_root = _private_directory(self._root / SESSION_DIR)
-        self.leases = LeaseManager(self._root)
+        self._root = self._root.resolve()
+        self._ownership = _claim_workspace(self._root)
+        try:
+            self._session_root = _private_directory(self._root / SESSION_DIR)
+            self.leases = LeaseManager(self._root)
+        except BaseException:
+            self._ownership.close()
+            raise
         self.cache = cache
         self._runners = dict(runners or {})
         self._condition = threading.Condition()
         self._running = 0
         self._host_running: dict[str, int] = {host.host_id: 0 for host in hosts}
-        self._quarantined: dict[str, str] = {}
+        self._quarantined = {lease.host_id: "retained" for lease in self.leases.active}
         self._closed = False
 
     @property
@@ -1329,8 +1360,12 @@ class GridScheduler:
 
     def close(self) -> bool:
         with self._condition:
+            if self._ownership.closed:
+                return self._cleanup_result
             self._closed = True
             self._condition.notify_all()
+            while self._running:
+                self._condition.wait()
         # A held lease is intentionally not released here.  Releasing an
         # unverified lease would allow stale work to overlap a new session.
         clean = not self.leases.active
@@ -1338,11 +1373,15 @@ class GridScheduler:
             with contextlib.suppress(OSError):
                 shutil.rmtree(self._root)
             clean = not self._root.exists()
+        self._cleanup_result = clean
+        self._ownership.close()
         return clean
 
     def recover(self) -> dict[str, Any]:
         """Run the conservative recovery check for this scheduler workspace."""
 
+        if self._ownership.closed:
+            raise GridError("scheduler is closed")
         report = self.leases.recover()
         with self._condition:
             occupied = {lease.host_id for lease in self.leases.active}
@@ -1428,6 +1467,12 @@ def load_requests(value: str | Path) -> tuple[SessionRequest, ...]:
 
 
 def recover(root: Path) -> dict[str, Any]:
+    root = _private_directory(Path(root), create=False).resolve()
+    with _claim_workspace(root):
+        return _recover_locked(root)
+
+
+def _recover_locked(root: Path) -> dict[str, Any]:
     """Conservatively recover dead local sessions without signalling anything.
 
     Remote leases are always preserved because an SSH transport drop does not
@@ -1443,6 +1488,7 @@ def recover(root: Path) -> dict[str, Any]:
     removed = 0
     preserved = 0
     uncertain = 0
+    _private_directory(directory, create=False)
     for marker in sorted(directory.glob("*.json")):
         if marker.is_symlink() or not marker.is_file():
             continue
@@ -1457,19 +1503,39 @@ def recover(root: Path) -> dict[str, Any]:
         if runner != "local":
             preserved += 1
             continue
-        owner_alive = _pid_alive(record.get("owner_pid"), record.get("owner_start"))
+        owner_pid = record.get("owner_pid")
         child_pid = record.get("process_pid")
+        # A crash between spawning and recording the child can leave a live
+        # process group. Missing identity is never evidence of termination.
+        if any(type(pid) is not int or not 0 < pid <= 2**31 - 1 for pid in (owner_pid, child_pid)):
+            uncertain += 1
+            continue
+        owner_alive = _pid_alive(owner_pid, record.get("owner_start"))
         child_alive = _pid_alive(child_pid, record.get("process_start"))
-        if owner_alive or child_alive:
+        if owner_alive or child_alive or process_group_exists(child_pid):
             preserved += 1
             continue
         workspace = _owned_recovery_workspace(root, record.get("workspace"))
         try:
+            session = _identifier(record.get("session_id"), "session ID")
+            token = record["fencing_token"]
+            expected = root / SESSION_DIR / f"{session}-{token}"
+            if (type(token) is not int or token < 1 or marker.stem != record.get("lease_id")
+                    or workspace != expected):
+                raise GridError("unowned recovery path")
+            # Require an independent matching session marker. A lease by itself
+            # must never authorize removal of another directory in the root.
+            claimed = _read_record(workspace / SESSION_MARKER)
+            if claimed.get("state") != "running" or any(
+                claimed.get(key) != record.get(key)
+                for key in ("schema", "session_id", "host_id", "lease_id", "fencing_token",
+                            "process_pid", "process_start")
+            ):
+                raise GridError("session does not match lease")
+            shutil.rmtree(workspace)
             marker.unlink()
-            if workspace is not None and workspace != root and not workspace.is_symlink() and workspace.is_dir():
-                shutil.rmtree(workspace)
             removed += 1
-        except OSError:
+        except (OSError, GridError, KeyError):
             uncertain += 1
     return {
         "schema": SCHEMA_VERSION,
