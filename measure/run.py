@@ -9,6 +9,12 @@ BIN, OUT = pathlib.Path(os.environ['BIN']), pathlib.Path(os.environ['OUT'])
 WORK = pathlib.Path(os.environ.get('WORK') or tempfile.mkdtemp()).resolve()
 SUITE, ROWS = sys.argv[1], []
 MAC = platform.system() == 'Darwin'
+SLOW = '''#define _GNU_SOURCE
+#include <unistd.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+int fsync(int fd){struct stat s;fstat(fd,&s);if(s.st_size>100000000&&s.st_size<1000000000)sleep(atoi(getenv("SYNC_S")));return 0;}
+'''
 ALL = {'P_NOGUESTSYNC': '1', 'P_HASHTHREAD': '1', 'P_SPARSE': '1', 'P_OVERLAP': '1'}
 
 
@@ -144,12 +150,8 @@ def window_suite():
 
 def stale_suite():
     """The guest archive's sync takes S seconds. The production code then asks for the helper."""
-    (WORK / 'slow.c').write_text('''#define _GNU_SOURCE
-#include <unistd.h>
-#include <stdlib.h>
-#include <sys/stat.h>
-int fsync(int fd){struct stat s;fstat(fd,&s);if(s.st_size>100000000&&s.st_size<1000000000)sleep(atoi(getenv("SYNC_S")));return 0;}
-''')
+    (WORK / 'slow.c').write_text(SLOW)
+
     sh(f'cc -shared -fPIC -o {WORK}/slow.so {WORK}/slow.c')
     def one(arm, seconds, switches):
         acquire(arm, 'base', {**switches, 'P_DOWNLOAD_ONLY': '1', 'SYNC_S': str(seconds),
@@ -167,6 +169,16 @@ int fsync(int fd){struct stat s;fstat(fd,&s);if(s.st_size>100000000&&s.st_size<1
 
 def cut_suite():
     faults_suite(True)
+
+
+def natural_suite(mbit):
+    """No injected fault but a disk that needs 10 s for the archive: GitHub closes its idle connection meanwhile."""
+    (WORK / 'slow.c').write_text(SLOW); sh(f'cc -shared -fPIC -o {WORK}/slow.so {WORK}/slow.c')
+    shape(rate(mbit)); speed_check(mbit)
+    for index in range(6):
+        for arm, switches in (('base', {}),) if index % 3 else (('base', {}), ('idle-20s', {'P_IDLE20': '1'})):
+            acquire(arm, 'base', {**switches, 'P_DOWNLOAD_ONLY': '1', 'SYNC_S': '10', 'LD_PRELOAD': f'{WORK}/slow.so'}, mbit=mbit, sync=10)
+    shape(None)
 
 
 def faults_suite(cut_only=False):
@@ -230,6 +242,8 @@ OUT.mkdir(parents=True, exist_ok=True)
 try:
     if SUITE.startswith('rate-'):
         rates_suite(int(SUITE[5:]))
+    elif SUITE.startswith('natural-'):
+        natural_suite(int(SUITE[8:]))
     else:
         {'extract': extract_suite, 'parts': parts_suite, 'window': window_suite, 'stale': stale_suite,
          'faults': faults_suite, 'cut': cut_suite}[SUITE]()

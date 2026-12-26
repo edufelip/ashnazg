@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -64,7 +64,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        suite: [rate-10, rate-100, rate-1000, window, cut]  # the others ran on the first commit
+        suite: [natural-28, natural-30, natural-32, natural-35]  # the others ran on the first two commits
+        include:
+          - {os: macos-latest, suite: mac2}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -80,7 +82,7 @@ jobs:
       - name: Measure
         run: |
           mkdir -p results
-          if [ "${{ matrix.suite }}" = mac ]; then python3 measure/mac.py; else python3 measure/run.py "${{ matrix.suite }}"; fi
+          if [ "${{ matrix.suite }}" = mac2 ]; then python3 measure/mac2.py; else python3 measure/run.py "${{ matrix.suite }}"; fi
       - if: always()
         run: cat results/*.md >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -100,8 +102,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04-arm, suite: deadline-10}
-          - {os: ubuntu-24.04-arm, suite: deadline-25}
+          - {os: ubuntu-24.04, suite: limits}
+          - {os: ubuntu-24.04-arm, suite: limits}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -117,16 +119,16 @@ jobs:
           ls -l /dev/kvm || true
           docker version; docker info | head -40
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
-        if: matrix.suite == 'boot'
+        if: (matrix.suite == 'boot' || matrix.suite == 'limits')
         with:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
-        if: matrix.suite == 'boot' && matrix.os == 'ubuntu-24.04'
+        if: (matrix.suite == 'boot' || matrix.suite == 'limits') && matrix.os == 'ubuntu-24.04'
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Test apps and Binder
-        if: matrix.suite == 'boot'
+        if: (matrix.suite == 'boot' || matrix.suite == 'limits')
         run: |
           set -eu
           if [ "$(uname -m)" = x86_64 ]; then
