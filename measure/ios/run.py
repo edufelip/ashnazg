@@ -405,6 +405,35 @@ def app_manifest(out):
     return path
 
 
+def opens(out):
+    """Open and close a real --ios-app session with unmodified base and fix binaries."""
+    rows = []
+    for number, arm in enumerate(os.environ["ORDER"].split(",")):
+        env = {"ASHNAZG_IOS_FIXTURE_SOURCE": os.environ[arm.upper() + "_SRC"]}
+        s = Session(os.environ[arm.upper() + "_BIN"], ["--ios-app", str(app_manifest(out))], env)
+        row = {"arm": arm, "number": number}
+        rows.append(row)
+        try:
+            s.start()
+            x, _ = s.call("ui_snapshot", {})
+            row.update(opened=True, snapshot=x["ok"])
+        except BaseException as e:
+            row.update(opened=False, failure=repr(e)[:500], err=s.err[-12:])
+        try:
+            row["exit"] = s.close()
+        except Exception as e:
+            row["close_failure"] = repr(e)[:200]
+            s.p.kill()
+        s.done = True
+        row["left_booted"] = sh("xcrun", "simctl", "list", "devices").count("(Booted)")
+        try:
+            row.update(s.record())
+        except Exception as e:
+            row["record"] = repr(e)
+        (out / "opens.json").write_text(json.dumps(rows, indent=1))
+        print({k: v for k, v in row.items() if k not in ("log", "stderr")}, flush=True)
+
+
 def idle(out, kind):
     """In use for 17 minutes, then left alone for 16.5. Unmodified base and fix binaries."""
     result = {}
@@ -451,6 +480,8 @@ if __name__ == "__main__":
     out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
     if a.mode == "final":
         final(out, os.environ["KIND"], a.rounds)
+    elif a.mode == "opens":
+        opens(out)
     elif a.mode == "idle":
         idle(out, "")
     elif a.mode == "startup":
