@@ -8,6 +8,41 @@ import Network
 // XCUIAutomation on the main actor, so responses always reflect the current
 // fixture state. The test skips itself when the host has not selected it, so
 // the ordinary probe scheme run keeps exercising the two native tests.
+/// MEASUREMENT ONLY: arm switch and phase clock.
+@MainActor enum M {
+    static var arms: Set<String> = []
+    static var phases: [[String: Any]] = []
+    static var last = DispatchTime.now().uptimeNanoseconds
+    static func begin() {
+        phases = []
+        last = DispatchTime.now().uptimeNanoseconds
+        let path = ProcessInfo.processInfo.environment["ASHNAZG_M_ARM_FILE"] ?? ""
+        let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+        arms = Set(text.split(whereSeparator: { ", \n".contains($0) }).map(String.init))
+        lap("arm")
+    }
+    static func lap(_ name: String) {
+        let now = DispatchTime.now().uptimeNanoseconds
+        phases.append(["n": name, "ms": Double(now - last) / 1e6])
+        last = now
+    }
+    static func on(_ arm: String) -> Bool { arms.contains(arm) }
+
+    /// base: XCTNSPredicateExpectation. `poll`: the same predicate, first
+    /// evaluated at once and then every 50 ms until the same deadline.
+    static func observe(_ expectation: XCTNSPredicateExpectation, timeout: TimeInterval) -> Bool {
+        guard on("poll") else {
+            return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+        }
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            if expectation.predicate.evaluate(with: expectation.object) { return true }
+            if Date() >= deadline { return false }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+    }
+}
+
 final class McpBridgeTests: XCTestCase {
     @MainActor private var typingSelector: String?
 
@@ -132,15 +167,18 @@ final class McpBridgeTests: XCTestCase {
                 return ["ok": false, "error": "bridge only supports the tap and type actions"]
             }
         case "ui_screenshot":
-            var response: [String: Any] = [
-                "ok": true,
-                "png": app.screenshot().pngRepresentation.base64EncodedString(),
-            ]
+            let shot = app.screenshot()
+            M.lap("screenshot()")
+            let png = shot.pngRepresentation
+            M.lap("pngRepresentation")
+            var response: [String: Any] = ["ok": true, "png": png.base64EncodedString()]
+            M.lap("base64")
             // Only the fixture owns a counter element; an external app
             // reports its observed image only.
             if !externalApp {
                 response["counter"] = app.staticTexts["fixture-count"].label
             }
+            M.lap("counter")
             return response
         default:
             return ["ok": false, "error": "bridge operation unsupported: \(command.op)"]
@@ -237,6 +275,7 @@ final class McpBridgeTests: XCTestCase {
         external: Bool
     ) -> [String: Any] {
         let matches = query.count
+        M.lap("count")
         guard matches == 1 else {
             return ["ok": false,
                     "error": "selector \(selector) matched \(matches) elements, expected exactly one"]
@@ -245,26 +284,33 @@ final class McpBridgeTests: XCTestCase {
         guard element.isEnabled, element.isHittable else {
             return ["ok": false, "error": "selector \(selector) is not an enabled hittable element"]
         }
+        M.lap("enabled+hittable")
         if external {
             element.tap()
+            M.lap("tap")
             guard waitAppForeground(app) else {
                 return [
                     "ok": false,
                     "error": "app state was not observed in the foreground after the tap",
                 ]
             }
+            M.lap("settle")
+            if M.on("stable") { return stableSnapshotResponse(app: app) }
             return snapshotResponse(app: app, includeSystemPrompts: external)
         }
         let count = app.staticTexts["fixture-count"]
         let before = count.label
+        M.lap("read-count")
         element.tap()
+        M.lap("tap")
         let settled = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label != %@", before),
             object: count
         )
-        guard XCTWaiter().wait(for: [settled], timeout: 10) == .completed else {
+        guard M.observe(settled, timeout: 10) else {
             return ["ok": false, "error": "fixture state did not settle after the tap"]
         }
+        M.lap("settle")
         return snapshotResponse(app: app, includeSystemPrompts: external)
     }
 
@@ -285,6 +331,7 @@ final class McpBridgeTests: XCTestCase {
         in app: XCUIApplication
     ) -> [String: Any] {
         let matches = query.count
+        M.lap("count")
         guard matches == 1 else {
             return ["ok": false,
                     "error": "selector \(selector) matched \(matches) elements, expected exactly one"]
@@ -315,6 +362,7 @@ final class McpBridgeTests: XCTestCase {
         // Re-tapping a populated field can replace its previous value.
         // Only append when this bridge established focus through a settled type.
         let keepsFocus = typingSelector == selector
+        M.lap("read-field")
         if !existing.isEmpty && !keepsFocus {
             return ["ok": false, "error": "append requires focus established by the bridge"]
         }
@@ -348,8 +396,10 @@ final class McpBridgeTests: XCTestCase {
         // bulk typeText lost or changed text on one real app; the prefix
         // observation bounds the damage and a rejected mutation is never
         // replayed.
+        M.lap("focus")
         let prefix = String(value.first!)
         element.typeText(prefix)
+        M.lap("type-first")
         // The prefix observation mirrors the final settle: a plain field
         // settles on the exact observed prefix; a secure field settles on a
         // genuine native mask observation only — every character a mask
@@ -371,7 +421,7 @@ final class McpBridgeTests: XCTestCase {
                 object: element
             )
         }
-        guard XCTWaiter().wait(for: [prefixSettled], timeout: 10) == .completed else {
+        guard M.observe(prefixSettled, timeout: 10) else {
             // A rejected mutation is never replayed. The error classifies
             // the unconfirmed prefix with the observed new-character count
             // only; typed content is never echoed, matching the existing
@@ -392,10 +442,12 @@ final class McpBridgeTests: XCTestCase {
                     + "\(classification), requested 1, observed \(delta)",
             ]
         }
+        M.lap("settle-first")
         let remainder = String(value.dropFirst())
         if !remainder.isEmpty {
             element.typeText(remainder)
         }
+        M.lap("type-rest")
         let expected = existing + value
         // The settle never embeds the typed value in a predicate: XCTest may
         // retain predicate descriptions in native diagnostics. A plain field
@@ -420,10 +472,11 @@ final class McpBridgeTests: XCTestCase {
                 object: element
             )
         }
-        guard XCTWaiter().wait(for: [settled], timeout: 10) == .completed else {
+        guard M.observe(settled, timeout: 10) else {
             return ["ok": false, "error": "fixture text did not settle after typing"]
         }
         typingSelector = selector
+        M.lap("settle-rest")
         return Self.snapshotResponse(app: app, includeSystemPrompts: externalApp)
     }
 
@@ -451,7 +504,7 @@ final class McpBridgeTests: XCTestCase {
             predicate: NSPredicate(format: "hasKeyboardFocus == true"),
             object: element
         )
-        if XCTWaiter().wait(for: [direct], timeout: timeout) == .completed {
+        if M.observe(direct, timeout: timeout) {
             return true
         }
         return element.descendants(matching: .any)
@@ -476,6 +529,7 @@ final class McpBridgeTests: XCTestCase {
     ) -> [String: Any] {
         let query = root(app)
         let matches = query.count
+        M.lap("count")
         guard matches == 1 else {
             return ["ok": false,
                     "error": "selector \(selector) matched \(matches) elements, expected exactly one"]
@@ -499,13 +553,14 @@ final class McpBridgeTests: XCTestCase {
             return ["ok": false,
                     "error": "selector \(selector) did not resolve to a unique containing scroll view"]
         }
-        // Direction down moves content upward: one bounded swipe, no retry.
+        M.lap("container")
         container.swipeUp()
+        M.lap("swipe")
         let revealed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "hittable == true AND enabled == true"),
             object: element
         )
-        guard XCTWaiter().wait(for: [revealed], timeout: 10) == .completed,
+        guard M.observe(revealed, timeout: 10),
               query.count == 1 else {
             return [
                 "ok": false,
@@ -513,6 +568,7 @@ final class McpBridgeTests: XCTestCase {
                     + "element after one bounded swipe",
             ]
         }
+        M.lap("settle")
         return snapshotResponse(app: app, includeSystemPrompts: includeSystemPrompts)
     }
 
@@ -522,12 +578,15 @@ final class McpBridgeTests: XCTestCase {
     @MainActor
     private func openDeepLink(_ url: URL, in app: XCUIApplication) -> [String: Any] {
         XCUIDevice.shared.system.open(url)
+        M.lap("open")
         guard Self.waitAppForeground(app) else {
             return [
                 "ok": false,
                 "error": "app state was not observed in the foreground after the deep link",
             ]
         }
+        M.lap("settle")
+        if M.on("stable") { return Self.stableSnapshotResponse(app: app) }
         return Self.snapshotResponse(app: app, includeSystemPrompts: externalApp)
     }
 
@@ -541,7 +600,7 @@ final class McpBridgeTests: XCTestCase {
             ),
             object: app
         )
-        return XCTWaiter().wait(for: [foreground], timeout: 30) == .completed
+        return M.observe(foreground, timeout: 30)
     }
 
     /// Bounded external-launch readiness: the app must own the foreground
@@ -578,12 +637,15 @@ final class McpBridgeTests: XCTestCase {
         includeSystemPrompts: Bool = false
     ) throws -> [[String: Any]] {
         let root = try app.snapshot()
+        M.lap("snapshot()")
         var nodes: [[String: Any]] = []
         for child in root.children {
             appendNodes(of: child, into: &nodes)
         }
+        M.lap("walk")
         if includeSystemPrompts {
             appendSystemPromptNodes(app: app, into: &nodes)
+            M.lap("prompts")
         }
         return nodes
     }
@@ -616,7 +678,11 @@ final class McpBridgeTests: XCTestCase {
                 ])
             }
         }
+        M.lap("prompt-notnow")
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // One springboard capture answers all four absence questions; any
+        // candidate falls through to the unchanged queries.
+        if M.on("prompts"), let board = try? springboard.snapshot(), !mayHoldPrompt(board) { return }
         for container in [springboard.alerts.firstMatch, springboard.sheets.firstMatch] {
             if container.exists, let containerSnapshot = try? container.snapshot() {
                 appendNodes(of: containerSnapshot, into: &nodes)
@@ -644,6 +710,32 @@ final class McpBridgeTests: XCTestCase {
                 }
             }
         }
+    }
+
+    @MainActor
+    private static func mayHoldPrompt(_ node: any XCUIElementSnapshot) -> Bool {
+        switch node.elementType {
+        case .alert, .sheet: return true
+        case .button where [node.label, node.identifier].contains(where: { $0 == "Open" || $0 == "Cancel" }):
+            return true
+        default: return node.children.contains(where: mayHoldPrompt)
+        }
+    }
+
+    /// Prototype for external tap/deep_link: read until two captures 100 ms
+    /// apart are equal, for at most the 1 s the base waiter always spent.
+    @MainActor
+    private static func stableSnapshotResponse(app: XCUIApplication) -> [String: Any] {
+        let deadline = Date().addingTimeInterval(1)
+        var previous = try? snapshotNodes(app: app)
+        while Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.1))
+            let current = try? snapshotNodes(app: app)
+            if let current, let previous, (current as NSArray).isEqual(previous as NSArray) { break }
+            previous = current
+        }
+        M.lap("stable")
+        return snapshotResponse(app: app, includeSystemPrompts: true)
     }
 
     /// One pre-order visit. An element becomes a node only with a finite
@@ -804,7 +896,9 @@ final class McpBridgeTests: XCTestCase {
                     closed.fulfill()
                     return
                 }
+                M.begin()
                 var response = self.perform(command, app: app)
+                response["m"] = M.phases
                 response["id"] = command.id ?? 0
                 sequence += 1
                 response["sequence"] = sequence

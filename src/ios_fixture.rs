@@ -189,6 +189,7 @@ impl FixtureSession {
     /// the simulator exists and installs the pinned staged copy on the
     /// owned device.
     pub async fn open(launch: SessionLaunch) -> anyhow::Result<Self> {
+        m_mark("open");
         Self::require_tool("xcodebuild", &["-version"]).await?;
         Self::require_tool("xcrun", &["simctl", "help"]).await?;
         if !matches!(&launch, SessionLaunch::App(manifest) if manifest.benchmark_xctestrun.is_some())
@@ -196,11 +197,13 @@ impl FixtureSession {
             Self::require_tool("xcodegen", &["--version"]).await?;
         }
 
+        m_mark("tools-checked");
         let plan = match &launch {
             SessionLaunch::Fixture => Self::fixture_plan().await?,
             SessionLaunch::App(manifest) => Self::app_plan(manifest).await?,
         };
 
+        m_mark("planned");
         // The capability token exists before the UDID is allocated, so a
         // generation failure cannot leave an owned device behind.
         let token = capability_token()?;
@@ -266,6 +269,20 @@ impl FixtureSession {
             }
         }
 
+        m_mark("created");
+        if env::var_os("ASHNAZG_M_BOOT_FIRST").is_some() && plan.install.is_none() {
+            for arguments in [vec!["simctl", "boot"], vec!["simctl", "bootstatus"]] {
+                let status = Command::new("xcrun")
+                    .args(&arguments)
+                    .arg(&owned.simulator)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .await;
+                eprintln!("M-BOOT {arguments:?} {status:?}");
+            }
+            m_mark("booted");
+        }
         let connected = Self::connect(&owned, &plan, &token).await;
         let (child, io) = match connected {
             Ok(connected) => connected,
@@ -385,6 +402,7 @@ impl FixtureSession {
         if let Some(mut io) = self.io.lock().await.take() {
             let _ = io.writer.send(json!({"op": "close"}).to_string()).await;
         }
+        m_mark("close-sent");
         let mut child = self.child.lock().await;
         let status = match timeout(CLOSE_TIMEOUT, child.wait()).await {
             Ok(status) => status.context("failed to wait for xcodebuild")?,
@@ -401,7 +419,17 @@ impl FixtureSession {
                 log_tail(&self.owned.work_dir)
             );
         }
+        m_mark("xcodebuild-exited");
         self.owned.destroy().await?;
+        m_mark("destroyed");
+        if let Some(keep) = env::var_os("ASHNAZG_M_KEEP") {
+            let _ = Command::new("cp")
+                .arg("-R")
+                .arg(&self.owned.work_dir)
+                .arg(keep)
+                .status()
+                .await;
+        }
         self.owned.remove_evidence();
         Ok(())
     }
@@ -436,6 +464,7 @@ impl FixtureSession {
         command: &Value,
         cancel: &CancellationToken,
     ) -> Result<(Value, u64), Poisoned> {
+        let m_started = std::time::Instant::now();
         let request_id = io.next_id;
         io.next_id += 1;
         let mut envelope = command.as_object().cloned().unwrap_or_else(Map::new);
@@ -470,8 +499,15 @@ impl FixtureSession {
                 }
             }
         };
-        let response: Value = serde_json::from_str(&line)
+        let m_exchange = m_started.elapsed().as_secs_f64() * 1e3;
+        let mut response: Value = serde_json::from_str(&line)
             .map_err(|_| anyhow::anyhow!("bridge response was not a JSON line"))?;
+        let m_phases = response.as_object_mut().and_then(|o| o.remove("m"));
+        eprintln!(
+            "M-OP {}",
+            json!({"exchange_ms": m_exchange, "line_bytes": line.len(),
+                   "parse_ms": m_started.elapsed().as_secs_f64() * 1e3 - m_exchange, "swift": m_phases})
+        );
         if response.get("id").and_then(Value::as_u64) != Some(request_id) {
             return Err(Poisoned::Host(anyhow::anyhow!(
                 "bridge response id did not match the request"
@@ -613,6 +649,7 @@ impl FixtureSession {
             greeting.get("token").and_then(Value::as_str) == Some(token)
                 && greeting.get("app").and_then(Value::as_str) == Some(plan.greeting_app.as_str())
         });
+        m_mark("greeted");
         if greeting_ok.is_none() {
             bail!("bridge greeting failed the capability handshake");
         }
@@ -637,14 +674,16 @@ impl FixtureSession {
         let device_type = Self::newest_iphone_type().await?;
         let work_dir = Self::fresh_work_dir("ashnazg-ios-fixture")?;
         Self::copy_bridge_sources(&source, &work_dir)?;
-        Self::generate_project(&work_dir).await?;
+        if env::var_os("ASHNAZG_M_XCTESTRUN").is_none() {
+            Self::generate_project(&work_dir).await?;
+        }
         Ok(LaunchPlan {
             name: format!("ashnazg-mcp-fixture-{}", hex_suffix(4)),
             work_dir,
             scheme: "AshnazgSimulatorProbe",
             only_testing: "FixtureUITests/McpBridgeTests",
             result_bundle: "Probe.xcresult",
-            xctestrun: None,
+            xctestrun: env::var_os("ASHNAZG_M_XCTESTRUN").map(PathBuf::from),
             install: None,
             extra_envs: Vec::new(),
             greeting_app: FIXTURE_BUNDLE_ID.to_owned(),
@@ -822,6 +861,7 @@ impl FixtureSession {
     }
 
     fn copy_bridge_sources(source: &Path, work_dir: &Path) -> anyhow::Result<()> {
+        // MEASUREMENT ONLY: prebuilt sessions skip project generation below.
         copy_tree(&source.join("Fixture"), &work_dir.join("Fixture"))?;
         copy_tree(&source.join("UITests"), &work_dir.join("UITests"))?;
         fs::copy(source.join("project.yml"), work_dir.join("project.yml"))?;
@@ -1315,4 +1355,13 @@ fn read_plist(path: &Path) -> anyhow::Result<Value> {
     }
     serde_json::from_slice(&output.stdout)
         .with_context(|| format!("plutil did not emit JSON for {}", path.display()))
+}
+
+/// MEASUREMENT ONLY: wall-clock phase mark on stderr.
+fn m_mark(name: &str) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or_default();
+    eprintln!("M-MARK {name} {now:.3}");
 }
