@@ -6,7 +6,8 @@ from unittest.mock import Mock, call, patch
 
 from scripts.integration import (IntegrationFailure, PRE_INPUT_INVALIDATION, RpcFailure,
                                  _verify_stale_exploration_refusal, assert_sentinel, bundled_preflight,
-                                 tap_marked, verify_live_android_exploration, verify_mcp, verify_scoped_counter)
+                                 tap_marked, verify_live_android_exploration, verify_mcp, verify_native_audit,
+                                 verify_scoped_counter)
 
 
 class ScopedCounterTests(unittest.TestCase):
@@ -281,6 +282,42 @@ class LiveAndroidIntegrationTests(unittest.TestCase):
         launch_args = harness.adb_cmd.call_args_list[1].args
         self.assertIn("--ez", launch_args)
         self.assertIn("ashnazgExplore", launch_args)
+
+    AUDIT_APK = "agent-android/fixture/build/outputs/apk/androidTest/debug/fixture-debug-androidTest.apk"
+    REQUEST = "examples/accessibility/native-audit-live.json"
+
+    def audit(self, root, cleanup="verified", **changes):
+        """Run the audit step with a scripted report. The two seeded labels are the healthy result."""
+        findings = [{"screen": screen, "state": "missing_label", "rule": "SpeakableTextPresentCheck", "target": target}
+                    for screen, target in (("notes", "audit_notes_save"), ("queue", "audit_queue_retry"))]
+        report = {"outcome": "issues_found", "coverage": "complete", "issues": 2, "uncovered": [], "findings": findings,
+                  "platforms": [{"status": "issues", "reason": None, "cleanup": cleanup}], **changes}
+        harness = Mock(serial="emulator-owned", adb="adb")
+        with patch("scripts.native_audit.run", return_value=report) as run:
+            try:
+                return verify_native_audit(harness, root, root / "artifacts"), run, harness
+            finally:
+                if run.called:
+                    self.assertEqual(harness.adb_cmd.call_args.args, ("uninstall", "dev.ashnazg.fixture.test"))
+
+    def test_native_audit_needs_exactly_the_seeded_problems(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with self.assertRaisesRegex(IntegrationFailure, "test APK is missing"):
+                self.audit(root)
+            for name, content in ((self.AUDIT_APK, "apk"), (self.REQUEST, '{"platforms": ["android", "ios"]}')):
+                (root / name).parent.mkdir(parents=True)
+                (root / name).write_text(content)
+            result, run, harness = self.audit(root)
+            self.assertEqual(result, {"outcome": "issues_found", "coverage": "complete", "issues": 2, "cleanup": "verified"})
+            with self.assertRaisesRegex(IntegrationFailure, "both of its apps ended"):
+                self.audit(root, cleanup="failed")
+            self.assertEqual((run.call_args.args[0]["platforms"], run.call_args.kwargs), (["android"], {"live": True}))
+            self.assertTrue((root / "artifacts/native-audit-android.json").is_file())
+            extra = {"screen": "notes", "state": "corrected", "rule": "SpeakableTextPresentCheck", "target": "audit_notes_save"}
+            for changes in ({"findings": []}, {"findings": [extra]}, {"uncovered": ["android"]}):
+                with self.subTest(changes=changes), self.assertRaisesRegex(IntegrationFailure, "exactly the two"):
+                    self.audit(root, **changes)
 
 
 if __name__ == "__main__":

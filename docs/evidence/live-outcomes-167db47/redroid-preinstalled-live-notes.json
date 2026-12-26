@@ -1,0 +1,1012 @@
+{
+ "schema": 1,
+ "execution_kind": "live_android_notes",
+ "live_execution": "performed",
+ "api_level": 35,
+ "seed": 31,
+ "checks": {
+  "durable_result": {
+   "seconds": 11.9,
+   "cases": [
+    {
+     "case": "none",
+     "expected": {
+      "outcome": "passed",
+      "reopened_screen": "passed"
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "assignment": {
+       "run_id": "live-notes",
+       "manifest_sha256": "cb41a68eb8f2f536019d3ce3261772eaf0ee80ef59c6d35e042f3e4111885574",
+       "case_id": "notes.save",
+       "replica": 0,
+       "attempt": 1,
+       "worker_id": "android-notes",
+       "session_id": "live-notes",
+       "generation": 1,
+       "backend": "adb",
+       "mode": "fresh"
+      },
+      "plan_sha256": "6bef90e3f461d07c07176c3341ce069831b6609a32e3b10279686405d26aac87",
+      "runner": "passed",
+      "ui": "passed",
+      "persistence": "passed",
+      "matching_rows": 1,
+      "expected_revision": 2,
+      "expected_count": 1,
+      "reason": null,
+      "changes": {
+       "outcome": "passed",
+       "forbidden": [],
+       "missing": []
+      },
+      "outcome": "passed",
+      "reopened_screen": "passed"
+     },
+     "observed": {
+      "screen_after_save": {
+       "status": "Saved",
+       "stored": "draft-B01"
+      },
+      "screen_after_reopening": {
+       "stored": "draft-B01"
+      }
+     }
+    },
+    {
+     "case": "discard-write",
+     "expected": {
+      "outcome": "failed",
+      "ui": "passed",
+      "persistence": "failed",
+      "matching_rows": 0,
+      "reopened_screen": "failed"
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "assignment": {
+       "run_id": "live-notes",
+       "manifest_sha256": "cb41a68eb8f2f536019d3ce3261772eaf0ee80ef59c6d35e042f3e4111885574",
+       "case_id": "notes.save",
+       "replica": 0,
+       "attempt": 1,
+       "worker_id": "android-notes",
+       "session_id": "live-notes",
+       "generation": 1,
+       "backend": "adb",
+       "mode": "fresh"
+      },
+      "plan_sha256": "6bef90e3f461d07c07176c3341ce069831b6609a32e3b10279686405d26aac87",
+      "runner": "passed",
+      "ui": "passed",
+      "persistence": "failed",
+      "matching_rows": 0,
+      "expected_revision": 2,
+      "expected_count": 1,
+      "reason": null,
+      "changes": {
+       "outcome": "failed",
+       "forbidden": [],
+       "missing": [
+        [
+         "A",
+         "notes",
+         17,
+         "text",
+         "insert"
+        ]
+       ]
+      },
+      "outcome": "failed",
+      "reopened_screen": "failed"
+     },
+     "observed": {
+      "screen_after_save": {
+       "status": "Saved",
+       "stored": "draft-B01"
+      },
+      "screen_after_reopening": {
+       "stored": "none"
+      }
+     }
+    },
+    {
+     "case": "collateral-delete",
+     "expected": {
+      "outcome": "failed",
+      "persistence": "passed",
+      "changes": {
+       "outcome": "failed",
+       "forbidden": [
+        [
+         "B",
+         "notes",
+         17,
+         "text",
+         "delete"
+        ]
+       ],
+       "missing": []
+      },
+      "reopened_screen": "passed"
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "assignment": {
+       "run_id": "live-notes",
+       "manifest_sha256": "cb41a68eb8f2f536019d3ce3261772eaf0ee80ef59c6d35e042f3e4111885574",
+       "case_id": "notes.save",
+       "replica": 0,
+       "attempt": 1,
+       "worker_id": "android-notes",
+       "session_id": "live-notes",
+       "generation": 1,
+       "backend": "adb",
+       "mode": "fresh"
+      },
+      "plan_sha256": "6bef90e3f461d07c07176c3341ce069831b6609a32e3b10279686405d26aac87",
+      "runner": "passed",
+      "ui": "passed",
+      "persistence": "passed",
+      "matching_rows": 1,
+      "expected_revision": 2,
+      "expected_count": 1,
+      "reason": null,
+      "changes": {
+       "outcome": "failed",
+       "forbidden": [
+        [
+         "B",
+         "notes",
+         17,
+         "text",
+         "delete"
+        ]
+       ],
+       "missing": []
+      },
+      "outcome": "failed",
+      "reopened_screen": "passed"
+     },
+     "observed": {
+      "screen_after_save": {
+       "status": "Saved",
+       "stored": "draft-B01"
+      },
+      "screen_after_reopening": {
+       "stored": "draft-B01"
+      }
+     }
+    },
+    {
+     "case": "observer-unavailable",
+     "expected": {
+      "outcome": "inconclusive",
+      "reason": "unavailable",
+      "reopened_screen": "passed"
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "assignment": {
+       "run_id": "live-notes",
+       "manifest_sha256": "cb41a68eb8f2f536019d3ce3261772eaf0ee80ef59c6d35e042f3e4111885574",
+       "case_id": "notes.save",
+       "replica": 0,
+       "attempt": 1,
+       "worker_id": "android-notes",
+       "session_id": "live-notes",
+       "generation": 1,
+       "backend": "adb",
+       "mode": "fresh"
+      },
+      "plan_sha256": "6bef90e3f461d07c07176c3341ce069831b6609a32e3b10279686405d26aac87",
+      "runner": "passed",
+      "ui": "passed",
+      "persistence": "inconclusive",
+      "matching_rows": null,
+      "expected_revision": 2,
+      "expected_count": 1,
+      "reason": "unavailable",
+      "changes": {
+       "outcome": "inconclusive",
+       "forbidden": null,
+       "missing": null
+      },
+      "outcome": "inconclusive",
+      "reopened_screen": "passed"
+     },
+     "observed": {
+      "screen_after_save": {
+       "status": "Saved",
+       "stored": "draft-B01"
+      },
+      "screen_after_reopening": {
+       "stored": "draft-B01"
+      }
+     }
+    }
+   ]
+  },
+  "commit_disconnect": {
+   "seconds": 20.4,
+   "cases": [
+    {
+     "case": "none/reconcile",
+     "expected": {
+      "outcome": "passed"
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "run_id": "live-disconnect",
+      "edit_id": "E",
+      "connection": {
+       "fault": "none",
+       "phase": "none",
+       "commits_at_cut": null,
+       "pending_while_offline": null,
+       "reconnected": false
+      },
+      "data": {
+       "committed_edits": [
+        "E"
+       ],
+       "other_commits": 0,
+       "pending": 0,
+       "outbox": [],
+       "value_matches": true
+      },
+      "driver_writes": 1,
+      "cleanup_verified": true,
+      "outcome": "passed",
+      "reasons": []
+     }
+    },
+    {
+     "case": "disconnect_after_commit/reconcile",
+     "expected": {
+      "outcome": "passed"
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "run_id": "live-disconnect",
+      "edit_id": "E",
+      "connection": {
+       "fault": "disconnect_after_commit",
+       "phase": "after_commit",
+       "commits_at_cut": 1,
+       "pending_while_offline": 1,
+       "reconnected": true
+      },
+      "data": {
+       "committed_edits": [
+        "E"
+       ],
+       "other_commits": 0,
+       "pending": 0,
+       "outbox": [],
+       "value_matches": true
+      },
+      "driver_writes": 1,
+      "cleanup_verified": true,
+      "outcome": "passed",
+      "reasons": []
+     }
+    },
+    {
+     "case": "disconnect_before_commit/reconcile",
+     "expected": {
+      "outcome": "passed"
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "run_id": "live-disconnect",
+      "edit_id": "E",
+      "connection": {
+       "fault": "disconnect_before_commit",
+       "phase": "before_commit",
+       "commits_at_cut": 0,
+       "pending_while_offline": 1,
+       "reconnected": true
+      },
+      "data": {
+       "committed_edits": [
+        "E"
+       ],
+       "other_commits": 0,
+       "pending": 0,
+       "outbox": [],
+       "value_matches": true
+      },
+      "driver_writes": 1,
+      "cleanup_verified": true,
+      "outcome": "passed",
+      "reasons": []
+     }
+    },
+    {
+     "case": "disconnect_after_commit/resend-new-operation",
+     "expected": {
+      "outcome": "failed",
+      "reasons": [
+       "duplicate_commit"
+      ]
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "run_id": "live-disconnect",
+      "edit_id": "E",
+      "connection": {
+       "fault": "disconnect_after_commit",
+       "phase": "after_commit",
+       "commits_at_cut": 1,
+       "pending_while_offline": 1,
+       "reconnected": true
+      },
+      "data": {
+       "committed_edits": [
+        "E",
+        "E"
+       ],
+       "other_commits": 0,
+       "pending": 0,
+       "outbox": [],
+       "value_matches": true
+      },
+      "driver_writes": 1,
+      "cleanup_verified": true,
+      "outcome": "failed",
+      "reasons": [
+       "duplicate_commit"
+      ]
+     }
+    },
+    {
+     "case": "disconnect_after_commit/never-reconcile",
+     "expected": {
+      "outcome": "failed",
+      "reasons": [
+       "stuck_pending"
+      ]
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "run_id": "live-disconnect",
+      "edit_id": "E",
+      "connection": {
+       "fault": "disconnect_after_commit",
+       "phase": "after_commit",
+       "commits_at_cut": 1,
+       "pending_while_offline": 1,
+       "reconnected": true
+      },
+      "data": {
+       "committed_edits": [
+        "E"
+       ],
+       "other_commits": 0,
+       "pending": 1,
+       "outbox": [
+        "67b7474c-6170-4c44-972b-20a1dce903d8"
+       ],
+       "value_matches": true
+      },
+      "driver_writes": 1,
+      "cleanup_verified": true,
+      "outcome": "failed",
+      "reasons": [
+       "stuck_pending"
+      ]
+     }
+    }
+   ]
+  },
+  "process_restore": {
+   "seconds": 14.2,
+   "cases": [
+    {
+     "case": "none",
+     "expected": {
+      "outcome": "passed"
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "run_id": "live-restore",
+      "arms": {
+       "process_death": {
+        "lifecycle": "process_replaced",
+        "before": {
+         "process": {
+          "pid": 3059,
+          "start_time": 75357
+         },
+         "task_id": 23,
+         "namespace": "d3bc697b-55dc-4477-877c-f4828120156a",
+         "route": "Editor",
+         "owner": "A",
+         "resource_key": 17,
+         "submit_count": 0,
+         "draft_matches": true,
+         "draft_empty": false,
+         "draft_sha256": "89a214d75aef8518abd06023fa952a3cb13aa87c323444f1af4ce0983037ef96"
+        },
+        "after": {
+         "process": {
+          "pid": 3144,
+          "start_time": 75503
+         },
+         "task_id": 23,
+         "namespace": "d3bc697b-55dc-4477-877c-f4828120156a",
+         "route": "Editor",
+         "owner": "A",
+         "resource_key": 17,
+         "submit_count": 0,
+         "draft_matches": true,
+         "draft_empty": false,
+         "draft_sha256": "89a214d75aef8518abd06023fa952a3cb13aa87c323444f1af4ce0983037ef96"
+        }
+       },
+       "foreground": {
+        "lifecycle": "process_survived",
+        "before": {
+         "process": {
+          "pid": 3214,
+          "start_time": 75599
+         },
+         "task_id": 24,
+         "namespace": "9f0633a2-a49c-44f2-9e38-2afc80af1b24",
+         "route": "Editor",
+         "owner": "A",
+         "resource_key": 17,
+         "submit_count": 0,
+         "draft_matches": true,
+         "draft_empty": false,
+         "draft_sha256": "89a214d75aef8518abd06023fa952a3cb13aa87c323444f1af4ce0983037ef96"
+        },
+        "after": {
+         "process": {
+          "pid": 3214,
+          "start_time": 75599
+         },
+         "task_id": 24,
+         "namespace": "9f0633a2-a49c-44f2-9e38-2afc80af1b24",
+         "route": "Editor",
+         "owner": "A",
+         "resource_key": 17,
+         "submit_count": 0,
+         "draft_matches": true,
+         "draft_empty": false,
+         "draft_sha256": "89a214d75aef8518abd06023fa952a3cb13aa87c323444f1af4ce0983037ef96"
+        }
+       },
+       "fresh_launch": {
+        "lifecycle": "fresh_launch",
+        "before": {
+         "process": {
+          "pid": 3313,
+          "start_time": 75748
+         },
+         "task_id": 25,
+         "namespace": "a8259117-2a50-4771-98b0-c84edaea98bb",
+         "route": "Editor",
+         "owner": "A",
+         "resource_key": 17,
+         "submit_count": 0,
+         "draft_matches": true,
+         "draft_empty": false,
+         "draft_sha256": "89a214d75aef8518abd06023fa952a3cb13aa87c323444f1af4ce0983037ef96"
+        },
+        "after": {
+         "process": {
+          "pid": 3390,
+          "start_time": 75870
+         },
+         "task_id": 26,
+         "namespace": "a8259117-2a50-4771-98b0-c84edaea98bb",
+         "route": "Editor",
+         "owner": "A",
+         "resource_key": 17,
+         "submit_count": 0,
+         "draft_matches": false,
+         "draft_empty": true,
+         "draft_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+       }
+      },
+      "cleanup_verified": true,
+      "outcome": "passed",
+      "reasons": []
+     }
+    },
+    {
+     "case": "wrong-owner",
+     "expected": {
+      "outcome": "failed",
+      "reasons": [
+       "wrong_owner"
+      ]
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "run_id": "live-restore",
+      "arms": {
+       "process_death": {
+        "lifecycle": "process_replaced",
+        "before": {
+         "process": {
+          "pid": 3468,
+          "start_time": 75979
+         },
+         "task_id": 27,
+         "namespace": "a725bcd8-fcc3-4f1a-b57d-fc3682cc7327",
+         "route": "Editor",
+         "owner": "A",
+         "resource_key": 17,
+         "submit_count": 0,
+         "draft_matches": true,
+         "draft_empty": false,
+         "draft_sha256": "89a214d75aef8518abd06023fa952a3cb13aa87c323444f1af4ce0983037ef96"
+        },
+        "after": {
+         "process": {
+          "pid": 3554,
+          "start_time": 76124
+         },
+         "task_id": 27,
+         "namespace": "a725bcd8-fcc3-4f1a-b57d-fc3682cc7327",
+         "route": "Editor",
+         "owner": "B",
+         "resource_key": 17,
+         "submit_count": 0,
+         "draft_matches": true,
+         "draft_empty": false,
+         "draft_sha256": "89a214d75aef8518abd06023fa952a3cb13aa87c323444f1af4ce0983037ef96"
+        }
+       }
+      },
+      "cleanup_verified": true,
+      "outcome": "failed",
+      "reasons": [
+       "wrong_owner"
+      ]
+     }
+    },
+    {
+     "case": "lose-draft",
+     "expected": {
+      "outcome": "failed",
+      "reasons": [
+       "lost_draft"
+      ]
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "run_id": "live-restore",
+      "arms": {
+       "process_death": {
+        "lifecycle": "process_replaced",
+        "before": {
+         "process": {
+          "pid": 3633,
+          "start_time": 76230
+         },
+         "task_id": 28,
+         "namespace": "a66a712e-9907-408c-ba58-a1cbe14d12d4",
+         "route": "Editor",
+         "owner": "A",
+         "resource_key": 17,
+         "submit_count": 0,
+         "draft_matches": true,
+         "draft_empty": false,
+         "draft_sha256": "89a214d75aef8518abd06023fa952a3cb13aa87c323444f1af4ce0983037ef96"
+        },
+        "after": {
+         "process": {
+          "pid": 3729,
+          "start_time": 76396
+         },
+         "task_id": 28,
+         "namespace": "a66a712e-9907-408c-ba58-a1cbe14d12d4",
+         "route": "Editor",
+         "owner": "A",
+         "resource_key": 17,
+         "submit_count": 0,
+         "draft_matches": false,
+         "draft_empty": true,
+         "draft_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+       }
+      },
+      "cleanup_verified": true,
+      "outcome": "failed",
+      "reasons": [
+       "lost_draft"
+      ]
+     }
+    },
+    {
+     "case": "resubmit-on-restore",
+     "expected": {
+      "outcome": "failed",
+      "reasons": [
+       "unexpected_submission"
+      ]
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "run_id": "live-restore",
+      "arms": {
+       "process_death": {
+        "lifecycle": "process_replaced",
+        "before": {
+         "process": {
+          "pid": 3806,
+          "start_time": 76505
+         },
+         "task_id": 29,
+         "namespace": "d7cee7b7-7512-4bf7-89cd-b59e82395545",
+         "route": "Editor",
+         "owner": "A",
+         "resource_key": 17,
+         "submit_count": 0,
+         "draft_matches": true,
+         "draft_empty": false,
+         "draft_sha256": "89a214d75aef8518abd06023fa952a3cb13aa87c323444f1af4ce0983037ef96"
+        },
+        "after": {
+         "process": {
+          "pid": 3900,
+          "start_time": 76673
+         },
+         "task_id": 29,
+         "namespace": "d7cee7b7-7512-4bf7-89cd-b59e82395545",
+         "route": "Editor",
+         "owner": "A",
+         "resource_key": 17,
+         "submit_count": 1,
+         "draft_matches": true,
+         "draft_empty": false,
+         "draft_sha256": "89a214d75aef8518abd06023fa952a3cb13aa87c323444f1af4ce0983037ef96"
+        }
+       }
+      },
+      "cleanup_verified": true,
+      "outcome": "failed",
+      "reasons": [
+       "unexpected_submission"
+      ]
+     }
+    }
+   ]
+  },
+  "detour": {
+   "seconds": 13.1,
+   "cases": [
+    {
+     "case": "none",
+     "expected": {
+      "outcome": "passed"
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "case_id": "notes.search",
+      "seed": 31,
+      "invariant": "same_entities",
+      "compared_fields": [
+       "draft",
+       "filter",
+       "entities"
+      ],
+      "insert_after": "filter",
+      "inserted": [
+       {
+        "id": "help",
+        "op": "tap",
+        "target": {
+         "testId": "notes_help"
+        }
+       },
+       {
+        "id": "return",
+        "op": "tap",
+        "target": {
+         "testId": "notes_help_back"
+        }
+       }
+      ],
+      "scenario_sha256": "80fc799dbf02ec28b7cc3fde09d63ec85ff4c6a803a1ded39c907d9988da9400",
+      "baseline": [
+       "word",
+       "filter",
+       "submit"
+      ],
+      "variant": [
+       "word",
+       "filter",
+       "help",
+       "return",
+       "submit"
+      ],
+      "first_difference": null,
+      "differences": [],
+      "dataset_sha256": "24a02c580f19bd388ebb176de166dd405b878491525572c190a33cc1b9ba142f",
+      "outcome": "passed"
+     },
+     "observed": {
+      "baseline_result": {
+       "draft": "coat",
+       "filter": "blue",
+       "entities": [
+        32,
+        37
+       ]
+      },
+      "detour_result": {
+       "draft": "coat",
+       "filter": "blue",
+       "entities": [
+        32,
+        37
+       ]
+      }
+     }
+    },
+    {
+     "case": "help-resets-filter",
+     "expected": {
+      "outcome": "failed",
+      "first_difference": "filter"
+     },
+     "as_expected": true,
+     "decision": {
+      "schema": 1,
+      "case_id": "notes.search",
+      "seed": 31,
+      "invariant": "same_entities",
+      "compared_fields": [
+       "draft",
+       "filter",
+       "entities"
+      ],
+      "insert_after": "filter",
+      "inserted": [
+       {
+        "id": "help",
+        "op": "tap",
+        "target": {
+         "testId": "notes_help"
+        }
+       },
+       {
+        "id": "return",
+        "op": "tap",
+        "target": {
+         "testId": "notes_help_back"
+        }
+       }
+      ],
+      "scenario_sha256": "80fc799dbf02ec28b7cc3fde09d63ec85ff4c6a803a1ded39c907d9988da9400",
+      "baseline": [
+       "word",
+       "filter",
+       "submit"
+      ],
+      "variant": [
+       "word",
+       "filter",
+       "help",
+       "return",
+       "submit"
+      ],
+      "first_difference": "filter",
+      "differences": [
+       "filter",
+       "entities"
+      ],
+      "dataset_sha256": "24a02c580f19bd388ebb176de166dd405b878491525572c190a33cc1b9ba142f",
+      "outcome": "failed"
+     },
+     "observed": {
+      "baseline_result": {
+       "draft": "coat",
+       "filter": "blue",
+       "entities": [
+        32,
+        37
+       ]
+      },
+      "detour_result": {
+       "draft": "coat",
+       "filter": "red",
+       "entities": [
+        31,
+        38
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "route_coverage": {
+   "seconds": 3.1,
+   "cases": [
+    {
+     "case": "ui",
+     "expected": {
+      "outcome": "passed",
+      "verified": true
+     },
+     "as_expected": true,
+     "decision": {
+      "run_id": "ui",
+      "label": "route ui",
+      "outcome_proven": true,
+      "route_proven": true,
+      "verified": true,
+      "outcome": "passed",
+      "agent_claims_ignored": 0,
+      "unattributed_events": 0,
+      "coverage": {
+       "ui": 2,
+       "fixture_setup": 0,
+       "service_read": 0,
+       "service_write": 0,
+       "unattributed": 0
+      },
+      "goals": [
+       {
+        "goal_id": "save-note",
+        "step_id": "save",
+        "required_route": "ui",
+        "allowed_routes": [
+         "ui"
+        ],
+        "observed_routes": [
+         "ui"
+        ],
+        "disallowed_routes_observed": [],
+        "outcome_proven": true,
+        "route_proven": true,
+        "verified": true,
+        "reason": "route_matched",
+        "agent_claims_ignored": 0,
+        "unattributed_events": 0
+       }
+      ]
+     },
+     "observed": {
+      "final_state": {
+       "service": [
+        [
+         "A",
+         17,
+         "draft-F07"
+        ]
+       ],
+       "screen": "draft-F07",
+       "pending": "0",
+       "device": [
+        "draft-F07"
+       ]
+      },
+      "events": [
+       {
+        "event_id": "ui-0",
+        "step_id": "save",
+        "goal_id": "save-note",
+        "recorded_by": "adapter_boundary",
+        "route": "ui",
+        "action": "type:notes_draft",
+        "is_seeding": false,
+        "observed_effect": true
+       },
+       {
+        "event_id": "ui-1",
+        "step_id": "save",
+        "goal_id": "save-note",
+        "recorded_by": "adapter_boundary",
+        "route": "ui",
+        "action": "tap:notes_save",
+        "is_seeding": false,
+        "observed_effect": true
+       }
+      ]
+     }
+    },
+    {
+     "case": "service-write",
+     "expected": {
+      "outcome": "failed",
+      "outcome_proven": true,
+      "route_proven": false
+     },
+     "as_expected": true,
+     "decision": {
+      "run_id": "service-write",
+      "label": "route service_write",
+      "outcome_proven": true,
+      "route_proven": false,
+      "verified": false,
+      "outcome": "failed",
+      "agent_claims_ignored": 0,
+      "unattributed_events": 0,
+      "coverage": {
+       "ui": 0,
+       "fixture_setup": 0,
+       "service_read": 0,
+       "service_write": 1,
+       "unattributed": 0
+      },
+      "goals": [
+       {
+        "goal_id": "save-note",
+        "step_id": "save",
+        "required_route": "ui",
+        "allowed_routes": [
+         "ui"
+        ],
+        "observed_routes": [
+         "service_write"
+        ],
+        "disallowed_routes_observed": [
+         "service_write"
+        ],
+        "outcome_proven": true,
+        "route_proven": false,
+        "verified": false,
+        "reason": "shortcut_rejected",
+        "agent_claims_ignored": 0,
+        "unattributed_events": 0
+       }
+      ]
+     },
+     "observed": {
+      "final_state": {
+       "service": [
+        [
+         "A",
+         17,
+         "draft-F07"
+        ]
+       ],
+       "screen": "draft-F07",
+       "pending": "0",
+       "device": [
+        "draft-F07"
+       ]
+      },
+      "events": [
+       {
+        "event_id": "service_write-0",
+        "step_id": "save",
+        "goal_id": "save-note",
+        "recorded_by": "adapter_boundary",
+        "route": "service_write",
+        "action": "put:note",
+        "is_seeding": false,
+        "observed_effect": true
+       }
+      ]
+     }
+    }
+   ]
+  }
+ },
+ "not_run": [],
+ "status": "passed",
+ "mismatches": []
+}
