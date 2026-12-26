@@ -478,8 +478,9 @@ class ImagePullTests(unittest.TestCase):
         self.assertEqual(supervisor.receipt["image_pull"]["last_progress"], "Downloading 6MB/693.6MB")
 
     def test_a_download_without_progress_is_stopped_even_if_docker_keeps_talking(self):
-        script = f"{self.LAYER} 7; while :; do {self.LAYER} 7; printf '0123456789ab: Retrying in 5 seconds\\r\\n'; sleep 0.2; done"
-        error, _ = self.pull(script, stall=1.5)
+        script = f"{self.LAYER} 6; {self.LAYER} 7; while :; do {self.LAYER} 7; printf '0123456789ab: Retrying in 5 seconds\\r\\n'; sleep 0.2; done"
+        error, supervisor = self.pull(script, stall=1.5, limit=20)
+        self.assertLess(supervisor.receipt["image_pull"]["seconds"], 10)
         self.assertEqual(error, "image download timeout: no progress for 1.5s (last: Downloading 7MB/693.6MB)")
 
     def test_steady_progress_cannot_pass_the_hard_limit(self):

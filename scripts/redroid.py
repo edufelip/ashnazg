@@ -702,7 +702,7 @@ class RedroidSupervisor:
         self.receipt["startup_phase"] = "image_pull"
         started = changed = reported = time.monotonic()
         progress: dict[bytes, bytes] = {}
-        latest, text = "no data yet", b""
+        latest, text, unread = "no data yet", b"", b""
         # Docker prints how far a layer is only to a terminal wide enough for the numbers.
         reader, writer = pty.openpty()
         process = None
@@ -723,11 +723,15 @@ class RedroidSupervisor:
                     if not data:
                         break
                     text = (text + data)[-MAX_LOG_BYTES:]
-                    for layer, state in PULL_PROGRESS.findall(text):
+                    # Look at each finished line once: an old line seen again is not progress.
+                    unread += data
+                    end = max(unread.rfind(b"\r"), unread.rfind(b"\n")) + 1
+                    for layer, state in PULL_PROGRESS.findall(unread[:end]):
                         if progress.get(layer) != state:
+                            progress[layer] = state
                             changed = time.monotonic()
                             latest = re.sub(r"\[[=> ]*\]\s*", "", state.decode("utf-8", "replace")).strip()
-                    progress.update(PULL_PROGRESS.findall(text))
+                    unread = unread[end:][-MAX_LOG_BYTES:]
                 now = time.monotonic()
                 if now - reported >= 30:
                     reported = now
