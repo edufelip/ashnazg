@@ -312,7 +312,7 @@ def run_tick(lab):
 
 
 def run_taps(lab):
-    arms = ["base", "scroll"]
+    arms = ["base", "edge"]
     def plain(lab, i):
         now = status(lab.fresh())
         for _ in range(5): _, now = checked(lab, "tap a button", {"action": "tap", "target": {"testId": "plain"}}, now, {"plain": now["plain"] + 1})
@@ -422,6 +422,9 @@ def run_edge(lab):
     lab.shell("settings", "put", "global", "hide_error_dialogs", "1")
     bars = re.findall(r"type=navigationBars[^\n]*?frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", lab.shell("dumpsys", "window", "displays", check=False))
     signals["navigation bar"] = bars[:2]; signals["size"] = lab.shell("wm", "size").strip(); signals["mode"] = lab.shell("settings", "get", "secure", "navigation_mode").strip()
+    if ENV == "gesture":
+        lab.shell("cmd", "overlay", "enable-exclusive", "--category", "com.android.internal.systemui.navbar.gestural"); time.sleep(6)
+        signals["mode"] = lab.shell("settings", "get", "secure", "navigation_mode").strip()
     layouts = [("clear of the bars", "edge=0"), ("under the bars", "edge=1")] + ([("sideways lists", "edge=0&nested=2")] if APP == "compose" else [])
     for name, query in layouts:
         for target in range(10, 36):
@@ -447,7 +450,7 @@ def run_edge(lab):
                 except Exception as exc: problems.append(f"{name} {arm} {target}: {type(exc).__name__}: {str(exc)[:200]}")
 
 
-ARMS = ["base"]
+ARMS = ["base", "edge"]
 
 
 def spin():
@@ -460,7 +463,7 @@ class Supervisor(EmulatorSupervisor):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
         if KIND == "proof": APP, ENV = "compose", "idle"
-        arms = {"cost": ["base", "fresh", "limited", "base.dbg", "limited.dbg"], "late": ["base", "limited", "sig"], "edge": ARMS, "scroll": ["base", "scroll", "both"], "taps": ["base", "scroll"], "proof": ["base", "limited"], "nested": ["base", "scroll"], "race": ["base", "scroll", "old"], "pause": ["base", "scroll"], "tick": ["base", "limited"]}[KIND]
+        arms = {"cost": ["base", "fresh", "limited", "base.dbg", "limited.dbg"], "late": ["base", "limited", "sig"], "edge": ARMS, "scroll": ["base", "scroll", "both"], "taps": ["base", "edge"], "proof": ["base", "limited"], "nested": ["base", "scroll"], "race": ["base", "scroll", "old"], "pause": ["base", "scroll"], "tick": ["base", "limited"]}[KIND]
         for name in [f"agent.{a}" for a in arms] + (["compose-pr", "fixture"] if KIND == "proof" else [FIXTURES[APP][3]]):
             self._run("install", "-r", str(APKS / f"{name}.apk"), timeout=240)
         for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
