@@ -8,21 +8,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: measure-fresh-scroll-3
+  group: measure-limited-1
   cancel-in-progress: false
 
 env:
   BASE: 66c6c12
   FRESH: ebb594f56b2609c3d1168ecd65603e1592845491
-  WAITS: b3254b5c697a7c972237e0e4d38cec8f69a751a0
-  OLD: 2c3c4aca64764381a22a7ae36cfafda480894bd7
-  SCROLL: 0627b88f5f49d0bb9e7c462cb28e71a3674c4fe3
+  LIMITED: 79af7dd1f33af4fe8bee86b9b63563b27af7995d
 
 jobs:
   build:
     strategy:
       matrix:
-        part: [agent, fixtures]
+        part: [agent, fixtures, late]
     name: build ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -54,7 +52,7 @@ jobs:
           git config user.name measure; git config user.email measure@invalid
           agent() { # arm, commit, debuggable: the commit's own sources under another application ID
             git worktree add -q --detach "../src-$1" "$2"
-            [ "$1" != both ] || git -C "../src-$1" merge -q --no-edit "$SCROLL"
+            [ "$1" != sig ] || python3 measure/log_nodes.py "../src-$1/agent-android/agent/src/main/java/dev/ashnazg/agent/UiController.java"
             sed -i "s/applicationId 'dev.ashnazg.agent'/applicationId 'dev.ashnazg.agentx.$1'/; s/compileOptions/buildTypes { debug { debuggable $3 } }\n    compileOptions/" "../src-$1/agent-android/agent/build.gradle"
             sed -i 's/android:name=".AgentInstrumentation"/android:name="dev.ashnazg.agent.AgentInstrumentation"/; s/android:targetPackage="dev.ashnazg.agent"/android:targetPackage="${applicationId}"/' "../src-$1/agent-android/agent/src/main/AndroidManifest.xml"
             python3 "../src-$1/scripts/ci_gradle.py" --workdir "../src-$1/agent-android" -- :agent:assembleDebug
@@ -62,19 +60,15 @@ jobs:
           }
           agent base "$BASE" false
           agent fresh "$FRESH" false
-          agent scroll "$SCROLL" false
-          agent both "$FRESH" false
-          agent old "$OLD" false
-          agent waits "$WAITS" false
-          python3 ../src-waits/scripts/ci_gradle.py --workdir ../src-waits/agent-android -- :agent:testDebugUnitTest :fixture:assembleDebug
-          cp ../src-waits/agent-android/fixture/build/outputs/apk/debug/fixture-debug.apk out/fixture.apk
+          agent limited "$LIMITED" false
+          agent sig "$LIMITED" false
           agent base.dbg "$BASE" true
-          agent fresh.dbg "$FRESH" true
+          agent limited.dbg "$LIMITED" true
           aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
-          "$aapt2" dump badging out/agent.fresh.dbg.apk | grep -q application-debuggable
+          "$aapt2" dump badging out/agent.limited.dbg.apk | grep -q application-debuggable
           if "$aapt2" dump badging out/agent.fresh.apk | grep -q application-debuggable; then exit 1; fi
-          git show "$WAITS:scripts/integration.py" > out/integration.py
-          sha256sum out/*.apk | python3 -c 'import json,os,sys; print(json.dumps({**{k: os.environ[k] for k in ("BASE","FRESH","SCROLL","OLD","WAITS","GITHUB_SHA")}, "sha256": dict(reversed(l.split()) for l in sys.stdin)}))' > out/build.json
+          git show "$LIMITED:scripts/integration.py" > out/integration.py
+          sha256sum out/*.apk | python3 -c 'import json,os,sys; print(json.dumps({**{k: os.environ[k] for k in ("BASE","FRESH","LIMITED","GITHUB_SHA")}, "sha256": dict(reversed(l.split()) for l in sys.stdin)}))' > out/build.json
       - if: matrix.part == 'fixtures'
         run: |
           set -eu
@@ -82,9 +76,17 @@ jobs:
           python3 scripts/ci_gradle.py --workdir fixtures -- -PreactNativeArchitectures=x86_64 :compose:assembleDebug :reactnative:assembleDebug
           cp fixtures/compose/build/outputs/apk/debug/compose-debug.apk out/compose.apk
           cp fixtures/reactnative/build/outputs/apk/debug/reactnative-debug.apk out/reactnative.apk
-          git checkout -q "$FRESH" -- fixtures/compose
+          git checkout -q "$LIMITED" -- fixtures/compose
           python3 scripts/ci_gradle.py --workdir fixtures -- :compose:assembleDebug
           cp fixtures/compose/build/outputs/apk/debug/compose-debug.apk out/compose-pr.apk
+      - if: matrix.part == 'late'
+        run: |
+          for v in 1.0.5 1.2.1 1.4.3 1.7.6 1.9.4; do
+            fixtures/gradlew -p measure/late -q "-PcomposeVersion=$v" :lateapp:assembleRelease || { echo "::warning::Compose $v did not build"; continue; }
+            cp measure/late/lateapp/build/outputs/apk/release/lateapp-release.apk "out/late-$v.apk"
+          done
+          fixtures/gradlew -p measure/late -q :lateapp:assembleDebug && cp measure/late/lateapp/build/outputs/apk/debug/lateapp-debug.apk out/late-debug.apk
+          ls out
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: measure-build-${{ matrix.part }}
@@ -98,9 +100,9 @@ jobs:
     timeout-minutes: 50
     strategy:
       fail-fast: false
-      max-parallel: 9
+      max-parallel: 10
       matrix:
-        suite: [race-rn-load, race-rn-anim, scroll-native-idle, scroll-compose-idle, scroll-rn-idle, scroll-native-load, scroll-compose-load, scroll-rn-load, scroll-native-anim, scroll-compose-anim, scroll-rn-anim, taps-native-idle, taps-compose-idle, taps-rn-idle, taps-native-load, taps-compose-load, taps-rn-load]
+        suite: [late-1.7.6-idle, late-1.4.3-idle, late-1.2.1-idle, late-1.0.5-idle, late-1.9.4-idle, late-debug-idle, late-1.7.6-load, late-rn-idle, proof, cost-native-idle, cost-rn-idle, cost-compose-idle, cost-mixed-idle, cost-native-load, cost-rn-load, cost-compose-load, cost-mixed-load, tick-native-idle]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:

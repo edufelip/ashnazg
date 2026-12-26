@@ -19,6 +19,13 @@ public final class MainActivity extends ReactActivity {
     }
 
     @Override
+    protected void onCreate(android.os.Bundle state) {
+        super.onCreate(state);
+        String name = getIntent().getStringExtra("case");
+        if (name != null) dev.ashnazg.late.LateUi.attach(this, name);
+    }
+
+    @Override
     protected String getMainComponentName() {
         return "AshnazgRNFixture";
     }
