@@ -87,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [cause, screens, screens-load, screens-api34, change, change-load, flow, flow-load, flow-debuggable]
+        suite: [screens, change, change-load, flow, flow-load, flow-debuggable, flow-api34, flow-load-api34]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
