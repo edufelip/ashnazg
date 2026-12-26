@@ -22,14 +22,14 @@ STARTED = time.monotonic()
 APPS = {"native": ("dev.ashnazg.actprobe", "dev.ashnazg.actprobe.ProbeActivity", "actnative", "probe"),
         "compose": ("com.ashnazg.fixture.compose", "com.ashnazg.fixture.compose.MainActivity", "actcompose", "compose"),
         "rn": ("com.ashnazg.fixture.reactnative", "com.ashnazg.fixture.reactnative.MainActivity", "actrn", "reactnative")}
-PACE, UPQUIET, PRECISE, SWIPE_PACE, SWIPE_STOP, SCROLL_QUIET, ASYNC_DOWN, ASYNC_UP = (1 << i for i in range(8))
+PACE, UPQUIET, PRECISE, SWIPE_PACE, SWIPE_STOP, SCROLL_QUIET, ASYNC_DOWN, ASYNC_UP, POLL, FRESH = (1 << i for i in range(10))
 SAFE = PACE | PRECISE | SWIPE_STOP | SCROLL_QUIET
 ARMS = {  # flags, tap hold, long hold
     "base": (0, 80, 800), "pace": (PACE, 80, 800), "precise": (PRECISE, 80, 800), "pace+precise": (PACE | PRECISE, 80, 800),
     "quiet from up": (UPQUIET, 80, 800), "async down": (ASYNC_DOWN, 80, 800), "async up": (ASYNC_UP, 80, 800),
     "hold 40": (PACE | PRECISE, 40, 800), "hold 0": (PACE | PRECISE, 0, 800),
     "swipe pace": (SWIPE_PACE, 80, 800), "swipe pace+stop": (SWIPE_STOP, 80, 800), "scroll quiet": (SCROLL_QUIET, 80, 800),
-    "all safe": (SAFE, 80, 800), "long 650": (0, 80, 650), "long 500": (0, 80, 500)}
+    "poll": (POLL, 80, 800), "fresh": (FRESH, 80, 800), "all safe": (SAFE, 80, 800), "long 650": (0, 80, 650), "long 500": (0, 80, 500)}
 rows, problems, sections = [], [], []
 STATUS = re.compile(r"p=(-?\d+) s=(-?\d+) d=(-?\d+) l=(-?\d+) row=(-?\d+) depth=(-?\d+)")
 NAMES = ("plain", "single", "double", "long", "row", "depth")
@@ -255,6 +255,41 @@ def waiting(lab, n):
         time.sleep(0.3)
 
 
+def text_of(value, key):
+    return next((x.get("text") for x in value["nodes"] if str(x.get("testId", "")).endswith(key)), None)
+
+
+@section("waiting arms")
+def waiting_arms(lab, arms, n):
+    """Text appears at a varying time after a tap. Correct: it is reported, soon after it appears."""
+    for i in range(n):
+        late = 500 + 137 * (i % 8)
+        lab.go("base", "", {"action": "deep_link", "text": lab.link(f"depth={i % 2 + 1}&late={late}")}, keep=False)
+        for arm in turn(arms, i):
+            lab.go("base", "", {"action": "tap", "target": {"testId": "late"}}, keep=False)
+            lab.go(arm, "ui_wait, text appears later", {"condition": "visible", "target": {"text": "arrived"}, "timeoutMs": 3000}, method="ui_wait")
+            time.sleep(0.2)
+            row = lab.go(arm, "tap with expect, text appears later", {"action": "tap", "target": {"testId": "late"},
+                         "expect": {"visible": {"text": "arrived"}, "timeoutMs": 3000}})
+            rows[-1]["late"] = late; time.sleep(0.2)
+        for arm in arms:
+            lab.go(arm, "ui_wait, text never appears", {"condition": "visible", "target": {"text": "never"}, "timeoutMs": 1000}, method="ui_wait")
+
+
+@section("snapshot freshness")
+def freshness(lab, arms, n):
+    """The screen changes by itself between two snapshots. Does the second one show it?"""
+    lab.open("reset=1&late=600")
+    for i in range(n):
+        for arm in turn(arms, i):
+            lab.go("base", "", {"action": "tap", "target": {"testId": "late"}}, keep=False)
+            lab.set(arm); first = text_of(lab.look(), "lateText"); time.sleep(1.6)
+            for name in ("second", "third"):
+                began = time.perf_counter(); value = lab.look(); took = (time.perf_counter() - began) * 1000
+                rows.append({"env": lab.env, "app": lab.app, "case": f"{name} snapshot, 1 s after a change", "arm": arm, "ms": round(took, 2), "settled": None,
+                             "error": None, "first": first, "text": text_of(value, "lateText"), "ok": text_of(value, "lateText") == "arrived", "marks": []})
+
+
 def flow_steps(lab):
     return [("deep_link", {"action": "deep_link", "text": lab.link("depth=4")}),
             ("tap", {"action": "tap", "target": {"testId": "plain"}}),
@@ -330,7 +365,7 @@ class Supervisor(EmulatorSupervisor):
         self.tests_started = True
         os.environ["ANDROID_SERIAL"] = self.serial
         app, _, kind = SUITE.partition("-")
-        apps = list(APPS) if SUITE == "flow" else ["native"] if SUITE == "debuggable" else [app]
+        apps = list(APPS) if SUITE == "flow" else ["native"] if SUITE == "debuggable" else [kind] if app == "second" else [app]
         for name in ["agent-debuggable" if SUITE == "debuggable" else "agent"] + [APPS[a][3] for a in apps]:
             self._run("install", "-r", str(APKS / f"{name}.apk"), timeout=240)
         workers = []
@@ -338,7 +373,19 @@ class Supervisor(EmulatorSupervisor):
             for _ in range(os.cpu_count()):
                 workers.append(multiprocessing.get_context("fork").Process(target=spin, daemon=True)); workers[-1].start()
         try:
-            if SUITE == "flow":
+            if SUITE.startswith("second"):
+                app = SUITE.split("-")[1]
+                def work(lab):
+                    if app == "native": navigation(lab, ["base", "precise"], 12)
+                    freshness(lab, ["base", "fresh"], 10)
+                    waiting_arms(lab, ["base", "poll"], 16)
+                    pairs(lab, ["base", "pace+precise", "hold 40", "hold 0"], 15)
+                    plain_taps(lab, ["base", "fresh"], 20)
+                    scrolling(lab, ["base", "all safe"], 5)
+                self.lab(app, "idle", work)
+                self.lab(app, "idle", lambda lab: flow(lab, ["base", "all safe"], 7))
+                load(); self.lab(app, "load", work)
+            elif SUITE == "flow":
                 for a in apps: self.lab(a, "idle", lambda lab: flow(lab, ["base", "all safe"], 8))
                 load()
                 for a in apps: self.lab(a, "load", lambda lab: flow(lab, ["base", "all safe"], 5))
