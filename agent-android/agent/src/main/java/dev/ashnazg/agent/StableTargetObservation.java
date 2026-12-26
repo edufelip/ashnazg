@@ -6,6 +6,7 @@ final class StableTargetObservation {
 
     static final long STEADY_WINDOW_MS = 120;
     static final long CHANGED_WINDOW_MS = 500;
+    static final long SAMPLE_MS = 16;
 
     static final class Result {
         final android.graphics.Rect bounds;
@@ -81,6 +82,13 @@ final class StableTargetObservation {
         }
         return elapsedMs - stableSince >= (changedWindow ? CHANGED_WINDOW_MS : STEADY_WINDOW_MS)
                 ? Decision.READY : Decision.WAIT;
+    }
+
+    /** Pause before the next sample: the usual interval, or less when the window ends sooner. */
+    long nextSampleMs(long elapsedMs) {
+        if (lastNode == null) return SAMPLE_MS;
+        long remaining = (changedWindow ? CHANGED_WINDOW_MS : STEADY_WINDOW_MS) - (elapsedMs - stableSince);
+        return Math.min(SAMPLE_MS, Math.max(1, remaining));
     }
 
     void resetAfterMissingWindow() { reset(); }

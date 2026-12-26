@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "events": [
+    {"index": 0, "kind": "assertion", "status": "failed", "id": "total-visible"}
+  ],
+  "reproduction": {
+    "environment": "disposable-mock",
+    "seed": 7,
+    "screen": "Editor",
+    "flow": {
+      "steps": [
+        {"id": "open-editor", "op": "navigate", "target": "Editor"},
+        {"id": "save-item", "op": "tap", "target": "save"},
+        {"id": "total-visible", "op": "assert_text", "target": "total"}
+      ]
+    },
+    "failure": {"id": "total-visible", "category": "assertion", "screen": "Editor"}
+  }
+}
