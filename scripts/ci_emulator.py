@@ -379,7 +379,7 @@ class EmulatorSupervisor:
     def run_checks(self) -> None:
         checks = [
             [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
-            [sys.executable, "scripts/integration.py", "--framework-fixtures", "--output",
+            [sys.executable, "scripts/integration.py", "--framework-fixtures", "--native-audit", "--output",
              "artifacts/integration.json", "--artifacts", "artifacts/integration"],
             [sys.executable, "scripts/benchmark.py", "--iterations", "10", "--output",
              "artifacts/benchmark.json"],

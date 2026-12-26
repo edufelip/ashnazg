@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "runner": "xctest",
+  "report_format": "xcresult-tests",
+  "run_id": "ios-fixture",
+  "expected_cases": [
+    "testNotesCorrectedLabelIsNotReported",
+    "testNotesMissingLabelIsReported",
+    "testQueueCorrectedLabelIsNotReported",
+    "testQueueMissingLabelIsReported",
+    "testBridgeSession",
+    "testPinnedJourneyThroughVisibleControls",
+    "testBridgeSnapshotWalkKeepsTheWireInvariants",
+    "testObserveTapObserveAndCapture",
+    "testTypesIntoTheIdentifiedField",
+    "testTypesObservedPrefixIntoTheIdentifiedField"
+  ],
+  "exit_code": 0,
+  "cleanup": null,
+  "report_path": "real/xcresult-tests.json"
+}

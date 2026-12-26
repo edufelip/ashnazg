@@ -1924,8 +1924,9 @@ async fn serve_http_with_optional_lease(
         anyhow::bail!("ASHNAZG_HTTP_TOKEN must not be empty");
     }
     let listener = tokio::net::TcpListener::bind(addr).await?;
+    let bound_address = listener.local_addr()?;
     let app = http_app_with_lease(config, token, lease);
-    tracing::info!(address = %addr, endpoint = "/mcp", "MCP Streamable HTTP listening");
+    tracing::info!(address = %bound_address, endpoint = "/mcp", "MCP Streamable HTTP listening");
     axum::serve(listener, app).await?;
     Ok(())
 }
@@ -3011,6 +3012,45 @@ mod tests {
         assert_eq!(*events.lock().unwrap(), ["shutdown"]);
     }
 
+    /// Proves that a stopped server no longer owns its port. Another test in this
+    /// process may be given the free port first, so a taken port is tried again
+    /// for a short time. A listener that was never released still fails.
+    async fn assert_port_released(address: std::net::SocketAddr, limit: Duration) {
+        let deadline = tokio::time::Instant::now() + limit;
+        loop {
+            match tokio::net::TcpListener::bind(address).await {
+                Ok(_) => return,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::AddrInUse
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Err(error) => panic!("{address} was not released: {error}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_port_that_is_taken_for_a_moment_is_tried_again() {
+        let held = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = held.local_addr().unwrap();
+        let holder = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            drop(held);
+        });
+        assert!(tokio::net::TcpListener::bind(address).await.is_err());
+        assert_port_released(address, Duration::from_secs(5)).await;
+        holder.await.unwrap();
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "was not released")]
+    async fn a_listener_that_is_never_released_is_reported() {
+        let held = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        assert_port_released(held.local_addr().unwrap(), Duration::from_millis(100)).await;
+    }
+
     #[tokio::test]
     async fn native_http_authenticates_and_releases_listener_on_cancellation() {
         let events = Arc::new(StdMutex::new(Vec::new()));
@@ -3055,8 +3095,7 @@ mod tests {
             .unwrap()
             .unwrap()
             .unwrap();
-        let rebound = tokio::net::TcpListener::bind(address).await.unwrap();
-        drop(rebound);
+        assert_port_released(address, Duration::from_secs(5)).await;
         assert_eq!(*events.lock().unwrap(), ["shutdown"]);
     }
 
@@ -3111,7 +3150,7 @@ mod tests {
             "HTTP shutdown waited for the client's unfinished body"
         );
         assert_eq!(*events.lock().unwrap(), ["shutdown"]);
-        drop(tokio::net::TcpListener::bind(address).await.unwrap());
+        assert_port_released(address, Duration::from_secs(5)).await;
     }
 
     #[tokio::test]

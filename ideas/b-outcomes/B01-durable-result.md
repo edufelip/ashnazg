@@ -11,7 +11,7 @@ Pair a visible success with an independent read of the changed fixture record af
 | Effort | M · 4–10 days |
 | Version added | v0.4.0 |
 | Date added | 2026-12-22 |
-| Evidence | [Tests](../../tests/test_experience_durable_result.py) |
+| Evidence | [Tests](../../tests/test_experience_durable_result.py) · [Live check](../../scripts/android_notes.py) |
 
 **Required when implementing B01.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -63,7 +63,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 4. [x] Compare the observed revision and count to the frozen expectation. Return failed for a contradictory fresh read and inconclusive for a missing, stale or same-cache observation. Never repeat the app action.
 5. [x] Attach the result to a separate outcome document keyed by suite assignment. Keep the original suite receipt immutable.
 6. [x] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
-7. [ ] Demonstrate the check after reopening an Ashnazg fixture build before claiming live coverage.
+7. [x] Demonstrate the check after reopening an Ashnazg fixture build before claiming live coverage.
 
 ## Verification
 
@@ -94,6 +94,47 @@ and zero after discard. A row for B did not satisfy A. The string-key
 service log gave the same decisions. Missing, cached and stale reads
 remained inconclusive. The suite still verified after writing a separate
 failed outcome. No live fixture app was reopened.
+
+### 2026-12-24 · Live fixture · Unreleased
+
+```sh
+python3 -B -m scripts.android_notes --live --check durable_result
+```
+
+On an Android 15 (API 35) emulator the notes fixture saved a note, was
+stopped, and was opened again. The host read a copy of its database after the
+stop. The healthy save passed. With `discard-write` the screen still said
+"Saved" and showed the text, and the reopened app showed none, so the check
+failed. With `collateral-delete` the note persisted and the deletion of B's
+note 17 was named. Without an observation the result was inconclusive.
+Physical devices and other apps were not tested.
+
+### 2026-12-24 · Review corrections · Unreleased
+
+The live check above did not prove what it claimed. It counted any row for note
+17 without comparing the text, and it read the reopened screen without judging
+it, so an app that saved other text or lost the note on restart would have
+passed. Now the stored text must match. The app is opened in a new process first,
+that screen must show the text too, and only then is the database copied.
+
+[Tests](../../tests/test_android_notes.py) run the real check against an
+in-memory app that saves other text, forgets the note on restart or shows
+nothing after it. All three fail. The live run was repeated on the same emulator
+and gave the expected result in all four cases.
+
+A second review found no false pass. On a slow phone the copy of the database might
+never have settled, so one device command now reads it twice. The report also lists
+the checks that did not run (`not_run`) and what adb said when a command failed. The
+live run was repeated after that, with the same result.
+
+A later review found that a phone that cannot run `pidof` looked like one where the app
+had ended. The device must now say that it found no process. All five live checks were
+run again on the emulator and gave the expected results.
+
+### 2026-12-24 · Hosted evidence · Unreleased
+
+The live run passed in hosted CI on the Android emulator and on ReDroid, both API 35.
+The [saved reports](../../docs/evidence/live-outcomes-167db47/README.md) are from commit `167db47`.
 
 ## References
 
