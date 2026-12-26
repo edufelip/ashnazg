@@ -70,6 +70,16 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006 cmake;3.22.1'
       - name: Build agent unit tests, lint, and APKs
         run: python3 scripts/ci_gradle.py --workdir agent-android -- test lint assembleDebug
+      - name: Require an agent APK that is not debuggable
+        run: |
+          aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          agent="$("$aapt2" dump badging agent-android/agent/build/outputs/apk/debug/agent-debug.apk)"
+          fixture="$("$aapt2" dump badging agent-android/fixture/build/outputs/apk/debug/fixture-debug.apk)"
+          grep -qx application-debuggable <<< "$fixture" # the fixture is debuggable, so this proves the flag is visible
+          if grep -qx application-debuggable <<< "$agent"; then
+            echo '::error::agent-debug.apk is debuggable, which makes the agent slower'
+            exit 1
+          fi
       - name: Install React Native dependencies
         run: npm ci
         working-directory: fixtures/reactnative
