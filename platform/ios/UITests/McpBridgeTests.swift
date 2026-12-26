@@ -11,6 +11,10 @@ import Network
 final class McpBridgeTests: XCTestCase {
     @MainActor private var typingSelector: String?
 
+    /// How long the final typed text must stay before the reply. Some apps
+    /// change the text, or another label, a moment after the last key.
+    static let typedTextHold: TimeInterval = 1.5
+
     /// True when this session launches an external manifest-pinned app
     /// (`ashnazg mcp --ios-app`) instead of the in-tree fixture.
     @MainActor private var externalApp = false
@@ -139,7 +143,10 @@ final class McpBridgeTests: XCTestCase {
             // Only the fixture owns a counter element; an external app
             // reports its observed image only.
             if !externalApp {
-                response["counter"] = app.staticTexts["fixture-count"].label
+                guard let counter = try? app.staticTexts["fixture-count"].snapshot() else {
+                    return ["ok": false, "error": "fixture counter unavailable"]
+                }
+                response["counter"] = counter.label
             }
             return response
         default:
@@ -202,7 +209,7 @@ final class McpBridgeTests: XCTestCase {
         if matches == 0 {
             let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             if let button = springboardPromptButton(text, in: springboard) {
-                guard button.isEnabled, button.isHittable else {
+                guard (try? button.snapshot())?.isEnabled == true, button.isHittable else {
                     return [
                         "ok": false,
                         "error": "selector text \(text) is not an enabled hittable element",
@@ -242,7 +249,7 @@ final class McpBridgeTests: XCTestCase {
                     "error": "selector \(selector) matched \(matches) elements, expected exactly one"]
         }
         let element = query.element(boundBy: 0)
-        guard element.isEnabled, element.isHittable else {
+        guard (try? element.snapshot())?.isEnabled == true, element.isHittable else {
             return ["ok": false, "error": "selector \(selector) is not an enabled hittable element"]
         }
         if external {
@@ -256,7 +263,9 @@ final class McpBridgeTests: XCTestCase {
             return snapshotResponse(app: app, includeSystemPrompts: external)
         }
         let count = app.staticTexts["fixture-count"]
-        let before = count.label
+        guard let before = try? count.snapshot().label else {
+            return ["ok": false, "error": "fixture counter unavailable"]
+        }
         element.tap()
         let changed = NSPredicate(format: "label != %@", before)
         guard FastCheck.wait(for: changed, on: count, timeout: 10) else {
@@ -287,23 +296,21 @@ final class McpBridgeTests: XCTestCase {
                     "error": "selector \(selector) matched \(matches) elements, expected exactly one"]
         }
         let element = query.element(boundBy: 0)
-        guard element.isEnabled, element.isHittable else {
+        guard let field = try? element.snapshot(), field.isEnabled, element.isHittable else {
             return ["ok": false, "error": "selector \(selector) is not an enabled hittable element"]
         }
-        guard element.elementType == .textField || element.elementType == .secureTextField else {
+        let secure = field.elementType == .secureTextField
+        guard field.elementType == .textField || secure else {
             return ["ok": false, "error": "selector \(selector) is not an editable text element"]
         }
-        // XCUI may report a placeholder as the value of an empty field; that
-        // is not typed content.
-        let reported = element.value as? String ?? ""
-        let placeholder = element.placeholderValue ?? ""
-        let existing = reported == placeholder ? "" : reported
+        // A snapshot distinguishes an empty field from text equal to its placeholder.
+        let existing = field.value as? String ?? ""
         if value.isEmpty {
             // Parity with the shared schema: an empty payload settles as a
             // no-op with a fresh snapshot, never an error.
             return Self.snapshotResponse(app: app, includeSystemPrompts: externalApp)
         }
-        if element.elementType == .secureTextField && !existing.isEmpty {
+        if secure && !existing.isEmpty {
             // Mirrors the Android boundary on nonempty secure text; the
             // bridge offers no clear action to work around it.
             return ["ok": false,
@@ -319,7 +326,7 @@ final class McpBridgeTests: XCTestCase {
         if !keepsFocus {
             element.tap()
             if !Self.awaitKeyboardFocus(element, timeout: 5) {
-                guard element.isEnabled, element.isHittable else {
+                guard (try? element.snapshot())?.isEnabled == true, element.isHittable else {
                     return [
                         "ok": false,
                         "error": "selector \(selector) is not an enabled hittable element",
@@ -353,7 +360,7 @@ final class McpBridgeTests: XCTestCase {
         // bullet, exactly one more than before — without reading or echoing
         // content.
         let prefixSettled: NSPredicate
-        if element.elementType == .secureTextField {
+        if secure {
             prefixSettled = NSPredicate(
                 format: "value MATCHES %@ AND value.length == %d",
                 "^[•●*]+$",
@@ -368,8 +375,10 @@ final class McpBridgeTests: XCTestCase {
             // only; typed content is never echoed, matching the existing
             // redaction style.
             typingSelector = nil
-            let postTyping = element.value as? String ?? ""
-            let observed = postTyping == element.placeholderValue ? "" : postTyping
+            guard let current = try? element.snapshot() else {
+                return ["ok": false, "error": "unconfirmed prefix after first grapheme: field unavailable"]
+            }
+            let observed = current.value as? String ?? ""
             let delta = observed.count - existing.count
             let classification: String
             switch delta {
@@ -388,15 +397,10 @@ final class McpBridgeTests: XCTestCase {
             element.typeText(remainder)
         }
         let expected = existing + value
-        // The settle never embeds the typed value in a predicate: XCTest may
-        // retain predicate descriptions in native diagnostics. A plain field
-        // settles on the observed content (the payload is the synthetic
-        // fixture value); a secure field settles on a genuine native mask
-        // observation only — every character a mask bullet, exactly the
-        // typed length, mirroring the Android password mask comparison
-        // without reading or echoing content.
+        // Only a plain predicate compares the typed value. Secure text
+        // must match the native mask and length without exposing the input.
         let settled: NSPredicate
-        if element.elementType == .secureTextField {
+        if secure {
             settled = NSPredicate(
                 format: "value MATCHES %@ AND value.length == %d",
                 "^[•●*]+$",
@@ -405,41 +409,21 @@ final class McpBridgeTests: XCTestCase {
         } else {
             settled = NSPredicate(format: "value == %@", expected)
         }
-        guard FastCheck.wait(for: settled, on: element, timeout: 10) else {
+        guard FastCheck.wait(for: settled, on: element, timeout: 10, holding: Self.typedTextHold) else {
             return ["ok": false, "error": "fixture text did not settle after typing"]
         }
         typingSelector = selector
         return Self.snapshotResponse(app: app, includeSystemPrompts: externalApp)
     }
 
-    /// True when the field or any of its descendants currently owns XCTest
-    /// keyboard focus.
+    /// A disappearing field must fail the focus check without a live KVC
+    /// read on the lost element. Check descendants on the same capture.
     @MainActor
-    private static func hasKeyboardFocus(_ element: XCUIElement) -> Bool {
-        if (element.value(forKey: "hasKeyboardFocus") as? Bool) == true {
-            return true
+    static func awaitKeyboardFocus(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+        FastCheck.wait(timeout: timeout) {
+            guard let field = try? element.snapshot() else { return false }
+            return FastCheck.hasKeyboardFocus(field)
         }
-        return element.descendants(matching: .any)
-            .matching(NSPredicate(format: "hasKeyboardFocus == true"))
-            .firstMatch
-            .exists
-    }
-
-    /// Bounded wait for `element` (or a descendant) to take keyboard focus
-    /// before dispatching `typeText`.
-    @MainActor
-    private static func awaitKeyboardFocus(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
-        if hasKeyboardFocus(element) {
-            return true
-        }
-        let focused = NSPredicate(format: "hasKeyboardFocus == true")
-        if FastCheck.wait(for: focused, on: element, timeout: timeout) {
-            return true
-        }
-        return element.descendants(matching: .any)
-            .matching(NSPredicate(format: "hasKeyboardFocus == true"))
-            .firstMatch
-            .exists
     }
 
     /// One controlled reveal of a uniquely matched enabled element clipped
@@ -463,7 +447,7 @@ final class McpBridgeTests: XCTestCase {
                     "error": "selector \(selector) matched \(matches) elements, expected exactly one"]
         }
         let element = query.element(boundBy: 0)
-        guard element.isEnabled else {
+        guard (try? element.snapshot())?.isEnabled == true else {
             return ["ok": false, "error": "selector \(selector) is not an enabled hittable element"]
         }
         if element.isHittable {
@@ -483,9 +467,11 @@ final class McpBridgeTests: XCTestCase {
         }
         // Direction down moves content upward: one bounded swipe, no retry.
         container.swipeUp()
-        let revealed = NSPredicate(format: "hittable == true AND enabled == true")
-        guard FastCheck.wait(for: revealed, on: element, timeout: 10),
-              query.count == 1 else {
+        // A missing element is not hittable; no capture offers this attribute.
+        let revealed = FastCheck.wait(timeout: 10) {
+            element.isHittable && (try? element.snapshot())?.isEnabled == true
+        }
+        guard revealed, query.count == 1 else {
             return [
                 "ok": false,
                 "error": "selector \(selector) did not settle into a visibly hittable "
@@ -585,11 +571,11 @@ final class McpBridgeTests: XCTestCase {
         into nodes: inout [[String: Any]]
     ) {
         let notNow = app.buttons["Not Now"]
-        if notNow.exists, notNow.isHittable,
+        if notNow.exists, notNow.isHittable, let button = try? notNow.snapshot(),
            !nodes.contains(where: { node in
                (node["role"] as? String) == "button" && (node["text"] as? String) == "Not Now"
            }) {
-            let frame = notNow.frame
+            let frame = button.frame
             if frame.width > 0, frame.height > 0,
                frame.minX.isFinite, frame.minY.isFinite,
                frame.maxX.isFinite, frame.maxY.isFinite {
@@ -611,11 +597,11 @@ final class McpBridgeTests: XCTestCase {
         if springboard.buttons["Open"].exists, springboard.buttons["Cancel"].exists {
             for label in ["Open", "Cancel"] {
                 let button = springboard.buttons[label]
-                if button.isHittable,
+                if button.isHittable, let capture = try? button.snapshot(),
                    !nodes.contains(where: {
                        ($0["role"] as? String) == "button" && ($0["text"] as? String) == label
                    }) {
-                    let frame = button.frame
+                    let frame = capture.frame
                     if frame.width > 0, frame.height > 0,
                        frame.minX.isFinite, frame.minY.isFinite,
                        frame.maxX.isFinite, frame.maxY.isFinite {
@@ -624,7 +610,7 @@ final class McpBridgeTests: XCTestCase {
                             "role": "button",
                             "text": label,
                             "rect": [frame.minX, frame.minY, frame.maxX, frame.maxY],
-                            "enabled": button.isEnabled,
+                            "enabled": capture.isEnabled,
                         ])
                     }
                 }
