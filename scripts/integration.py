@@ -931,6 +931,24 @@ def verify_compose_late_changes(client: RpcClient) -> list[str]:
             "compose_mixed_native_late_change", "wait_keeps_delta_base"]
 
 
+def verify_compose_in_native_screen(client: RpcClient, harness: DeviceHarness) -> list[str]:
+    """Plain views may be read from Android's cache. That must end as soon as Compose appears, even if it is still empty."""
+    harness.launch_fixture("com.ashnazg.fixture.compose", ".HostActivity")
+    for number in (1, 2):
+        reply = act(client, {"action": "tap", "target": {"text": "Add Compose later"}})
+        if any(node.get("text") == f"Hosted text {number}" for node in reply["nodes"]):
+            raise IntegrationFailure("the hosted text landed before the action reply")
+        shown = client.call("ui_wait", {"condition": "visible", "target": {"text": f"Hosted text {number}"},
+                                        "timeoutMs": 5000})
+        if shown["matched"] is not True:
+            raise IntegrationFailure("ui_wait missed text in a Compose view that a native screen added")
+        time.sleep(1.5)
+        after = [node.get("text") for node in client.call("ui_snapshot")["nodes"]]
+        if f"Changed text {number}" not in after:
+            raise IntegrationFailure("ui_snapshot returned old text of a Compose view in a native screen")
+    return ["compose_added_to_native_screen"]
+
+
 def prepare_native_fixture(client: RpcClient, harness: DeviceHarness) -> None:
     package = "dev.ashnazg.fixture"
     harness.adb_cmd("shell", "am", "force-stop", package)
@@ -1198,6 +1216,7 @@ def main() -> int:
                     client, harness, "com.ashnazg.fixture.compose", "com.ashnazg.fixture.compose.MainActivity",
                     "compose-button", "Compose count: 0", "Compose count: 1", artifact_dir))
                 rpc_passed.extend(verify_compose_late_changes(client))
+                rpc_passed.extend(verify_compose_in_native_screen(client, harness))
                 rpc_passed.extend(verify_framework_fixture(
                     client, harness, "com.ashnazg.fixture.reactnative", "com.ashnazg.fixture.reactnative.MainActivity",
                     "rn-button", "React Native count: 0", "React Native count: 1", artifact_dir))

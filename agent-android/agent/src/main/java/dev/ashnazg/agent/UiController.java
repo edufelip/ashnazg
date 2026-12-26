@@ -63,6 +63,7 @@ final class UiController {
     private boolean logTruncated;
     private int nextSnapshotId = 1;
     private long lastCaptureMs;
+    private boolean lastCaptureProvided;
     private int lastReadyWindowId = -1;
     private long lastReadyWindowGeneration = -1;
     private WindowGeometryStability.Bounds lastReadyWindowBounds;
@@ -486,18 +487,29 @@ final class UiController {
         releaseCurrent();
         long started = SystemClock.elapsedRealtime();
         int id = nextSnapshotId++;
-        Snapshot snap = new Snapshot(id);
-        // Only events keep the client-side node cache up to date. Compose sends none to UiAutomation, and a
-        // silent window looks the same as an unchanged one, so every snapshot reads from the app.
-        automation.clearCache();
-        AccessibilityNodeInfo root = automation.getRootInActiveWindow();
-        if (root == null) throw new NoActiveWindowException();
-        walk(root, 0, snap, includeInvisible, 0, "0", null, -1);
-        root.recycle();
+        Snapshot snap = read(id, includeInvisible, lastCaptureProvided);
+        // Views send an event when they, or a view inside them, change. So the cached tree is only behind where
+        // a provider made the nodes, and it always shows that provider's host.
+        if (snap.provided && !lastCaptureProvided) {
+            discard(snap);
+            snap = read(id, includeInvisible, true);
+        }
+        lastCaptureProvided = snap.provided;
         snap.json = toJson(snap, maxBytes, keyed);
         remember(snap, includeInvisible);
         current = snap;
         lastCaptureMs = SystemClock.elapsedRealtime() - started;
+        return snap;
+    }
+
+    /** Only events keep the client-side node cache up to date. A fresh read does not use it. */
+    private Snapshot read(int id, boolean includeInvisible, boolean fresh) throws JSONException {
+        Snapshot snap = new Snapshot(id);
+        if (fresh) automation.clearCache();
+        AccessibilityNodeInfo root = automation.getRootInActiveWindow();
+        if (root == null) throw new NoActiveWindowException();
+        walk(root, 0, snap, includeInvisible, 0, "0", null, -1);
+        root.recycle();
         return snap;
     }
 
@@ -511,6 +523,7 @@ final class UiController {
                       int parentId, String path, String scopedPackage, int scopedWindowId) throws JSONException {
         if (depth > MAX_DEPTH || snap.visited >= MAX_NODES) { snap.truncated = true; return; }
         snap.visited++;
+        if (!snap.provided) snap.provided = ProvidedNode.matches(node);
         boolean visible = node.isVisibleToUser();
         CharSequence raw = node.getText();
         boolean password = node.isPassword();
@@ -552,7 +565,7 @@ final class UiController {
                     walk(child, depth + 1, snap, includeInvisible, semanticParent, path + "/" + i,
                             scopedPackage, scopedWindowId);
                 } finally { child.recycle(); }
-            }
+            } else snap.provided = true; // A node that cannot be read cannot be trusted either.
             if (snap.visited >= MAX_NODES) { snap.truncated = true; break; }
         }
     }
@@ -1200,7 +1213,7 @@ final class UiController {
                 if (accessibilityEventGeneration.get() != generation) continue;
                 long remaining = deadline - SystemClock.elapsedRealtime();
                 if (remaining > 0) {
-                    try { accessibilityEventMonitor.wait(WaitRecheck.sleepMs(remaining, lastCaptureMs, expectation.target.id != null)); }
+                    try { accessibilityEventMonitor.wait(WaitRecheck.sleepMs(remaining, lastCaptureMs, sample.provided && expectation.target.id == null)); }
                     catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
                 }
             }
@@ -1254,7 +1267,7 @@ final class UiController {
                 if (accessibilityEventGeneration.get() != generation) continue;
                 long remaining = deadline - SystemClock.elapsedRealtime();
                 if (remaining > 0) {
-                    try { accessibilityEventMonitor.wait(WaitRecheck.sleepMs(remaining, lastCaptureMs, target.id != null)); }
+                    try { accessibilityEventMonitor.wait(WaitRecheck.sleepMs(remaining, lastCaptureMs, sample.provided && target.id == null)); }
                     catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
                 }
             }
@@ -1397,7 +1410,7 @@ final class UiController {
 
     private void releaseCurrent() { if (current != null) { for (Record record : current.records) record.node.recycle(); current = null; } }
     private static final class Snapshot {
-        final int id; final List<Record> records = new ArrayList<>(); int visited; int windowId = -1; boolean truncated; boolean budgetLimited; JSONObject json;
+        final int id; final List<Record> records = new ArrayList<>(); int visited; int windowId = -1; boolean provided; boolean truncated; boolean budgetLimited; JSONObject json;
         Snapshot(int id) { this.id = id; }
     }
     private static final class ExploreObservation {
