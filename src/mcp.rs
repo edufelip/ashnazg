@@ -106,6 +106,7 @@ pub struct AshnazgServer {
     provider: NativeProvider,
     backend_set: Option<Arc<AndroidBackendSet>>,
     lease: Option<Arc<LeaseContext>>,
+    goal: Option<Arc<crate::goal::Goal>>,
     tool_router: ToolRouter<Self>,
     #[cfg(target_os = "macos")]
     ios: Option<std::sync::Arc<crate::ios_fixture::FixtureSession>>,
@@ -531,6 +532,7 @@ impl AshnazgServer {
             provider: NativeProvider::External,
             backend_set: Some(backend_set),
             lease: None,
+            goal: None,
             tool_router: Self::router(ui_extensions),
             #[cfg(target_os = "macos")]
             ios: None,
@@ -538,7 +540,7 @@ impl AshnazgServer {
     }
 
     fn router(ui_extensions: bool) -> ToolRouter<Self> {
-        let router = Self::tool_router();
+        let router = Self::tool_router().with_disabled("verify_goal");
         if ui_extensions {
             router
         } else {
@@ -552,6 +554,7 @@ impl AshnazgServer {
             provider: NativeProvider::Ready(Arc::new(native)),
             backend_set: None,
             lease: None,
+            goal: None,
             tool_router: Self::router(false),
             #[cfg(target_os = "macos")]
             ios: None,
@@ -564,6 +567,7 @@ impl AshnazgServer {
             provider: NativeProvider::Initializing(readiness),
             backend_set: None,
             lease: None,
+            goal: None,
             tool_router: Self::router(false),
             #[cfg(target_os = "macos")]
             ios: None,
@@ -579,7 +583,9 @@ impl AshnazgServer {
             provider: NativeProvider::External,
             backend_set: None,
             lease: None,
+            goal: None,
             tool_router: Self::tool_router()
+                .with_disabled("verify_goal")
                 .with_disabled("app_install")
                 .with_disabled("app_logs")
                 .with_disabled("ui_wait"),
@@ -919,8 +925,45 @@ fn ios_selector_field(
     Ok(())
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GoalParams {
+    pub run_id: String,
+}
+
 #[tool_router]
 impl AshnazgServer {
+    #[tool(
+        name = "verify_goal",
+        description = "Check a leased run against the host goal using fresh UI, reopened state and API effects. Only passed confirms success.",
+        annotations(read_only_hint = true)
+    )]
+    pub async fn verify_goal(
+        &self,
+        Parameters(params): Parameters<GoalParams>,
+        request_cancel: CancellationToken,
+    ) -> Result<Json<Value>, ErrorData> {
+        let goal = self
+            .goal
+            .as_ref()
+            .filter(|g| g.accepts(&params.run_id))
+            .ok_or_else(|| ErrorData::invalid_params("unknown goal", None))?;
+        let guard = self
+            .begin_lease_operation(Operation::Assert)?
+            .ok_or_else(|| ErrorData::internal_error("missing goal lease", None))?;
+        let before = goal.observe();
+        let snapshot = self
+            .guest_json(
+                "ui_snapshot",
+                serde_json::json!({"includeInvisible":false}),
+                request_cancel,
+            )
+            .await?;
+        let result = goal.verify(before, &snapshot);
+        Self::check_lease_operation(&guard)?;
+        Ok(Json(result))
+    }
+
     #[tool(
         name = "ui_snapshot",
         description = "Return the current semantic Android UI snapshot.",
@@ -1387,11 +1430,27 @@ async fn serve_stdio_with_optional_lease(
     ui_extensions: bool,
     lease: Option<LeaseContext>,
 ) -> anyhow::Result<()> {
-    use rmcp::ServiceExt;
     let server = match lease {
         Some(lease) => AshnazgServer::new_with_lease(config, ui_extensions, lease),
         None => AshnazgServer::new_with_extensions(config, ui_extensions),
     };
+    run_stdio(server).await
+}
+
+pub async fn serve_stdio_with_goal(
+    config: HostConfig,
+    lease: LeaseContext,
+    directory: &std::path::Path,
+) -> anyhow::Result<()> {
+    let goal = crate::goal::Goal::load(directory, lease.fence())?;
+    let mut server = AshnazgServer::new_with_lease(config, false, lease);
+    server.goal = Some(Arc::new(goal));
+    server.tool_router = AshnazgServer::tool_router().with_disabled("ui_wait");
+    run_stdio(server).await
+}
+
+async fn run_stdio(server: AshnazgServer) -> anyhow::Result<()> {
+    use rmcp::ServiceExt;
     server
         .serve(rmcp::transport::io::stdio())
         .await?

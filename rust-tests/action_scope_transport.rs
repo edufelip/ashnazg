@@ -25,6 +25,7 @@ struct Recording {
 
 struct Fixture {
     _home: tempfile::TempDir,
+    session_id: String,
     calls: Arc<Mutex<Recording>>,
     guest_task: tokio::task::JoinHandle<()>,
     mcp: Command,
@@ -122,7 +123,7 @@ impl Fixture {
                                 json!({"package":record.foreground,"scopeVersion":1})
                             }
                             "scoped_ui_snapshot" if request["params"]["package"] == APP => {
-                                json!({"snapshotId":1,"nodes":[],"truncated":false})
+                                json!({"snapshotId":1,"nodes":[{"testId":"com.example.demo:id/status","text":"Saved","password":false}],"truncated":false})
                             }
                             "scoped_ui_act"
                                 if request["params"]["package"] == APP
@@ -146,6 +147,7 @@ impl Fixture {
         });
         Self {
             _home: home,
+            session_id: lease["session_id"].as_str().unwrap().to_owned(),
             calls,
             guest_task,
             mcp,
@@ -436,4 +438,49 @@ async fn alternate_provider_cannot_ignore_lease_flags() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("cannot be combined"));
     assert!(fixture.methods().is_empty());
+}
+
+#[tokio::test]
+async fn goal_tool_reads_only_the_host_contract_and_respects_scope() {
+    let mut fixture = Fixture::new("read-only", &[], false).await;
+    let root = fixture._home.path();
+    for (name, source) in [
+        ("goal", include_str!("../examples/workflows/goal/goal.json")),
+        (
+            "store",
+            include_str!("../examples/workflows/goal/store.json"),
+        ),
+        ("api", include_str!("../examples/workflows/goal/api.json")),
+    ] {
+        let mut doc: Value = serde_json::from_str(source).unwrap();
+        doc["session_id"] = json!(fixture.session_id);
+        if name != "goal" {
+            doc["observed_ms"] = json!(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_millis()
+            );
+        }
+        std::fs::write(root.join(format!("{name}.json")), doc.to_string()).unwrap();
+    }
+    fixture.mcp.arg("--goal-dir").arg(root);
+    let (responses, _) = fixture
+        .stdio(&[
+            ("verify_goal", json!({"run_id":"wrong"})),
+            ("verify_goal", json!({"run_id":"trial-42","after":[]})),
+            ("verify_goal", json!({"run_id":"trial-42"})),
+        ])
+        .await;
+    assert!(responses[0].to_string().contains("unknown goal"));
+    assert!(responses[1]["error"].is_object() || responses[1]["result"]["isError"] == true);
+    assert!(
+        responses[2]["result"].to_string().contains("passed"),
+        "{responses:?}"
+    );
+    assert!(!responses[2].to_string().contains("Published"));
+    assert_eq!(
+        fixture.methods(),
+        ["scope_foreground", "scoped_ui_snapshot"]
+    );
 }

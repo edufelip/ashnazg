@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "session_id": "example",
+  "generation": 1,
+  "run_id": "trial-42",
+  "actor": "editor",
+  "test_id": "com.example.demo:id/status",
+  "text": "Saved",
+  "before": [{"key":"note","revision":1,"value":"Draft"},{"key":"other","revision":1,"value":"Keep"}],
+  "after": [{"key":"note","revision":2,"value":"Published"},{"key":"other","revision":1,"value":"Keep"}],
+  "effects": [{"operation":"update","key":"note","revision":2}]
+}

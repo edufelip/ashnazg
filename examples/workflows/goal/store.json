@@ -1,0 +1,14 @@
+{
+  "source": "store",
+  "session_id": "example",
+  "generation": 1,
+  "run_id": "trial-42",
+  "actor": "editor",
+  "observed_ms": 1,
+  "complete": true,
+  "data": {
+    "reopened": true,
+    "before": [{"key":"note","revision":1,"value":"Draft"},{"key":"other","revision":1,"value":"Keep"}],
+    "after": [{"key":"note","revision":2,"value":"Published"},{"key":"other","revision":1,"value":"Keep"}]
+  }
+}

@@ -7,6 +7,7 @@ mod axml_package;
 pub mod build_identity;
 pub mod capability_help;
 pub mod explore;
+mod goal;
 mod guest;
 mod host;
 pub mod ios_app;
