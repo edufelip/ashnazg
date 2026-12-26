@@ -1,0 +1,20 @@
+diff --git a/agent-android/agent/src/main/java/dev/ashnazg/agent/UiController.java b/agent-android/agent/src/main/java/dev/ashnazg/agent/UiController.java
+index 603091d..a008208 100644
+--- a/agent-android/agent/src/main/java/dev/ashnazg/agent/UiController.java
++++ b/agent-android/agent/src/main/java/dev/ashnazg/agent/UiController.java
+@@ -1186,6 +1186,7 @@ final class UiController {
+             catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+             // Read before the sample, so a change that lands while it is being taken causes another one.
+             eventMark = accessibilityEvents.mark();
++            automation.clearCache();
+             if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
+         }
+         // Always take one final semantic sample after the deadline. The event is
+@@ -1236,6 +1237,7 @@ final class UiController {
+             catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+             // Read before the sample, so a change that lands while it is being taken causes another one.
+             eventMark = accessibilityEvents.mark();
++            automation.clearCache();
+             if (SystemClock.elapsedRealtime() < deadline) sample = capture(false);
+         }
+         Snapshot finalSample = target.id != null ? sample : capture(false);

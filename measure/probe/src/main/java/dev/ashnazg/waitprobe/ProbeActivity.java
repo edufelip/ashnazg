@@ -63,7 +63,13 @@ public final class ProbeActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         random = new Random(number("seed", 1));
-        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(20, 200, 20, 150);
+        LinearLayout root = new LinearLayout(this) {
+            @Override public boolean onRequestSendAccessibilityEvent(View child, AccessibilityEvent event) {
+                note("event");
+                return super.onRequestSendAccessibilityEvent(child, event);
+            }
+        };
+        root.setOrientation(LinearLayout.VERTICAL); root.setPadding(20, 200, 20, 150);
         Button start = new Button(this); start.setAllCaps(false); start.setText("Start"); start.setOnClickListener(v -> start());
         root.addView(start);
         result = new TextView(this); result.setText("Idle"); root.addView(result);
@@ -72,7 +78,8 @@ public final class ProbeActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0, count = number("rows", 10); i < count; i++) {
-            TextView row = i > 0 ? new TextView(this) : new TextView(this) {
+            // at: which row's read triggers the change. The result, at the top, was read before any of them.
+            TextView row = i != number("at", 0) ? new TextView(this) : new TextView(this) {
                 @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
                     super.onInitializeAccessibilityNodeInfo(info);
                     if (!armed) return;

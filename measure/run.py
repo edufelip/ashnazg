@@ -16,13 +16,15 @@ from scripts.integration import RpcClient, RpcFailure
 
 SUITE = sys.argv[1]
 PROBE = "dev.ashnazg.waitprobe"
-ARMS = ("base", "fix")
-PACKAGE = {"base": "dev.ashnazg.wtb", "fix": "dev.ashnazg.wtf"}
+# "fresh" is the fix plus a cache clear before each repeated snapshot: a diagnostic, not part of the pull request.
+ARMS = ("base", "fix", "fresh") if SUITE.startswith("cause") else ("base", "fix")
+PACKAGE = {"base": "dev.ashnazg.wtb", "fix": "dev.ashnazg.wtf", "fresh": "dev.ashnazg.wtc"}
 BUDGET = float(os.environ.get("BUDGET_SECONDS", "1500"))
 STARTED = time.monotonic()
 rows, blocks, problems = [], [], []
 run_number = 0
-ROWS = {"small": 10, "large": 400}
+ROWS = {"small": 10, "large": 400, "medium": 60}
+SIZES = ("small", "large")
 
 
 class Harness(DeviceHarness):
@@ -32,7 +34,7 @@ class Harness(DeviceHarness):
     def connect(self, arm):
         self.package = PACKAGE[arm]
         for _ in range(60):
-            if not self.shell("ps -A -o NAME | grep dev.ashnazg.wt[bf]$ || true").strip():
+            if not self.shell("ps -A -o NAME | grep dev.ashnazg.wt[bfc]$ || true").strip():
                 break
             time.sleep(0.3)
         else:
@@ -106,7 +108,8 @@ def rounds(harness, client, arm, case, size, query, count, seed, wait=False, tim
         try:
             if wait:
                 client.call("ui_act", {"action": "tap", "target": {"text": "Start"}})
-                time.sleep(0.8)  # the probe arms itself 600 ms after the tap
+                if "arm=" in query:
+                    time.sleep(0.8)  # the probe arms itself 600 ms after the tap
                 began = time.monotonic()
                 got = client.call("ui_wait", {"condition": "visible", "target": target, "timeoutMs": timeout})
                 row["matched"], row["reported_ms"] = got["matched"], got["elapsedMs"]
@@ -135,16 +138,54 @@ def rounds(harness, client, arm, case, size, query, count, seed, wait=False, tim
 
 
 def aimed_block(harness, client, arm, seed):
-    for size in ROWS:
+    for size in SIZES:
         rounds(harness, client, arm, "aimed, expect after a tap", size, "read=1", 6, seed)
         rounds(harness, client, arm, "aimed, ui_wait", size, "read=1&arm=600", 6, seed, wait=True)
         rounds(harness, client, arm, "aimed, message shown for 800 ms, expect", size, "read=1&hold=800", 6, seed)
 
 
 def natural_block(harness, client, arm, seed):
-    for size in ROWS:
+    for size in SIZES:
         rounds(harness, client, arm, "unaimed, one change", size, "steps=1", 10, seed)
         rounds(harness, client, arm, "unaimed, two changes 0 to 200 ms apart", size, "steps=2", 10, seed)
+
+
+def cause_block(harness, client, arm, seed):
+    """Separates a missed event from a stale cache: the result is in the batch being read (row 0) or read long before (row 200)."""
+    for at in (0, 200):
+        rounds(harness, client, arm, f"change while row {at} is read, expect", "large", f"read=1&at={at}", 8, seed)
+        rounds(harness, client, arm, f"change while row {at} is read, message shown for 2500 ms", "large",
+               f"read=1&hold=2500&at={at}", 5, seed)
+
+
+def screens_block(harness, client, arm, seed):
+    """Unaimed changes again, through ui_wait, and on a screen of ordinary length."""
+    for size in ("medium", "large"):
+        rounds(harness, client, arm, "unaimed, two changes, ui_wait", size, "steps=2", 10, seed, wait=True)
+    for steps in (1, 2):
+        rounds(harness, client, arm, f"unaimed, {steps} change(s), expect", "medium", f"steps={steps}", 10, seed)
+
+
+def events_block(harness, client, arm):
+    """Snapshots taken against events actually sent, while a condition never holds."""
+    for kind, query in {"text change every 16 ms": "tick=16", "an event every 5 ms": "tick=5&raw=1"}.items():
+        for _ in range(4):
+            run = new_run()
+            harness.adb_cmd("logcat", "-c", check=False)
+            harness.open(f"run={run}&rows=10&{query}")
+            first = client.call("ui_snapshot", {})["snapshotId"]
+            offset = harness.clock_offset()
+            before = ticks(harness, harness.package)
+            began = time.monotonic() * 1000
+            got = client.call("ui_wait", {"condition": "visible", "target": {"text": "Never"}, "timeoutMs": 3000})
+            ended = time.monotonic() * 1000
+            used = ticks(harness, harness.package) - before
+            text = harness.adb_cmd("logcat", "-d", "-v", "raw", "-s", "WAITPROBE:I", timeout=60).stdout
+            sent = sum(began - offset <= int(m[1]) <= ended - offset
+                       for m in re.finditer(rf"^run={run} round=\d+ t=(\d+) event$", text, re.M))
+            rows.append({"arm": arm, "case": "never holds: " + kind, "size": "small", "error": None, "events_sent": sent,
+                         "snapshots": got["snapshot"]["snapshotId"] - first, "agent_cpu_ms": used,
+                         "over_timeout_ms": round(ended - began - 3000, 1)})
 
 
 def ticks(harness, package):
@@ -156,7 +197,7 @@ def busy_block(harness, client, arm):
     """A condition that never holds, while events arrive at different rates."""
     kinds = {"no events": "x=1", "text change every 100 ms": "tick=100", "text change every 16 ms": "tick=16",
              "an event every 5 ms": "tick=5&raw=1"}
-    for size in ROWS:
+    for size in SIZES:
         for kind, query in kinds.items():
             harness.open(f"run={new_run()}&rows={ROWS[size]}&{query}")
             first = client.call("ui_snapshot", {})["snapshotId"]
@@ -199,7 +240,13 @@ def one_block(serial, arm, index):
         harness.open("rows=10")
         client = harness.connect(arm)
         try:
-            if SUITE.startswith("aimed"):
+            if SUITE.startswith("cause"):
+                cause_block(harness, client, arm, seed)
+            elif SUITE.startswith("screens"):
+                screens_block(harness, client, arm, seed)
+            elif SUITE == "events":
+                events_block(harness, client, arm)
+            elif SUITE.startswith("aimed"):
                 aimed_block(harness, client, arm, seed)
             elif SUITE.startswith("natural"):
                 natural_block(harness, client, arm, seed)
@@ -239,7 +286,7 @@ def report():
                 out.append(f"| {case} | {size} | {arm} | {len(found)} | " + " / ".join(f"{quantile(ms, q):.0f}" for q in (.5, .9, .99, 1))
                            + f" | {sum(r['ran_to_deadline'] for r in found)} | {sum(r.get('matched') is False for r in found)}"
                            + f" | {sum(bool(r['error']) for r in found)} | {sum('change' not in r['app'] for r in found)} |")
-    for name in ("snapshots_per_s", "agent_cpu_percent", "app_cpu_percent", "over_timeout_ms", "next_served_ms"):
+    for name in ("events_sent", "snapshots", "agent_cpu_ms", "snapshots_per_s", "agent_cpu_percent", "app_cpu_percent", "over_timeout_ms", "next_served_ms"):
         for case, size in dict.fromkeys((r["case"], r["size"]) for r in rows if name in r):
             line = {arm: [r[name] for r in rows if (r["case"], r["size"], r["arm"]) == (case, size, arm) and name in r] for arm in ARMS}
             out.append(f"\n{name}, {case}, {size}: " + ", ".join(
