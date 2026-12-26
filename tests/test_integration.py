@@ -133,8 +133,8 @@ class McpIntegrationTests(unittest.TestCase):
                            ("ui_snapshot", "ui_act", "ui_screenshot", "app_logs", "app_install")]}
             elif params.get("name") == "ui_screenshot":
                 result = {"content": [{"type": "image", "mimeType": "image/png",
-                                       "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
-                                               "AAAADUlEQVQIW2NgYGD4DwABBAEAHnOcQAAAAABJRU5ErkJggg=="}]}
+                                       "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1Pe"
+                                               "AAAADElEQVR4nGNgZGIGAAAOAAfXb+R4AAAAAElFTkSuQmCC"}]}
                 if "crop" in params["arguments"]:
                     metadata = {"frameId": 1, "cropRect": [4, 2, 5, 3], "width": 1, "height": 1,
                                 "trace": {"phases": [{"name": "screenshot.capture"},

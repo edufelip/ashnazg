@@ -309,7 +309,8 @@ from runtime.microvm.manifest import validate_manifest
 validate_manifest(Path(sys.argv[2]), expected_architecture="aarch64")
 PYTHON
 
-tar -C "$RAW_ASSETS" -cJf "$OUTPUT_DIR/microvm-assets.tar.xz" \
+# Compress on every build job; one thread spends minutes on the 4 GiB rootfs alone.
+XZ_OPT="-T$JOBS" tar -C "$RAW_ASSETS" -cJf "$OUTPUT_DIR/microvm-assets.tar.xz" \
   kernel rootfs.ext4 manifest.json provenance.json kernel.config kernel.generated.config \
   NOTICES.md packages.lock.json runtime-components.json runtime-installed.db linux-${KERNEL_VERSION}.tar.xz
 (cd "$OUTPUT_DIR" && sha256sum microvm-assets.tar.xz > microvm-assets.tar.xz.sha256)

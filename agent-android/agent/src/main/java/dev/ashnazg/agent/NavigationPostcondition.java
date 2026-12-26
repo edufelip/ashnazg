@@ -51,6 +51,10 @@ final class NavigationPostcondition {
             this.windows=List.copyOf(windows); this.rootActive=rootActive; this.rootFocused=rootFocused;
             this.generation=generation; this.coherent=coherent;
         }
+        /** A sample that a window event overlapped. It never proves an outcome, so its content is not kept. */
+        static State incoherent(int rootWindowId, long generation) {
+            return new State(rootWindowId, null, null, List.of(), false, false, generation, false);
+        }
         boolean rootReady() {
             if (rootWindowId < 0 || (!rootActive && !rootFocused)) return false;
             for (Window window : windows) {
