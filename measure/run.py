@@ -18,7 +18,7 @@ from scripts.integration import RpcClient, RpcFailure
 SUITE = sys.argv[1]
 PROBE = "dev.ashnazg.swtprobe"
 # "watch" is a prototype that keeps sampling after a navigation. It is not part of the pull request.
-ARMS = ("base", "fix", "watch") if SUITE in ("timing", "cost") else ("base", "fix")
+ARMS = ("base", "fix", "watch") if SUITE == "cost" else ("base", "fix")
 PACKAGE = {"base": "dev.ashnazg.swtb", "fix": "dev.ashnazg.swtf", "watch": "dev.ashnazg.swtw"}
 BUDGET = float(os.environ.get("BUDGET_SECONDS", "1500"))
 STARTED = time.monotonic()
