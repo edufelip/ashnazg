@@ -13,11 +13,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: actions-a, mode: actions, rounds: 10, arms: '' }
-          - { name: actions-b, mode: actions, rounds: 10, arms: '' }
+          - { name: startup-c, mode: startup, rounds: 3, arms: 'base,prebuilt,clone,prebuilt-clone' }
+          - { name: startup-d, mode: startup, rounds: 3, arms: 'prebuilt-clone,clone,prebuilt,base' }
     name: ${{ matrix.name }}
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:

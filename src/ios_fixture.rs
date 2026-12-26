@@ -220,14 +220,19 @@ impl FixtureSession {
                 .await
                 .with_context(|| format!("evidence preserved at {}", plan.work_dir.display()))?
         } else {
-            let create = Command::new("xcrun")
-                .args([
+            let template = env::var("ASHNAZG_M_CLONE").ok();
+            let make = match &template {
+                Some(template) => vec!["simctl", "clone", template, &plan.name],
+                None => vec![
                     "simctl",
                     "create",
                     &plan.name,
                     &plan.device_type,
                     &plan.runtime,
-                ])
+                ],
+            };
+            let create = Command::new("xcrun")
+                .args(&make)
                 .output()
                 .await
                 .context("failed to run simctl create")?;

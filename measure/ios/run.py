@@ -162,6 +162,23 @@ def prebuild(out, env=None):
     return seconds, str(run), str(quiet)
 
 
+def template(out):
+    """A device that has finished its first boot once, then is shut down."""
+    runtimes = [r for r in json.loads(sh("xcrun", "simctl", "list", "-j", "runtimes"))["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]]
+    runtime = max(runtimes, key=lambda r: [int(x) for x in r["version"].split(".")])["identifier"]
+    t = time.time()
+    udid = sh("xcrun", "simctl", "create", "measure-template", "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro", runtime).strip()
+    sh("xcrun", "simctl", "boot", udid)
+    sh("xcrun", "simctl", "bootstatus", udid, "-b")
+    booted = time.time() - t
+    time.sleep(120)  # let first-boot background work finish
+    sh("xcrun", "simctl", "shutdown", udid)
+    info = {"booted_s": booted, "total_s": time.time() - t, "disk_kb": int(sh("du", "-sk", str(pathlib.Path.home() / f"Library/Developer/CoreSimulator/Devices/{udid}")).split()[0])}
+    print("template", info, flush=True)
+    (out / "template.json").write_text(json.dumps(info))
+    return udid
+
+
 def startup(binary, out, arms, rounds):
     seconds, run, quiet = prebuild(out)
     print(f"prebuild {seconds:.1f}s", flush=True)
@@ -170,9 +187,14 @@ def startup(binary, out, arms, rounds):
             "prebuilt": {"ASHNAZG_M_XCTESTRUN": run},
             "prebuilt-boot": {"ASHNAZG_M_XCTESTRUN": run, "ASHNAZG_M_BOOT_FIRST": "1"},
             "prebuilt-boot-quiet": {"ASHNAZG_M_XCTESTRUN": quiet, "ASHNAZG_M_BOOT_FIRST": "1"}}
+    clone = template(out)
+    envs["clone"] = {"ASHNAZG_M_CLONE": clone}
+    envs["prebuilt-clone"] = {"ASHNAZG_M_CLONE": clone, "ASHNAZG_M_XCTESTRUN": run}
     rows = []
     for r in range(rounds):
         order = arms[r % len(arms):] + arms[:r % len(arms)]
+        if r == 0:
+            order = ["base"] + order  # warm-up, first row, excluded from the comparison
         for arm in order:
             before = host_state()
             row = {"arm": arm, "round": r, "before": before, "calls": []}
@@ -183,7 +205,10 @@ def startup(binary, out, arms, rounds):
                                    ("ui_act", {"action": "tap", "target": {"testId": "fixture-increment"}}),
                                    ("ui_act", {"action": "type", "target": {"testId": "fixture-input"}, "text": "abc"}),
                                    ("ui_snapshot", {})):
-                    row["calls"].append(s.call(name, args)[0])
+                    c, result = s.call(name, args)
+                    if c["ok"] and name != "ui_screenshot":
+                        c["digest"] = digest(nodes_of(result))
+                    row["calls"].append(c)
                 row["result_kb"] = int(sh("du", "-sk", s.work).split()[0])
                 row["code"] = s.close()
             except Exception as e:  # keep the failure, it is data
