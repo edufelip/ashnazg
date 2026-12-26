@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "description": "Sanitized diagnosis corpus; each request is analyzed independently.",
+  "cases": [
+    {"id": "api-5xx", "expected_family": "network_failure", "request": {"events": [{"kind": "network", "status": 500}]}},
+    {"id": "api-timeout", "expected_family": "network_failure", "request": {"events": [{"kind": "network", "timeout": true}]}},
+    {"id": "js-crash", "expected_family": "javascript_crash", "request": {"events": [{"kind": "log", "message": "uncaught exception"}]}},
+    {"id": "native-crash", "expected_family": "native_crash", "request": {"events": [{"kind": "log", "message": "SIGSEGV in libc.so"}]}},
+    {"id": "stale-bundle", "expected_family": "stale_bundle", "request": {"manifest": {"flow_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "events": [{"flow_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}},
+    {"id": "ui-assertion", "expected_family": "ui_assertion", "request": {"receipt": {"schema": 1, "run_id": "run-1", "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "case_id": "case-1", "replica": 0, "attempt": 1, "worker_id": "worker-1", "session_id": "session-1", "generation": 1, "backend": "android", "mode": "fixture", "status": "failed", "assertions": [{"id": "total", "status": "failed"}]} }},
+    {"id": "observer-gap", "expected_family": "missing_observer", "request": {"_load_problems": ["missing observer evidence"]}},
+    {"id": "cleanup", "expected_family": "cleanup_failure", "request": {"cleanup": "failed"}},
+    {"id": "contradictory-network", "expected_family": "network_failure", "request": {"events": [{"kind": "network", "status": 500, "request_id": "r"}, {"kind": "network", "status": 200, "request_id": "r"}]}},
+    {"id": "assertion-postcondition", "expected_family": "ui_assertion", "request": {"events": [{"kind": "assertion", "status": "failed", "id": "visible"}]}}
+  ]
+}
