@@ -134,6 +134,10 @@ Build from [the checkout](https://github.com/edufelip/ashnazg/blob/main/README.m
 to try [isolated sessions](https://github.com/edufelip/ashnazg/blob/main/docs/sessions.md),
 [parallel suites](https://github.com/edufelip/ashnazg/blob/main/docs/parallel-testing.md)
 and [action scopes](https://github.com/edufelip/ashnazg/blob/main/docs/api.md#session-action-scopes).
+The candidate embeds `workflow` and its Python modules in the host executable.
+Install Python 3.10+ to run it. Example inputs and app adapters can require
+a checkout or separate files. The published v0.3.1 package predates this command.
+
 Use a matching host and agent. A command listed as `released` by
 `ashnazg capabilities` may still need a local runtime or device.
 

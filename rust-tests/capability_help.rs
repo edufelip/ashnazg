@@ -307,6 +307,7 @@ fn commands_packaged_in_v040_are_not_labelled_source_only() {
         "session start",
         "test",
         "verify",
+        "workflow",
     ])
     .commands
     {
@@ -324,7 +325,11 @@ fn commands_packaged_in_v040_are_not_labelled_source_only() {
 
 #[test]
 fn commands_missing_from_the_binary_are_never_labelled_released() {
-    for (version, query) in [("0.3.1", "test"), ("0.4.0", "session bogus")] {
+    for (version, query) in [
+        ("0.3.1", "test"),
+        ("0.3.1", "workflow"),
+        ("0.4.0", "session bogus"),
+    ] {
         let report = evaluate(&CapabilityRequest {
             binary: BinaryIdentity {
                 package_version: version.into(),

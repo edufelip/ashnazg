@@ -28,9 +28,11 @@ python3 split_app.py "$app" "$X86SIM_TRIAL_ROOT/paired"
 
 The wrapper verifies the v0.13.1 AppImage against its pinned SHA-256 before extraction. Use a fresh private root if the extracted files were modified. The split step copies each original Mach-O slice, without platform conversion. It requires a universal DEV simulator app with an embedded JS bundle and matching framework slices. Verify the source signature on the build Mac. The host checks establish architecture and platform only.
 
-For a tested revision of the selected mobile app, use a disposable copy of its mobile checkout on the build Mac. Apply the scene adapter in that checkout from the root with `patch -p1 < apps/mobile/scripts/ci/meer-scene.patch` before building DevRelease for the simulator. The original build failed UIKit launch on iOS 27.2 and the manifest alone produced a black screen. Keep the app, provisioning files and build logs outside this repository. See [trial results](REPORT.md) for the tested versions and limitations.
+For the tested Meer DEV revision, use a disposable copy of its mobile checkout on the build Mac. Apply the scene adapter in that checkout from the root with `patch -p1 < apps/mobile/scripts/ci/meer-scene.patch` before building DevRelease for the simulator. The original build failed UIKit launch on iOS 27.2 and the manifest alone produced a black screen. Keep the app, provisioning files and build logs outside this repository. See [trial results](REPORT.md) for the tested versions and limitations.
 
-For Mapbox, supply the project's public client configuration at bundle time. A pod download credential does not enable the map. The trial used a separate copy of the scene build, with an embedded Hermes export from the corresponding mobile sources. In a private copy of the mobile workspace with dependencies installed and `EXPO_PUBLIC_MAPBOX_TOKEN` already set, run the following after splitting the app. Replace the synthetic `App.app` name and set `DEV_API_BASE_URL` to the authorized development endpoint for the selected app.
+For Mapbox, supply the project's public client configuration at bundle time. A pod download credential does not enable the map. The trial used a separate copy of the scene build, with an embedded Hermes export from the corresponding mobile sources. In a private copy of the mobile workspace with dependencies installed and `EXPO_PUBLIC_MAPBOX_TOKEN` already set, run the following after splitting the app. Here `App.app` stands for the tested Meer DEV bundle, `com.edufelip.meer.dev`. Use the actual filename throughout. The checkout, scene patch and build settings are specific to that app.
+
+**Network access.** Set `DEV_API_BASE_URL` to the approved Meer DEV endpoint for the app export. Neither that variable nor `EXPO_PUBLIC_API_BASE_URL` redirects the host readiness probes. The smoke and extended guest flows both use `ios-linux-sim-guest-smoke`. Before app launch, [wait_for_dev_api](trial.py#L210-L224) contacts the fixed GuiaBrechó DEV host at `/actuator/health` and `/mobile/config`. Inspect those destinations and obtain authorization for that service before running either flow. Skip both flows if you lack access.
 
 ```sh
 : "${EXPO_PUBLIC_MAPBOX_TOKEN:?missing public client configuration}"
@@ -109,6 +111,8 @@ trap - EXIT
 
 ## Run
 
+Choose one trial at a time. The guest commands below require authorization for the [fixed Meer DEV probes](trial.py#L210-L224) even if you change the app’s API settings.
+
 ```sh
 app="$X86SIM_TRIAL_ROOT/mapapp/App.app"
 python3 trial.py --app "$app" --warm
@@ -121,7 +125,7 @@ python3 trial.py --app /path/to/KeyProbe.app
 
 ### Repeated guest check
 
-The guest flow needs `curl` and access to the DEV API. After installation the host probes the HTTPS health endpoint and the DEV configuration endpoint before starting the app. Each requires HTTP 200 in under two seconds with status UP or environment DEV respectively. Each probe can retry for up to 90 seconds. An unhealthy endpoint fails that trial before launch. Device creation, installation, launch and guest interactions are never retried by this check.
+The guest flow needs `curl` and permission to query the fixed GuiaBrechó DEV API described above. After installation the host probes the HTTPS health endpoint and the DEV configuration endpoint before starting the app. Each requires HTTP 200 in under two seconds with status UP or environment DEV respectively. Each probe can retry for up to 90 seconds. An unhealthy endpoint fails that trial before launch. Device creation, installation, launch and guest interactions are never retried by this check.
 
 Capture begins after the probe. The app must complete its own unmocked HTTPS `GET /mobile/config` with HTTP 200 in under five seconds. Every captured configuration GET must meet that budget. A missing request, timeout in either log or nil Metal layer still fails the trial. The host warms DNS and the DEV service, so this exercise measures app startup against a ready backend.
 
