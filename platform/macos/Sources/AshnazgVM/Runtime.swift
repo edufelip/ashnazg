@@ -130,7 +130,8 @@ final class OwnedState {
     let serial: URL
     private var lockFD: Int32
 
-    init(_ directory: URL, assets: ValidatedAssets) throws {
+    /// `checkpoint` can stop the hash check of the template, which comes before every copy of it.
+    init(_ directory: URL, assets: ValidatedAssets, checkpoint: () throws -> Void = {}) throws {
         self.directory = directory
         disk = directory.appendingPathComponent("rootfs.ext4")
         receipt = directory.appendingPathComponent("runtime.json")
@@ -157,11 +158,11 @@ final class OwnedState {
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, fchmod(fd, 0o600) == 0 else { Darwin.close(fd); throw AssetError.invalid("state lock is not a private regular file") }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { Darwin.close(fd); throw AssetError.invalid("state directory is already in use by another ashnazg-vm process") }
         lockFD = fd
-        do { try initializeOwnedFiles(assets: assets) }
+        do { try initializeOwnedFiles(assets: assets, checkpoint: checkpoint) }
         catch { Darwin.close(lockFD); lockFD = -1; throw error }
     }
 
-    private func initializeOwnedFiles(assets: ValidatedAssets) throws {
+    private func initializeOwnedFiles(assets: ValidatedAssets, checkpoint: () throws -> Void) throws {
         let marker = directory.appendingPathComponent(stateMarker)
         if lstatKind(marker.path) != nil {
             try requireRegularFile(marker)
@@ -194,15 +195,17 @@ final class OwnedState {
             let existing = try JSONDecoder().decode(TemplateIdentity.self, from: Data(contentsOf: identityURL))
             guard existing == identity else { throw AssetError.invalid("persistent disk belongs to a different artifact template/source; refusing to alter user data") }
             if lstatKind(diskURL.path) != nil { try requireRegularFile(diskURL) }
-            else { try FileManager.default.copyItem(at: assets.rootfs, to: diskURL) }
+            else { try FileManager.default.copyItem(at: assets.verifiedRootfs(checkpoint: checkpoint), to: diskURL) }
         } else {
             guard lstatKind(diskURL.path) == nil else { throw AssetError.invalid("persistent disk exists without template provenance; refusing to overwrite or adopt it") }
             let names = try FileManager.default.contentsOfDirectory(atPath: directory.path).filter { $0 != stateMarker && $0 != ".ashnazg.lock" }
             guard names.isEmpty else { throw AssetError.invalid("refusing unowned state content: \(names.joined(separator: ", "))") }
+            // Before anything is recorded, so that a damaged template leaves no identity behind.
+            let template = try assets.verifiedRootfs(checkpoint: checkpoint)
             let identityData = try JSONEncoder.sorted.encode(identity)
             try identityData.write(to: identityURL, options: .atomic)
             guard chmod(identityURL.path, 0o600) == 0 else { throw AssetError.invalid("cannot restrict template identity permissions") }
-            try FileManager.default.copyItem(at: assets.rootfs, to: diskURL)
+            try FileManager.default.copyItem(at: template, to: diskURL)
             guard chmod(diskURL.path, 0o600) == 0 else { throw AssetError.invalid("cannot restrict persistent disk permissions") }
         }
         for file in [identityURL, diskURL, directory.appendingPathComponent("runtime.json"), directory.appendingPathComponent("serial.log")] where lstatKind(file.path) != nil {
@@ -535,14 +538,15 @@ func runHelper(_ options: HelperOptions) async throws {
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("ashnazg-validate-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temporary) }
-        let disk = temporary.appendingPathComponent("rootfs.ext4"); try FileManager.default.copyItem(at: assets.rootfs, to: disk)
+        let disk = temporary.appendingPathComponent("rootfs.ext4"); try FileManager.default.copyItem(at: assets.verifiedRootfs(), to: disk)
         let configuration = try VZConfigFactory.make(assets: assets, disk: disk, serialAttachment: VZFileHandleSerialPortAttachment(fileHandleForReading: nil, fileHandleForWriting: nil), diagnosticsEnabled: options.diagnosticsEnabled)
         try configuration.validate(); print("{\"status\":\"validated\",\"architecture\":\"aarch64\"}"); return
     }
+    let signals = SignalController()
+    let state = try OwnedState(statePath, assets: assets, checkpoint: signals.throwIfSignalled)
+    // Like the asset checks above, preparing the disk does not count against the startup deadline.
     let start = DispatchTime.now().uptimeNanoseconds
     let deadline = StartupDeadline(after: .seconds(options.timeout))
-    let signals = SignalController()
-    let state = try OwnedState(statePath, assets: assets)
     if options.agentAPK != nil { try OwnedAgentCredential.requireAbsent(stateDirectory: state.directory) }
     var timings = StartupTimings(total_startup_ms: 0)
     var readySerial: String?

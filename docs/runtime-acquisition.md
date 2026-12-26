@@ -63,8 +63,8 @@ per-member size caps shared with the extractor, and the helper and APK hashes.
 It rehashes the bounded boot manifest and
 reapplies the pinned manifest checks using the receipt's kernel and rootfs
 identities. It does not reread the 4 GiB rootfs or rehash every other extracted
-asset. The Swift helper remains responsible for hashing kernel and rootfs
-before boot. The receipt describes cold extraction; it does not independently
+asset. The Swift helper remains responsible for hashing the kernel before every
+boot and the rootfs template before every copy of it. The receipt describes cold extraction; it does not independently
 authenticate arbitrary later changes to guest assets, and hostile same-UID
 mutation remains outside this cache boundary.
 
