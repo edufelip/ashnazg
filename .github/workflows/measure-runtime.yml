@@ -44,7 +44,6 @@ jobs:
           - {os: ubuntu-24.04, suite: slow-40}
           - {os: ubuntu-24.04-arm, suite: slow-40}
           - {os: ubuntu-24.04, suite: slow-10}
-          - {os: ubuntu-24.04-arm, suite: guest-10}
           - {os: ubuntu-24.04, suite: pull-faults}
           - {os: ubuntu-24.04-arm, suite: partial}
     steps:
@@ -55,12 +54,12 @@ jobs:
       - name: Binder, adb and both commits
         run: |
           set -eu
-          sudo apt-get update -q; sudo apt-get install -yq adb "linux-modules-extra-$(uname -r)" || true
+          sudo apt-get update -q; sudo apt-get install -yq adb; adb version; sudo apt-get install -yq "linux-modules-extra-$(uname -r)" || true
           mkdir -p results "$TREES"
           sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" python3 scripts/linux_binder.py --output-dir results/binder
           git worktree add --detach "$TREES/base" 66c6c12c32ecf1fb1d7686f664f4f40b528688a3
           git worktree add --detach "$TREES/offline" d51b94d0df50a16e72b7be1fa834930a1d643540
-          git worktree add --detach "$TREES/slow" 9f34cf2ba5cfd5676bd95753d6024f7b202bcef8
+          git worktree add --detach "$TREES/slow" b6aea8a6993db12eb9c4e09a036c4fdefab9394a
           docker version --format '{{.Server.Version}}'; docker info | grep -iE "storage driver|driver-type"
       - run: python3 measure/container.py ${{ matrix.suite }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
