@@ -142,14 +142,15 @@ def deadline(mbit):
     shape(0)
 
 
-def supervisor(limit, label, **extra):
+def supervisor(limit, label, source=ROOT, **extra):
     out = pathlib.Path(tempfile.mkdtemp()) / 'o'; began = time.time()
     profile = ['--image-profile', 'android15-64only'] if ARM else []
     done = subprocess.run(['python3', 'scripts/redroid.py', 'run', '--output-dir', str(out), '--adb-port', '5555', '--timeout', str(limit),
-                           *profile, '--', 'true'], cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                           *profile, '--', 'true'], cwd=source, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     receipt = next((json.loads(p.read_text()) for p in out.rglob('receipt.json')), {})
     note({'suite': MODE, 'arm': label, 'code': done.returncode, 'wall': time.time() - began, 'timings': receipt.get('setup_timings_seconds'),
-          'output': done.stdout[-700:], **extra})
+          'failure': receipt.get('failure'), 'phase': receipt.get('startup_phase'), 'identity': receipt.get('image_identity'),
+          'platform_digest': receipt.get('platform_digest'), 'output': done.stdout[-700:], **extra})
 
 
 def limits():
@@ -180,7 +181,28 @@ def offline():
         supervisor(180, 'image-present-no-registry')
 
 
-if MODE == 'boot': boot()
+def offline_final():
+    """Real base and fix commits. The image is here; the registry's name does or does not resolve."""
+    trees = {'base': pathlib.Path(os.environ['TREES']) / 'base', 'offline': pathlib.Path(os.environ['TREES']) / 'offline'}
+    image = GUEST_IMAGE if ARM else X64_IMAGE
+    supervisor(600, 'offline', trees['offline'], case='first start, pulls the image')
+    for index in range(5):
+        for arm in ('base', 'offline') if index % 2 else ('offline', 'base'):
+            supervisor(180, arm, trees[arm], case='image here, registry reachable')
+    sh("echo '127.0.0.1 registry-1.docker.io auth.docker.io' | sudo tee -a /etc/hosts")
+    for index in range(4):
+        for arm in ('base', 'offline') if index % 2 else ('offline', 'base'):
+            supervisor(180, arm, trees[arm], case='image here, registry unreachable')
+    # The same bytes under a tag only: no digest is recorded, so this must not start offline.
+    sh(f'docker image inspect --format "{{{{.RepoDigests}}}} {{{{.RepoTags}}}}" {image}')
+    sh(f'docker tag {image} redroid/redroid:local-copy && docker image rm {image}', check=False)
+    sh('docker image inspect --format "{{.Id}} {{.RepoDigests}} {{.RepoTags}}" redroid/redroid:local-copy', check=False)
+    for arm in trees:
+        supervisor(180, arm, trees[arm], case='only a tag here, registry unreachable')
+
+
+if MODE == 'offline-final': offline_final()
+elif MODE == 'boot': boot()
 elif MODE == 'offline': offline()
 elif MODE == 'limits': limits()
 elif MODE == 'pull': pulls()
