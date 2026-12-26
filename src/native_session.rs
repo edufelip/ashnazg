@@ -154,7 +154,9 @@ impl NativeSession {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     worker_cancel.cancel();
                     let _ = join_worker_handle(worker.take().unwrap()).await;
-                    bail!("native helper stopped before readiness");
+                    bail!(
+                        "native helper stopped before readiness; serial.log in the state directory has the guest's reason"
+                    );
                 }
                 Err(mpsc::TryRecvError::Empty) => tokio::time::sleep(POLL).await,
             }
