@@ -1,0 +1,354 @@
+"""Compare whole agent builds (base, fresh, scroll, both) on one CI emulator. Records samples; asserts nothing.
+
+usage: run2.py cost-(native|compose|mixed|rn)-(idle|load) | scroll-(native|compose|rn)-(idle|anim|load)
+             | taps-(native|compose|rn)-(idle|load) | proof
+Environment: SOURCE_ROOT, APK_DIR, OUT_DIR.
+"""
+import json, multiprocessing, os, re, statistics, subprocess, sys, threading, time, traceback
+from pathlib import Path
+
+ROOT, APKS, OUT = (Path(os.environ[k]).resolve() for k in ("SOURCE_ROOT", "APK_DIR", "OUT_DIR"))
+sys.path.insert(0, str(ROOT))
+from scripts.ci_emulator import EmulatorSupervisor, sdk_root
+from scripts.harness import DeviceHarness
+from scripts.integration import RpcClient, RpcFailure
+
+SUITE = sys.argv[1]
+KIND, _, REST = SUITE.partition("-")
+APP, _, ENV = REST.partition("-")
+BUDGET, STARTED = 1860.0, time.monotonic()
+FIXTURES = {"native": ("dev.ashnazg.actprobe", "dev.ashnazg.actprobe.ProbeActivity", "actnative", "probe"),
+            "compose": ("com.ashnazg.fixture.compose", "com.ashnazg.fixture.compose.MainActivity", "actcompose", "compose"),
+            "rn": ("com.ashnazg.fixture.reactnative", "com.ashnazg.fixture.reactnative.MainActivity", "actrn", "reactnative")}
+FIXTURES["mixed"] = FIXTURES["compose"]
+STATUS = re.compile(r"p=(-?\d+) s=(-?\d+) d=(-?\d+) l=(-?\d+) row=(-?\d+) rt=(-?\d+) depth=(-?\d+)")
+NAMES = ("plain", "single", "double", "long", "row", "taps", "depth")
+rows, problems, sections = [], [], []
+
+
+def status(value):
+    m = STATUS.search(json.dumps(value))
+    return dict(zip(NAMES, map(int, m.groups()))) if m else None
+
+
+def text_of(value, key):
+    return next((x.get("text") for x in value["nodes"] if str(x.get("testId", "")).endswith(key)), None)
+
+
+def left():
+    return BUDGET - (time.monotonic() - STARTED)
+
+
+class Lab:
+    """Keeps one agent build connected at a time: Android allows a single UiAutomation."""
+
+    def __init__(self, serial):
+        self.h = DeviceHarness(60, local_port=0, serial=serial)
+        self.h.open_forward()
+        self.arm = self.c = self.agent = None
+        self.package, self.activity, self.scheme, _ = FIXTURES[APP]
+
+    def shell(self, *args, check=True):
+        return self.h.adb_cmd("shell", *args, timeout=90, check=check).stdout
+
+    def use(self, arm):
+        if self.arm == arm: return
+        self.drop()
+        self.agent = subprocess.Popen(
+            [self.h.adb, "-s", self.h.serial, "shell", "am", "instrument", "-w", "-e", "token", self.h.token,
+             f"dev.ashnazg.agentx.{arm}/dev.ashnazg.agent.AgentInstrumentation"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+        end, error = time.monotonic() + 60, None
+        while time.monotonic() < end:
+            try:
+                self.c = RpcClient(self.h.token, timeout=40, local_port=self.h.local_port)
+                self.c.call("ping"); self.c.call("ui_snapshot", {})
+                self.arm = arm; return
+            except Exception as exc:
+                error = exc; time.sleep(0.3)
+        raise RuntimeError(f"agent {arm} not ready: {error}")
+
+    def drop(self):
+        if self.c: self.c.close()
+        if self.arm: self.shell("am", "force-stop", f"dev.ashnazg.agentx.{self.arm}", check=False)
+        if self.agent:
+            self.agent.terminate()
+            try: self.agent.wait(10)
+            except subprocess.TimeoutExpired: self.agent.kill()
+        self.arm = self.c = self.agent = None
+
+    def link(self, query):
+        return f"{self.scheme}://home?{query}"
+
+    def open(self, query):
+        self.shell("am", "force-stop", self.package)
+        self.shell("am", "start", "-W", "-n", f"{self.package}/{self.activity}", "-a", "android.intent.action.VIEW", "-d", f"'{self.link(query)}'")
+        end = time.monotonic() + 60
+        while time.monotonic() < end:
+            try:
+                if status(self.look()): break
+            except RpcFailure: pass
+            time.sleep(0.3)
+        else: raise RuntimeError("test screen did not appear")
+        time.sleep(1.5); self.warm()
+
+    def warm(self):
+        """The first tap in a window waits 500 ms instead of 120. Do it outside the samples."""
+        self.c.call("ui_act", {"action": "tap", "target": {"testId": "plain"}}); time.sleep(0.4)
+        self.look(); self.look()
+
+    def look(self, **params):
+        return self.c.call("ui_snapshot", params)
+
+    def fresh(self):
+        # The scoped read clears the cache in every build, so it is correct in the base build as well.
+        return self.c.call("scoped_ui_snapshot", {"package": self.package, "params": {}})
+
+    def row(self, n):
+        return {"text": f"Row {n}"} if APP in ("native", "mixed") else {"testId": f"row-{n}"}
+
+    def call(self, case, method, params, keep=True, **more):
+        began = time.perf_counter()
+        try: result, error = self.c.call(method, params), None
+        except RpcFailure as exc: result, error = {}, str(exc)[:200]
+        row = {"env": ENV, "app": APP, "case": case, "arm": self.arm, "ms": round((time.perf_counter() - began) * 1000, 2), "error": error,
+               "settled": result.get("settled"), **more}
+        phases = result.get("trace", {}).get("phases") or result.get("trace", {}).get("events")
+        if phases: row["trace"] = phases
+        if keep: rows.append(row)
+        return row, result
+
+
+def turn(arms, i):
+    order = arms[i % len(arms):] + arms[:i % len(arms)]
+    return order[::-1] if (i // len(arms)) % 2 else order
+
+
+def rounds(name, lab, arms, n, block, query):
+    began, times = time.monotonic(), 0
+    for i in range(n):
+        for arm in turn(arms, i):
+            if left() < 60:
+                problems.append(f"time budget: {name} stopped in round {i} of {n}"); return
+            try:
+                lab.use(arm); lab.open(query) if i == 0 and arm == turn(arms, 0)[0] else lab.warm()
+                block(lab, i); times += 1
+            except Exception as exc:
+                problems.append(f"{name} {arm} round {i}: {type(exc).__name__}: {str(exc)[:300]}"); traceback.print_exc()
+                try: lab.use(arm); lab.open(query)
+                except Exception as again: problems.append(f"{name} recovery: {str(again)[:200]}")
+    sections.append((name, round(time.monotonic() - began), times, os.getloadavg()[0]))
+
+
+# ---- compose-fresh -------------------------------------------------------------------------------------------------
+
+def cpu(lab, package):
+    pids = lab.shell("pidof", package, check=False).split()
+    total = 0
+    for pid in pids:
+        f = lab.shell("cat", f"/proc/{pid}/stat", check=False).rsplit(")", 1)[-1].split()
+        if len(f) > 12: total += int(f[11]) + int(f[12])
+    return total * 10  # jiffies to ms
+
+
+def late(lab, ms=None):
+    return lab.call("", "ui_act", {"action": "tap", "target": {"testId": "late"}}, keep=False)[1]
+
+
+def cost(size):
+    def block(lab, i):
+        for _ in range(4):
+            lab.look(); time.sleep(0.15)
+            row, value = lab.call(f"{size}: ui_snapshot, nothing changed", "ui_snapshot", {})
+            row["nodes"] = len(value.get("nodes", []))
+            lab.call(f"{size}: ui_snapshot with since and maxBytes", "ui_snapshot", {"sinceSnapshotId": value["snapshotId"], "maxBytes": 7500000})
+            row, value = lab.call(f"{size}: tap", "ui_act", {"action": "tap", "target": {"testId": "plain"}})
+            lab.call(f"{size}: screenshot with marks", "ui_screenshot", {"format": "webp", "somOverlay": True})
+        for _ in range(2):
+            first = late(lab); time.sleep(1.2)
+            row, value = lab.call(f"{size}: delta since the reply, 0.5 s after a change", "ui_snapshot", {"sinceSnapshotId": first["snapshot"]["snapshotId"]})
+            row["ok"] = "arrived" in json.dumps(value)
+            late(lab); time.sleep(1.2)
+            row, value = lab.call(f"{size}: ui_snapshot, 0.5 s after a change", "ui_snapshot", {})
+            row["ok"] = "arrived" in json.dumps(value)
+            late(lab); time.sleep(1.2)
+            row, value = lab.call(f"{size}: tap by text that appeared", "ui_act", {"action": "tap", "target": {"text": "arrived"}})
+            row["ok"] = row["error"] is None
+            late(lab)
+            row, value = lab.call(f"{size}: ui_wait visible", "ui_wait", {"condition": "visible", "target": {"text": "arrived"}, "timeoutMs": 3000})
+            row["ok"] = value.get("matched")
+            late(lab)
+            row, value = lab.call(f"{size}: ui_wait disappeared", "ui_wait", {"condition": "disappeared", "target": {"text": "waiting"}, "timeoutMs": 3000})
+            row["ok"] = value.get("matched")
+            row, value = lab.call(f"{size}: tap with expect", "ui_act", {"action": "tap", "target": {"testId": "late"}, "expect": {"visible": {"text": "arrived"}, "timeoutMs": 3000}})
+            row["ok"] = value.get("postcondition", {}).get("matched")
+        me, app = cpu(lab, f"dev.ashnazg.agentx.{lab.arm}"), cpu(lab, lab.package)
+        row, _ = lab.call(f"{size}: ui_wait never, 4000 ms", "ui_wait", {"condition": "visible", "target": {"text": "never"}, "timeoutMs": 4000})
+        row["agent_cpu"], row["app_cpu"] = cpu(lab, f"dev.ashnazg.agentx.{lab.arm}") - me, cpu(lab, lab.package) - app
+        if size == "small":  # a wait that is running while another screen opens
+            for k in range(3):
+                depth = 10 + (status(lab.fresh()) or {}).get("depth", 0) % 7 + 1
+                starter = threading.Timer(0.4, lambda: lab.shell("am", "start", "-n", f"{lab.package}/{lab.activity}", "-a", "android.intent.action.VIEW", "-d", f"'{lab.link(f'depth={depth}&late=700')}'", check=False))
+                starter.start()
+                row, value = lab.call("ui_wait while a screen opens", "ui_wait", {"condition": "visible", "target": {"text": "never"}, "timeoutMs": 2500})
+                row["ok"] = row["error"] is None
+                starter.join(); lab.warm()
+    return block
+
+
+def cheap(size):
+    def block(lab, i):
+        for _ in range(5):
+            lab.look(); time.sleep(0.15)
+            lab.call(f"{size}: ui_snapshot, nothing changed", "ui_snapshot", {})
+            lab.call(f"{size}: tap", "ui_act", {"action": "tap", "target": {"testId": "plain"}})
+    return block
+
+
+def run_cost(lab):
+    more = "&mixed=1" if APP == "mixed" else ""
+    for size, query in (("small", f"reset=1&late=700&rows=5&eager=1{more}"), ("500 nodes", f"reset=1&late=700&rows=500&eager=1{more}")):
+        rounds(f"cost {size}", lab, ["base", "fresh"], 6, cost(size), query)
+        rounds(f"debuggable {size}", lab, ["base.dbg", "fresh.dbg"], 4, cheap(size), query)
+
+
+# ---- scroll-to -----------------------------------------------------------------------------------------------------
+
+def checked(lab, case, params, before, change, wait=0.15, **more):
+    row, result = lab.call(case, "ui_act", params, **more)
+    seen = status(result)
+    time.sleep(wait)
+    after, want = status(lab.fresh()), dict(before, **change)
+    row.update(before=before, after=after, want=want, ok=after == want, stale=bool(seen and after == want and seen != want))
+    return row, after
+
+
+def scroll(kind, steps, trace=True):
+    def block(lab, i):
+        for direction, target in steps:
+            goal = lab.row(target) if isinstance(target, int) else target
+            absent = target == 999
+            row, value = lab.call(f"{kind}: scroll_to {direction}{' absent target' if absent else ''}", "ui_act",
+                                  {"action": "scroll_to", "direction": direction, "target": goal, "trace": trace})
+            row["ok"] = (row["error"] is not None) if absent else (row["error"] is None and row["settled"] is True)
+            if absent: continue
+            now = status(lab.fresh())
+            # From the reply straight to the next tap would read the status in between, so tap at once in every other round.
+            if i % 2: checked(lab, f"{kind}: next tap", {"action": "tap", "target": goal, "trace": trace}, now, {"row": target, "taps": now["taps"] + 1})
+            else:
+                lab.call("", "ui_act", {"action": "scroll_to", "direction": direction, "target": goal}, keep=False)
+                checked(lab, f"{kind}: tap after a scroll_to that did not move", {"action": "tap", "target": goal, "trace": trace}, now, {"row": target, "taps": now["taps"] + 1})
+    return block
+
+
+def at_once(lab, i):
+    """No read between scroll_to and the tap, as an agent would do it."""
+    for direction, target in (("down", 45), ("up", 1)):
+        before = status(lab.fresh())
+        row, _ = lab.call("long list: scroll_to then tap at once, scroll part", "ui_act", {"action": "scroll_to", "direction": direction, "target": lab.row(target), "trace": True})
+        row["ok"] = row["error"] is None and row["settled"] is True
+        checked(lab, "long list: scroll_to then tap at once, tap part", {"action": "tap", "target": lab.row(target), "trace": True}, before, {"row": target, "taps": before["taps"] + 1})
+
+
+def run_scroll(lab):
+    arms = ["base", "scroll"]
+    rounds("at once", lab, ["base", "scroll", "fresh", "both"] if ENV == "idle" else ["base", "scroll", "both"], 10, at_once, "reset=1&rows=60")
+    rounds("short list", lab, arms, 10, scroll("short list", [("down", 17), ("up", 0), ("down", 1)]), "reset=1&rows=18")
+    rounds("nested list", lab, arms, 8, scroll("nested list", [("down", 22), ("up", 1)]), "reset=1&rows=26&nested=1")
+    rounds("absent", lab, arms, 4, scroll("long list", [("down", 999), ("up", 999)]), "reset=1&rows=60")
+
+
+def run_taps(lab):
+    arms = ["base", "scroll"]
+    def plain(lab, i):
+        now = status(lab.fresh())
+        for _ in range(5): _, now = checked(lab, "tap a button", {"action": "tap", "target": {"testId": "plain"}}, now, {"plain": now["plain"] + 1})
+        for r in (0, 1, 2): _, now = checked(lab, "tap a row in a list", {"action": "tap", "target": lab.row(r)}, now, {"row": r, "taps": now["taps"] + 1})
+        for _ in range(3): _, now = checked(lab, "tap a double-tap/long-press target", {"action": "tap", "target": {"testId": "multi"}}, now, {"single": now["single"] + 1}, 0.6)
+        for _ in range(4):
+            lab.call("two quick taps, first", "ui_act", {"action": "tap", "target": {"testId": "multi"}})
+            _, now = checked(lab, "two quick taps, second", {"action": "tap", "target": {"testId": "multi"}}, now, {"single": now["single"] + 2}, 0.7)
+        _, now = checked(lab, "long press", {"action": "long_press", "target": {"testId": "multi"}}, now, {"long": now["long"] + 1}, 0.5)
+        for name, params in (("type", {"action": "type", "text": "hello"}), ("clear", {"action": "clear"})): lab.call(name, "ui_act", dict(params, target={"testId": "input"}))
+    rounds("taps", lab, arms, 9, plain, "reset=1&rows=60")
+    def navigate(lab, i):
+        for k in range(3):
+            now = status(lab.fresh())
+            depth = 3 + 2 * k + i % 2
+            if depth == now["depth"]: depth += 1
+            _, after = checked(lab, "deep_link", {"action": "deep_link", "text": lab.link(f"depth={depth}")}, now, {"depth": depth}, 0.4)
+            _, after = checked(lab, "back", {"action": "back"}, after, {"depth": now["depth"] if APP == "native" else depth - 1}, 0.4)
+            lab.warm(); now = status(lab.fresh())
+            _, after = checked(lab, "tap that opens a screen", {"action": "tap", "target": {"testId": "next"}}, now, {"depth": now["depth"] + 1}, 0.9)
+            lab.call("", "ui_act", {"action": "back"}, keep=False); time.sleep(0.4)
+    rounds("navigation", lab, arms, 6, navigate, "reset=1&rows=60")
+
+
+# ---- the device test of the pull request, against both builds --------------------------------------------------------
+
+def run_proof(lab):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pr_integration", APKS / "integration.py")
+    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    for i in range(3):
+        for arm in turn(["base", "fresh"], i):
+            lab.use(arm)
+            lab.shell("am", "force-stop", lab.package)
+            lab.shell("am", "start", "-W", "-n", f"{lab.package}/{lab.activity}"); time.sleep(3)
+            began, error = time.perf_counter(), None
+            try: passed = module.verify_compose_late_changes(lab.c)
+            except Exception as exc: passed, error = [], f"{type(exc).__name__}: {exc}"
+            rows.append({"env": "idle", "app": "compose", "case": "device test of the pull request", "arm": arm, "ms": round((time.perf_counter() - began) * 1000), "error": error, "settled": None, "ok": error is None, "passed": passed})
+
+
+def spin():
+    while True: pass
+
+
+class Supervisor(EmulatorSupervisor):
+    def run_checks(self):
+        global APP, ENV
+        self.tests_started = True
+        os.environ["ANDROID_SERIAL"] = self.serial
+        if KIND == "proof": APP, ENV = "compose", "idle"
+        arms = {"cost": ["base", "fresh", "base.dbg", "fresh.dbg"], "scroll": ["base", "scroll", "fresh", "both"], "taps": ["base", "scroll"], "proof": ["base", "fresh"]}[KIND]
+        for name in [f"agent.{a}" for a in arms] + ["compose-pr" if KIND == "proof" else FIXTURES[APP][3]]:
+            self._run("install", "-r", str(APKS / f"{name}.apk"), timeout=240)
+        for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+            self._run("shell", "settings", "put", "global", key, "1" if ENV == "anim" else "0")
+        workers = [multiprocessing.get_context("fork").Process(target=spin, daemon=True) for _ in range(os.cpu_count() if ENV == "load" else 0)]
+        lab = Lab(self.serial)
+        try:
+            for w in workers: w.start()
+            {"cost": run_cost, "scroll": run_scroll, "taps": run_taps, "proof": run_proof}[KIND](lab)
+        finally:
+            for w in workers: w.terminate()
+            lab.drop(); lab.h.cleanup()
+            anr = self._run("shell", "dumpsys", "activity", "lastanr", check=False).stdout
+            OUT.mkdir(parents=True, exist_ok=True)
+            (OUT / f"{SUITE}.json").write_text(json.dumps({"suite": SUITE, "cpus": os.cpu_count(), "anr_recorded": "ANR time" in anr, "problems": problems, "sections": sections,
+                                                           "build": json.loads((APKS / "build.json").read_text()), "rows": rows}) + "\n")
+            text = report(); (OUT / f"{SUITE}.md").write_text(text); print(text)
+
+
+def quantile(values, part):
+    values = sorted(values)
+    return values[min(len(values) - 1, round(part * (len(values) - 1)))]
+
+
+def report():
+    out = [f"### {SUITE}", "", "| Case | Arm | n | p50 | p90 | errors | unsettled | wrong | stale reply | cpu agent/app |", "|---|---|---|---|---|---|---|---|---|---|"]
+    for case, arm in dict.fromkeys((r["case"], r["arm"]) for r in rows):
+        f = [r for r in rows if (r["case"], r["arm"]) == (case, arm)]; ms = [r["ms"] for r in f]
+        used = [(r["agent_cpu"], r["app_cpu"]) for r in f if "agent_cpu" in r]
+        out.append(f"| {case} | {arm} | {len(f)} | {statistics.median(ms):.0f} | {quantile(ms, .9):.0f} | {sum(bool(r['error']) for r in f)} | {sum(r['settled'] is False for r in f)} | "
+                   f"{sum(not r['ok'] for r in f if 'ok' in r)}/{sum('ok' in r for r in f)} | {sum(bool(r.get('stale')) for r in f)} | "
+                   + (f"{statistics.median(a for a, _ in used):.0f}/{statistics.median(b for _, b in used):.0f}" if used else "") + " |")
+    out += [""] + [f"- problem: {p}" for p in problems]
+    return "\n".join(out + [f"\nsections: {sections}"]) + "\n"
+
+
+supervisor = Supervisor(sdk=sdk_root(), output_dir=OUT / "emulator", port=5554)
+try: supervisor.start(); supervisor.run_checks()
+finally: supervisor.stop()
+if not rows: raise SystemExit("no samples were recorded")
