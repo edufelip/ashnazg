@@ -250,7 +250,6 @@ final class UiController {
         boolean navigationObserved = true;
         boolean mutationObserved = true;
         long[] navigationDeadline = {0};
-        long lastSwipeAtMs = 0;
         DispatchOutcome outcome = DispatchOutcome.beforeDispatch();
         PhaseTrace.Scope geometryPhase = beginPhase(trace, "target.geometry");
         try {
@@ -300,11 +299,10 @@ final class UiController {
                         catch (SelectorResolver.SelectorException e) {
                             if (e.failure != SelectorResolver.Failure.NOT_FOUND || i == MAX_SCROLLS) throw e;
                             DispatchOutcome scroll = swipe(direction, progress);
-                            lastSwipeAtMs = SystemClock.elapsedRealtime();
                             display.observe(scroll);
                             outcome = DispatchOutcome.combine(outcome, scroll);
                             acted = true;
-                            awaitQuietWindow(lastSwipeAtMs);
+                            settle();
                         }
                     }
                     geometryPhase.close();
@@ -346,10 +344,8 @@ final class UiController {
             }
         } finally { geometryPhase.close(); }
         if (navigationDeadline[0] == 0 && !"scroll_to".equals(action)) display.observe(outcome);
-        long now = SystemClock.elapsedRealtime();
-        // scroll_to already waited for quiet after its last swipe. Any later event still restarts the window.
-        long actionCompletedAtMs = lastSwipeAtMs == 0 ? now : lastSwipeAtMs;
-        long quietDeadline = navigationDeadline[0] == 0 ? now + 2000 : navigationDeadline[0];
+        long actionCompletedAtMs = SystemClock.elapsedRealtime();
+        long quietDeadline = navigationDeadline[0] == 0 ? actionCompletedAtMs + 2000 : navigationDeadline[0];
         PhaseTrace.Scope postPhase = beginPhase(trace, "postcondition");
         boolean quiet = !acted || awaitQuietWindow(actionCompletedAtMs, quietDeadline);
         boolean settled = !acted || (NavigationBarrier.settled(navigationObserved, true) &&
@@ -924,6 +920,10 @@ final class UiController {
         } finally {
             event.recycle();
         }
+    }
+
+    private boolean settle() {
+        return awaitQuietWindow(SystemClock.elapsedRealtime());
     }
 
     private Rect stabilizeBounds(Record record) {
