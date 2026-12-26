@@ -80,6 +80,8 @@ class Session:
         while True:
             m = self.out.get(timeout=timeout)
             if m is None:
+                time.sleep(1)
+                print("SERVER STDERR", "\n".join(self.err)[-6000:], flush=True)
                 raise RuntimeError("server closed stdout")
             if m.get("id") == self.id:
                 return m

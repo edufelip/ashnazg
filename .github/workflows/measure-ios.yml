@@ -7,18 +7,13 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: measure-ios
-  cancel-in-progress: true
-
 jobs:
   measure:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: startup-a, mode: startup, rounds: 1, arms: 'base,prebuilt,prebuilt-boot,bootfirst,prebuilt-boot-quiet' }
-          - { name: actions-a, mode: actions, rounds: 3, arms: '' }
+          - { name: actions-a, mode: actions, rounds: 10, arms: '' }
     name: ${{ matrix.name }}
     runs-on: macos-26
     timeout-minutes: 90
