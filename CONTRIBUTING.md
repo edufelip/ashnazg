@@ -8,6 +8,8 @@ Keep changes reviewable through a pull request. CI must pass before merging. A s
 
 Use the pinned Rust toolchain, Java 17, Android SDK 35 and checked-in Gradle wrappers. Cargo.lock and fixture package lockfiles are committed for reproducibility. See Makefile and .github/workflows for exact required commands; the component READMEs explain setup.
 
+Run `make harness-unit` for the Python harness. It runs test modules in parallel using up to eight processes by default. Use `make harness-unit HARNESS_JOBS=2` to limit concurrency or `make harness-unit HARNESS_JOBS=1` for serial unittest discovery.
+
 Native transport/protocol tests cover bounded input, authentication and response correlation. Android JVM checks cover selectors and request validation. Emulator tests exercise a real native fixture and real Compose/React Native fixtures. Screenshots and comparative measurements are CI artifacts, not generated source files.
 
 Add focused regression tests for behavior changes. Test failure paths as well as success. Mutating input must never be silently retried after a disconnect or timeout. Keep all MCP stdout protocol-clean, keep tokens out of logs and artifacts, and use subprocess argument arrays rather than shell interpolation.
