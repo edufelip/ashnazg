@@ -492,7 +492,10 @@ fn populate_stage(
         let mut file = create_new(&path, PRIVATE_FILE)?;
         let receipt =
             source.fetch_artifact(catalog, catalog.artifact(role), &mut file, deadline, cancel)?;
-        file.sync_all()?;
+        // The guest archive is deleted before promotion, so it does not need to be durable.
+        if role != ArtifactRole::Guest {
+            file.sync_all()?;
+        }
         let expected = catalog.artifact(role);
         ensure!(
             receipt.size == expected.size() && receipt.sha256 == expected.sha256(),
@@ -511,6 +514,12 @@ fn populate_stage(
     let extraction =
         runtime_extract::extract_runtime(&guest_path, &assets_path, catalog, deadline, cancel)?;
     validate_extraction(&extraction, catalog)?;
+    // A published entry must survive a power loss: later starts do not hash all of it.
+    for name in ASSET_NAMES {
+        checkpoint(deadline, cancel)?;
+        File::open(assets_path.join(name))?.sync_all()?;
+    }
+    File::open(&assets_path)?.sync_all()?;
     checkpoint(deadline, cancel)?;
     fs::remove_file(&guest_path)?;
     let members = extraction

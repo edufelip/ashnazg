@@ -64,6 +64,15 @@ PULL_PROGRESS = re.compile(rb"([0-9a-f]{12}): ((?:Downloading|Verifying Checksum
 SERIAL_PREFIX = "127.0.0.1:"
 
 
+def pull_position(state: bytes) -> tuple[int, float]:
+    """Order each layer by phase and bytes completed, ignoring retries and redraws."""
+    phase = (b"Downloading", b"Verifying", b"Download", b"Extracting", b"Pull", b"Already").index(state.split()[0])
+    amount = re.search(rb"(\d+(?:\.\d+)?)\s*([kKMGT]?)B\s*/", state)
+    if not amount:
+        return phase, 0
+    return phase, float(amount[1]) * 1000 ** b" KMGT".index(amount[2].upper())
+
+
 class RedroidError(RuntimeError):
     pass
 
@@ -696,13 +705,16 @@ class RedroidSupervisor:
 
     def _pull_image(self) -> None:
         """Download the image if it is missing. This time does not count against the boot timeout."""
-        if self.image_provenance or self._command(
-                [self.docker_path, "image", "inspect", "--format", "{{.Id}}", self.image],
-                timeout=15, check=False).returncode == 0:
+        if self.image_provenance:
+            return
+        local = self._command(
+            [self.docker_path, "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", self.image],
+            timeout=15, check=False)
+        if local.returncode == 0 and local.stdout.strip() == f"linux/{self.architecture}":
             return
         self.receipt["startup_phase"] = "image_pull"
         started = changed = reported = time.monotonic()
-        progress: dict[bytes, bytes] = {}
+        progress: dict[bytes, tuple[int, float]] = {}
         latest, text, unread = "no data yet", b"", b""
         # Docker prints how far a layer is only to a terminal wide enough for the numbers.
         reader, writer = pty.openpty()
@@ -728,8 +740,9 @@ class RedroidSupervisor:
                     unread += data
                     end = max(unread.rfind(b"\r"), unread.rfind(b"\n")) + 1
                     for layer, state in PULL_PROGRESS.findall(unread[:end]):
-                        if progress.get(layer) != state:
-                            progress[layer] = state
+                        position = pull_position(state)
+                        if position > progress.get(layer, (-1, 0)):
+                            progress[layer] = position
                             changed = time.monotonic()
                             latest = re.sub(r"\[[=> ]*\]\s*", "", state.decode("utf-8", "replace")).strip()
                     unread = unread[end:][-MAX_LOG_BYTES:]
@@ -752,6 +765,8 @@ class RedroidSupervisor:
             if code:
                 message = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text.decode("utf-8", "replace")).split("\n")
                 details = " ".join(line.strip() for line in message[-4:] if line.strip())
+                # Serial output is shared with the host. Keep Docker diagnostics in the receipt.
+                print(f"redroid: Android image download failed (Docker exit {code})", file=sys.stderr, flush=True)
                 raise RedroidError(f"image download failed (exit {code}): {details[-1200:]}")
         finally:
             if process is not None:

@@ -351,6 +351,8 @@ class RedroidLifecycleTests(unittest.TestCase):
         def runner(args, **kwargs):
             commands.append(list(args))
             cmd = args[1:]
+            if cmd[:2] == ["image", "inspect"] and "--format" in args:
+                return redroid.CommandResult(0, "linux/amd64", "")
             if cmd[:2] == ["context", "inspect"]:
                 return redroid.CommandResult(0, "unix:///var/run/docker.sock", "")
             if cmd[:3] == ["buildx", "imagetools", "inspect"]:
@@ -410,6 +412,8 @@ class RedroidLifecycleTests(unittest.TestCase):
 
         def runner(args, **kwargs):
             commands.append(list(args))
+            if args[1:3] == ["image", "inspect"] and "--format" in args:
+                return redroid.CommandResult(0, "linux/amd64", "")
             if args[1:3] == ["context", "inspect"]:
                 return redroid.CommandResult(0, "unix:///var/run/docker.sock", "")
             if args[1:4] == ["buildx", "imagetools", "inspect"]:
@@ -625,22 +629,14 @@ class RedroidRegressionTests(unittest.TestCase):
                 reap.assert_called_once()
         self.assertEqual(waits, [1200])
 
-    @patch.dict(os.environ, {'ASHNAZG_CI_DIAGNOSTICS': '0'})
-    def test_local_failures_do_not_collect_device_diagnostics(self):
-        with tempfile.TemporaryDirectory() as temp:
-            supervisor = redroid.RedroidSupervisor(output_dir=Path(temp))
-            supervisor.container_started = True
-            with patch.object(supervisor, '_command') as command:
-                supervisor._collect_diagnostics()
-                command.assert_not_called()
-
-    @patch.dict(os.environ, {}, clear=True)
-    def test_diagnostics_are_not_collected_when_opt_in_is_unset(self):
-        supervisor = redroid.RedroidSupervisor(output_dir=Path('unused'))
-        supervisor.container_started = True
-        with patch.object(supervisor, '_command') as command:
-            supervisor._collect_diagnostics()
-            command.assert_not_called()
+    def test_diagnostics_are_not_collected_without_opt_in(self):
+        for env in ({}, {'ASHNAZG_CI_DIAGNOSTICS': '0'}):
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                supervisor = redroid.RedroidSupervisor(output_dir=Path('unused'))
+                supervisor.container_started = True
+                with patch.object(supervisor, '_command') as command:
+                    supervisor._collect_diagnostics()
+                    command.assert_not_called()
 
     @patch.dict(os.environ, {'ASHNAZG_CI_DIAGNOSTICS': '1'})
     def test_diagnostic_collection_verifies_ownership_before_docker_exec(self):
@@ -866,28 +862,55 @@ class ImagePullTests(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(log.getvalue().splitlines().count("ashnazg: image pull advanced"), 1)
 
+    def test_layer_progress_accounts_for_units_and_phase(self):
+        self.assertLess(redroid.pull_position(b"Downloading 999kB/2MB"),
+                        redroid.pull_position(b"Downloading 1.2MB/2MB"))
+        self.assertLess(redroid.pull_position(b"Downloading 2MB/2MB"),
+                        redroid.pull_position(b"Extracting 42B/4MB"))
+
+    def test_replayed_layer_progress_does_not_renew_the_download(self):
+        script = f"for n in 7 6 7 6 7; do {self.LAYER} $n; sleep 0.1; done"
+        with patch.object(redroid, "PULL_REPORT_INTERVAL", 0), patch("sys.stderr", new_callable=io.StringIO) as log:
+            error, _ = self.pull(script)
+        self.assertIsNone(error)
+        self.assertEqual(log.getvalue().splitlines().count("ashnazg: image pull advanced"), 1)
+
     def test_steady_progress_cannot_pass_the_hard_limit(self):
         script = f"n=0; while :; do n=$((n+1)); {self.LAYER} $n; sleep 0.1; done"
         error, _ = self.pull(script, limit=2)
         self.assertRegex(error, r"^image download exceeded its 2s limit \(last: Downloading \d+MB/693.6MB\)$")
 
     def test_a_failed_download_reports_what_docker_said(self):
-        error, _ = self.pull("echo 'Error response from daemon: no such host'; exit 1")
+        with patch("sys.stderr", new_callable=io.StringIO) as log:
+            error, _ = self.pull("echo 'Error response from daemon: no such host'; exit 1")
+        self.assertIn("image download failed (Docker exit 1)", log.getvalue())
+        self.assertNotIn("no such host", log.getvalue())
         self.assertEqual(error, "image download failed (exit 1): Error response from daemon: no such host")
+
+    def test_an_image_for_a_different_platform_still_needs_downloading(self):
+        with tempfile.TemporaryDirectory() as temp:
+            supervisor = redroid.RedroidSupervisor(output_dir=Path(temp), docker_path="docker")
+            supervisor.architecture = "amd64"
+            supervisor.deadline = redroid.time.monotonic() + 9
+            with patch.object(supervisor, "_command", return_value=redroid.CommandResult(0, "linux/arm64")), \
+                    patch.object(redroid.subprocess, "Popen", side_effect=OSError("pull attempted")):
+                with self.assertRaisesRegex(OSError, "pull attempted"):
+                    supervisor._pull_image()
 
     def test_an_image_that_is_already_here_is_not_downloaded(self):
         calls = []
 
         def runner(args, **kwargs):
             calls.append(args)
-            return redroid.CommandResult(0, "sha256:1")
+            return redroid.CommandResult(0, "linux/amd64\n")
 
         with tempfile.TemporaryDirectory() as temp:
             supervisor = redroid.RedroidSupervisor(output_dir=Path(temp), docker_path="docker", runner=runner)
+            supervisor.architecture = "amd64"
             supervisor.deadline = redroid.time.monotonic() + 9
             with patch.object(redroid.subprocess, "Popen", side_effect=AssertionError):
                 supervisor._pull_image()
-        self.assertEqual(calls, [["docker", "image", "inspect", "--format", "{{.Id}}", redroid.IMAGE]])
+        self.assertEqual(calls, [["docker", "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", redroid.IMAGE]])
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 PYTHON ?= python3
 
 harness-unit:
-	$(PYTHON) -m unittest discover -s tests -v
+	$(PYTHON) -m scripts.harness_unit $(if $(HARNESS_JOBS),--jobs "$(HARNESS_JOBS)")
 
 rust-quality:
 	cargo fmt --check

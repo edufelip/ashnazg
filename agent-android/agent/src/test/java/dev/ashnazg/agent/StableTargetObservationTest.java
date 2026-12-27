@@ -51,6 +51,20 @@ public class StableTargetObservationTest {
                 observe(changed, 7, 5, 5, true, true, 500));
     }
 
+    @Test public void nextSampleLandsOnTheEndOfTheWindow() {
+        StableTargetObservation steady = new StableTargetObservation(2000, 7, 4, WINDOW_SCREEN);
+        assertEquals(16, steady.nextSampleMs(0));
+        observe(steady, 7, 4, 4, true, true, 10);
+        assertEquals(16, steady.nextSampleMs(12));
+        assertEquals(5, steady.nextSampleMs(125));
+        assertEquals(1, steady.nextSampleMs(140));
+
+        StableTargetObservation changed = new StableTargetObservation(2000);
+        observe(changed, 7, 4, 4, true, true, 10);
+        assertEquals(16, changed.nextSampleMs(125));
+        assertEquals(5, changed.nextSampleMs(505));
+    }
+
     @Test public void inactiveOrEmptyGeometryNeverBecomesReady() {
         StableTargetObservation policy = new StableTargetObservation(2000);
         assertEquals(StableTargetObservation.Decision.WAIT,

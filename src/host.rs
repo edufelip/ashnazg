@@ -1,11 +1,12 @@
 use std::{
     env,
-    io::Read,
+    io::{self, Read},
     net::SocketAddr,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::mpsc,
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use anyhow::{Context, bail};
@@ -598,26 +599,64 @@ fn run_adb(command: &mut Command, deadline: Duration, label: &str) -> anyhow::Re
     let mut child = command
         .spawn()
         .with_context(|| format!("failed to start {label}"))?;
-    let started = Instant::now();
-    loop {
-        if let Some(status) = child
-            .try_wait()
-            .with_context(|| format!("failed while waiting for {label}"))?
-        {
-            if !status.success() {
-                bail!("{label} exited with status {status}");
-            }
-            return Ok(());
-        }
-        if started.elapsed() >= deadline {
-            let _ = child.kill();
+    let status = wait_until(&mut child, deadline, label)?;
+    if !status.success() {
+        bail!("{label} exited with status {status}");
+    }
+    Ok(())
+}
+
+/// Returns as soon as the child exits, or kills it at the deadline. A launching
+/// install runs five short commands in a row, so waiting for a poll tick after
+/// each of them adds up.
+fn wait_until(child: &mut Child, deadline: Duration, label: &str) -> anyhow::Result<ExitStatus> {
+    let pid = child.id();
+    let (exited, exit) = mpsc::channel();
+    let waiter = thread::spawn(move || {
+        let _ = exited.send(wait_without_reaping(pid));
+    });
+    let outcome = exit.recv_timeout(deadline);
+    if outcome.is_err() {
+        let _ = child.kill();
+    }
+    // Only this thread reaps, and only after the waiter is done with the pid.
+    let _ = waiter.join();
+    match outcome {
+        Ok(waited) => waited
+            .and_then(|()| child.wait())
+            .with_context(|| format!("failed while waiting for {label}")),
+        Err(_) => {
             let _ = child.wait();
             bail!(
                 "{label} exceeded its {} second deadline and was terminated",
                 deadline.as_secs()
-            );
+            )
         }
-        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Blocks until the child exits but leaves it a zombie, so its pid stays
+/// reserved and the owner can still kill or reap it safely.
+fn wait_without_reaping(pid: u32) -> io::Result<()> {
+    loop {
+        // SAFETY: siginfo_t is plain data for which all zeroes is valid.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        // SAFETY: info outlives the call, and pid is our own unreaped child.
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                pid as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOWAIT,
+            )
+        };
+        if result == 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
     }
 }
 
@@ -640,24 +679,7 @@ fn run_capture(command: &mut Command, deadline: Duration, label: &str) -> anyhow
         let _ = stderr.read_to_end(&mut bytes);
         bytes
     });
-    let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child
-            .try_wait()
-            .with_context(|| format!("failed while waiting for {label}"))?
-        {
-            break status;
-        }
-        if started.elapsed() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            bail!(
-                "{label} exceeded its {} second deadline and was terminated",
-                deadline.as_secs()
-            );
-        }
-        thread::sleep(Duration::from_millis(100));
-    };
+    let status = wait_until(&mut child, deadline, label)?;
     let mut stdout = out_thread
         .join()
         .map_err(|_| anyhow::anyhow!("{label} stdout reader failed"))?;
@@ -688,7 +710,71 @@ pub(crate) fn valid_package_name(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_aapt_package, parse_am_start_output, parse_resolved_activity};
+    use super::{
+        parse_aapt_package, parse_am_start_output, parse_resolved_activity, run_adb, run_capture,
+    };
+    use std::{
+        process::Command,
+        time::{Duration, Instant},
+    };
+
+    fn sh(script: &str) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", script]);
+        command
+    }
+
+    #[test]
+    fn a_finished_command_is_noticed_without_waiting_for_a_poll_tick() {
+        // The best of many attempts, so that a busy machine cannot fail this.
+        let fastest = |run: fn(&mut Command)| {
+            (0..20)
+                .map(|_| {
+                    let started = Instant::now();
+                    run(&mut sh("sleep 0.02"));
+                    started.elapsed()
+                })
+                .min()
+                .unwrap()
+        };
+        let limit = Duration::from_millis(90);
+        assert!(fastest(|c| run_adb(c, Duration::from_secs(30), "test").unwrap()) < limit);
+        assert!(
+            fastest(|c| {
+                run_capture(c, Duration::from_secs(30), "test").unwrap();
+            }) < limit
+        );
+    }
+
+    #[test]
+    fn a_command_past_its_deadline_is_killed_and_reported() {
+        let deadline = Duration::from_secs(2);
+        for capture in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let pid_file = directory.path().join("pid");
+            let mut command = sh("echo $$ > \"$PID_FILE\"; exec sleep 60");
+            command.env("PID_FILE", &pid_file);
+            let started = Instant::now();
+            let error = if capture {
+                run_capture(&mut command, deadline, "adb launch").unwrap_err()
+            } else {
+                run_adb(&mut command, deadline, "adb launch").unwrap_err()
+            };
+            assert_eq!(
+                error.to_string(),
+                "adb launch exceeded its 2 second deadline and was terminated"
+            );
+            assert!(started.elapsed() >= deadline);
+            assert!(started.elapsed() < Duration::from_secs(30));
+            let pid: libc::pid_t = std::fs::read_to_string(&pid_file)
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap();
+            // SAFETY: signal 0 only asks whether the process still exists.
+            assert_eq!(unsafe { libc::kill(pid, 0) }, -1, "child was not reaped");
+        }
+    }
 
     #[test]
     fn parses_and_validates_apk_package_name() {
