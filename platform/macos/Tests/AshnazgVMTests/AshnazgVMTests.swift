@@ -100,6 +100,80 @@ final class AshnazgVMTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: statePath.appendingPathComponent("rootfs.ext4")), Data("image".utf8))
     }
 
+    func testStartFromTheExistingDiskDoesNotReadTheTemplate() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let assets = try makeAssets(root: root, disk: Data("image".utf8))
+        let statePath = root.appendingPathComponent("state")
+        try OwnedState(statePath, assets: assets).close()
+        try Data("guest data".utf8).write(to: statePath.appendingPathComponent("rootfs.ext4"))
+        try Data("imagE".utf8).write(to: assets.directory.appendingPathComponent("rootfs.ext4"))
+        let reloaded = try ValidatedAssets.load(from: assets.directory)
+        try OwnedState(statePath, assets: reloaded).close()
+        XCTAssertEqual(try Data(contentsOf: statePath.appendingPathComponent("rootfs.ext4")), Data("guest data".utf8))
+    }
+
+    func testDamagedTemplateIsNeverCopied() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let assets = try makeAssets(root: root, disk: Data("image".utf8))
+        let template = assets.directory.appendingPathComponent("rootfs.ext4")
+        let statePath = root.appendingPathComponent("state"), disk = statePath.appendingPathComponent("rootfs.ext4")
+        let identity = statePath.appendingPathComponent("template.json")
+
+        // A new state directory. The damage has the same size and happens after the assets were loaded.
+        try Data("imagE".utf8).write(to: template)
+        XCTAssertThrowsError(try OwnedState(statePath, assets: assets)) {
+            XCTAssertTrue($0.localizedDescription.contains("SHA-256 mismatch"), $0.localizedDescription)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: disk.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: identity.path))
+
+        // Once the template is good again, the same directory works.
+        try Data("image".utf8).write(to: template)
+        try OwnedState(statePath, assets: assets).close()
+        XCTAssertEqual(try Data(contentsOf: disk), Data("image".utf8))
+
+        // A state directory that lost its disk needs a new copy.
+        try FileManager.default.removeItem(at: disk)
+        try Data("imagE".utf8).write(to: template)
+        XCTAssertThrowsError(try OwnedState(statePath, assets: assets))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: disk.path))
+        XCTAssertThrowsError(try assets.verifiedRootfs())
+    }
+
+    func testStoppingDuringTheTemplateCheckCopiesNothingAndCanBeRepeated() throws {
+        struct Stop: Error {}
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let assets = try makeAssets(root: root, disk: Data("image".utf8))
+        let statePath = root.appendingPathComponent("state"), disk = statePath.appendingPathComponent("rootfs.ext4")
+        XCTAssertThrowsError(try OwnedState(statePath, assets: assets, checkpoint: { throw Stop() })) { XCTAssertTrue($0 is Stop) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: disk.path))
+        try OwnedState(statePath, assets: assets).close()
+        XCTAssertEqual(try Data(contentsOf: disk), Data("image".utf8))
+        // With the disk in place there is nothing to check.
+        XCTAssertNoThrow(try OwnedState(statePath, assets: assets, checkpoint: { throw Stop() }).close())
+    }
+
+    func testTemplateOfTheWrongSizeOrKindIsRefusedOnEveryStart() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let assets = try makeAssets(root: root, disk: Data("image".utf8))
+        let template = assets.directory.appendingPathComponent("rootfs.ext4")
+        try Data("imag".utf8).write(to: template)
+        XCTAssertThrowsError(try ValidatedAssets.load(from: assets.directory))
+        try FileManager.default.removeItem(at: template)
+        XCTAssertThrowsError(try ValidatedAssets.load(from: assets.directory))
+        try Data("image".utf8).write(to: root.appendingPathComponent("elsewhere"))
+        try FileManager.default.createSymbolicLink(at: template, withDestinationURL: root.appendingPathComponent("elsewhere"))
+        XCTAssertThrowsError(try ValidatedAssets.load(from: assets.directory))
+    }
+
     func testStartupDeadlineUsesMonotonicClockAndBoundsReads() throws {
         let deadline = StartupDeadline(after: .milliseconds(30))
         XCTAssertThrowsError(try deadline.pollReadable(-1))
