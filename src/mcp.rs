@@ -106,6 +106,7 @@ pub struct AshnazgServer {
     provider: NativeProvider,
     backend_set: Option<Arc<AndroidBackendSet>>,
     lease: Option<Arc<LeaseContext>>,
+    goal: Option<Arc<crate::goal::Goal>>,
     tool_router: ToolRouter<Self>,
     #[cfg(target_os = "macos")]
     ios: Option<std::sync::Arc<crate::ios_fixture::FixtureSession>>,
@@ -531,6 +532,7 @@ impl AshnazgServer {
             provider: NativeProvider::External,
             backend_set: Some(backend_set),
             lease: None,
+            goal: None,
             tool_router: Self::router(ui_extensions),
             #[cfg(target_os = "macos")]
             ios: None,
@@ -538,7 +540,7 @@ impl AshnazgServer {
     }
 
     fn router(ui_extensions: bool) -> ToolRouter<Self> {
-        let router = Self::tool_router();
+        let router = Self::tool_router().with_disabled("verify_goal");
         if ui_extensions {
             router
         } else {
@@ -552,6 +554,7 @@ impl AshnazgServer {
             provider: NativeProvider::Ready(Arc::new(native)),
             backend_set: None,
             lease: None,
+            goal: None,
             tool_router: Self::router(false),
             #[cfg(target_os = "macos")]
             ios: None,
@@ -564,6 +567,7 @@ impl AshnazgServer {
             provider: NativeProvider::Initializing(readiness),
             backend_set: None,
             lease: None,
+            goal: None,
             tool_router: Self::router(false),
             #[cfg(target_os = "macos")]
             ios: None,
@@ -579,7 +583,9 @@ impl AshnazgServer {
             provider: NativeProvider::External,
             backend_set: None,
             lease: None,
+            goal: None,
             tool_router: Self::tool_router()
+                .with_disabled("verify_goal")
                 .with_disabled("app_install")
                 .with_disabled("app_logs")
                 .with_disabled("ui_wait"),
@@ -919,8 +925,45 @@ fn ios_selector_field(
     Ok(())
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GoalParams {
+    pub run_id: String,
+}
+
 #[tool_router]
 impl AshnazgServer {
+    #[tool(
+        name = "verify_goal",
+        description = "Check a leased run against the host goal using fresh UI, reopened state and API effects. Only passed confirms success.",
+        annotations(read_only_hint = true)
+    )]
+    pub async fn verify_goal(
+        &self,
+        Parameters(params): Parameters<GoalParams>,
+        request_cancel: CancellationToken,
+    ) -> Result<Json<Value>, ErrorData> {
+        let goal = self
+            .goal
+            .as_ref()
+            .filter(|g| g.accepts(&params.run_id))
+            .ok_or_else(|| ErrorData::invalid_params("unknown goal", None))?;
+        let guard = self
+            .begin_lease_operation(Operation::Assert)?
+            .ok_or_else(|| ErrorData::internal_error("missing goal lease", None))?;
+        let before = goal.observe();
+        let snapshot = self
+            .guest_json(
+                "ui_snapshot",
+                serde_json::json!({"includeInvisible":false}),
+                request_cancel,
+            )
+            .await?;
+        let result = goal.verify(before, &snapshot);
+        Self::check_lease_operation(&guard)?;
+        Ok(Json(result))
+    }
+
     #[tool(
         name = "ui_snapshot",
         description = "Return the current semantic Android UI snapshot.",
@@ -1387,11 +1430,27 @@ async fn serve_stdio_with_optional_lease(
     ui_extensions: bool,
     lease: Option<LeaseContext>,
 ) -> anyhow::Result<()> {
-    use rmcp::ServiceExt;
     let server = match lease {
         Some(lease) => AshnazgServer::new_with_lease(config, ui_extensions, lease),
         None => AshnazgServer::new_with_extensions(config, ui_extensions),
     };
+    run_stdio(server).await
+}
+
+pub async fn serve_stdio_with_goal(
+    config: HostConfig,
+    lease: LeaseContext,
+    directory: &std::path::Path,
+) -> anyhow::Result<()> {
+    let goal = crate::goal::Goal::load(directory, lease.fence())?;
+    let mut server = AshnazgServer::new_with_lease(config, false, lease);
+    server.goal = Some(Arc::new(goal));
+    server.tool_router = AshnazgServer::tool_router().with_disabled("ui_wait");
+    run_stdio(server).await
+}
+
+async fn run_stdio(server: AshnazgServer) -> anyhow::Result<()> {
+    use rmcp::ServiceExt;
     server
         .serve(rmcp::transport::io::stdio())
         .await?
@@ -1751,7 +1810,7 @@ where
     run_initializing_public(initialize, cancel, move |readiness, lifecycle| {
         Box::pin(async move {
             axum::serve(
-                listener,
+                nodelay(listener),
                 initializing_http_app(readiness, bearer, lifecycle.clone()),
             )
             .with_graceful_shutdown(lifecycle.cancelled_owned())
@@ -1760,6 +1819,26 @@ where
         })
     })
     .await
+}
+
+/// Each reply is written as a header block and then an SSE event. Without
+/// TCP_NODELAY, the event waits for the client's delayed ACK of the headers,
+/// which takes about 40 ms on Linux.
+fn nodelay(
+    listener: tokio::net::TcpListener,
+) -> impl axum::serve::Listener<Addr = std::net::SocketAddr> {
+    use axum::serve::ListenerExt;
+    listener.tap_io(|stream| {
+        // A failure only costs latency, so the connection is still served.
+        let _ = stream.set_nodelay(true);
+    })
+}
+
+async fn serve_http_listener(
+    listener: tokio::net::TcpListener,
+    app: axum::Router,
+) -> std::io::Result<()> {
+    axum::serve(nodelay(listener), app).await
 }
 
 async fn serve_native_http_listener(
@@ -1774,7 +1853,7 @@ async fn serve_native_http_listener(
     validate_native_http_inputs(address, &bearer)
         .map_err(|_| anyhow::anyhow!("native MCP serving failed"))?;
     let app = native_http_app(backend, bearer, lifecycle.clone());
-    axum::serve(listener, app)
+    axum::serve(nodelay(listener), app)
         .with_graceful_shutdown(lifecycle.cancelled_owned())
         .await
         .map_err(|_| anyhow::anyhow!("native MCP serving failed"))
@@ -1924,9 +2003,10 @@ async fn serve_http_with_optional_lease(
         anyhow::bail!("ASHNAZG_HTTP_TOKEN must not be empty");
     }
     let listener = tokio::net::TcpListener::bind(addr).await?;
+    let bound_address = listener.local_addr()?;
     let app = http_app_with_lease(config, token, lease);
-    tracing::info!(address = %addr, endpoint = "/mcp", "MCP Streamable HTTP listening");
-    axum::serve(listener, app).await?;
+    tracing::info!(address = %bound_address, endpoint = "/mcp", "MCP Streamable HTTP listening");
+    serve_http_listener(listener, app).await?;
     Ok(())
 }
 
@@ -3011,6 +3091,161 @@ mod tests {
         assert_eq!(*events.lock().unwrap(), ["shutdown"]);
     }
 
+    /// Proves that a stopped server no longer owns its port. Another test in this
+    /// process may be given the free port first, so a taken port is tried again
+    /// for a short time. A listener that was never released still fails.
+    async fn assert_port_released(address: std::net::SocketAddr, limit: Duration) {
+        let deadline = tokio::time::Instant::now() + limit;
+        loop {
+            match tokio::net::TcpListener::bind(address).await {
+                Ok(_) => return,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::AddrInUse
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Err(error) => panic!("{address} was not released: {error}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_port_that_is_taken_for_a_moment_is_tried_again() {
+        let held = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = held.local_addr().unwrap();
+        let holder = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            drop(held);
+        });
+        assert!(tokio::net::TcpListener::bind(address).await.is_err());
+        assert_port_released(address, Duration::from_secs(5)).await;
+        holder.await.unwrap();
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "was not released")]
+    async fn a_listener_that_is_never_released_is_reported() {
+        let held = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        assert_port_released(held.local_addr().unwrap(), Duration::from_millis(100)).await;
+    }
+
+    /// Asks the server one request and then reads TCP_NODELAY from the server's own
+    /// end of that connection. The server runs in this process, so its end is the
+    /// open socket whose peer is the client's address.
+    async fn accepted_socket_has_nodelay(address: std::net::SocketAddr) -> bool {
+        use std::net::{Ipv4Addr, SocketAddr};
+
+        let mut client = BufReader::new(tokio::net::TcpStream::connect(address).await.unwrap());
+        let client_address = client.get_ref().local_addr().unwrap();
+        client
+            .get_mut()
+            .write_all(format!("GET /mcp HTTP/1.1\r\nHost: {address}\r\n\r\n").as_bytes())
+            .await
+            .unwrap();
+        let mut status = String::new();
+        tokio::time::timeout(Duration::from_secs(5), client.read_line(&mut status))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(status.starts_with("HTTP/1.1 401"), "{status}");
+
+        for entry in std::fs::read_dir("/dev/fd").unwrap() {
+            let Ok(Ok(fd)) = entry.map(|entry| entry.file_name().to_string_lossy().parse::<i32>())
+            else {
+                continue;
+            };
+            let mut peer: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+            let mut length = size_of_val(&peer) as libc::socklen_t;
+            let found =
+                unsafe { libc::getpeername(fd, std::ptr::from_mut(&mut peer).cast(), &mut length) }
+                    == 0
+                    && i32::from(peer.sin_family) == libc::AF_INET
+                    && SocketAddr::from((
+                        Ipv4Addr::from(u32::from_be(peer.sin_addr.s_addr)),
+                        u16::from_be(peer.sin_port),
+                    )) == client_address;
+            if found {
+                let mut enabled: libc::c_int = 0;
+                let mut length = size_of_val(&enabled) as libc::socklen_t;
+                let result = unsafe {
+                    libc::getsockopt(
+                        fd,
+                        libc::IPPROTO_TCP,
+                        libc::TCP_NODELAY,
+                        std::ptr::from_mut(&mut enabled).cast(),
+                        &mut length,
+                    )
+                };
+                assert_eq!(result, 0);
+                return enabled != 0;
+            }
+        }
+        panic!("the server's end of the connection was not found");
+    }
+
+    #[tokio::test]
+    async fn http_accepts_connections_with_nodelay() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let config = crate::HostConfig {
+            guest: GuestClient::new("127.0.0.1:9".parse().unwrap(), "guest".into()),
+            adb: "adb".into(),
+        };
+        let server = tokio::spawn(super::serve_http_listener(
+            listener,
+            http_app(config, "http-secret".into()),
+        ));
+        assert!(accepted_socket_has_nodelay(address).await);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn native_http_accepts_connections_with_nodelay() {
+        let install_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let owner = fixture_owner(
+            Arc::new(StdMutex::new(Vec::new())),
+            install_listener.local_addr().unwrap(),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let cancel = CancellationToken::new();
+        let server = tokio::spawn(run_native_owner(
+            owner,
+            cancel.child_token(),
+            move |backend, ct| {
+                Box::pin(serve_native_http_listener(
+                    backend,
+                    listener,
+                    "http-secret".into(),
+                    ct,
+                ))
+            },
+        ));
+        assert!(accepted_socket_has_nodelay(address).await);
+        cancel.cancel();
+        server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn initializing_native_http_accepts_connections_with_nodelay() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let cancel = CancellationToken::new();
+        let server = tokio::spawn(super::serve_initializing_native_http(
+            |ct: CancellationToken| async move {
+                ct.cancelled().await;
+                anyhow::bail!("cancelled before a session existed")
+            },
+            listener,
+            "http-secret".into(),
+            cancel.clone(),
+        ));
+        assert!(accepted_socket_has_nodelay(address).await);
+        cancel.cancel();
+        let _ = server.await.unwrap();
+    }
+
     #[tokio::test]
     async fn native_http_authenticates_and_releases_listener_on_cancellation() {
         let events = Arc::new(StdMutex::new(Vec::new()));
@@ -3055,8 +3290,7 @@ mod tests {
             .unwrap()
             .unwrap()
             .unwrap();
-        let rebound = tokio::net::TcpListener::bind(address).await.unwrap();
-        drop(rebound);
+        assert_port_released(address, Duration::from_secs(5)).await;
         assert_eq!(*events.lock().unwrap(), ["shutdown"]);
     }
 
@@ -3111,7 +3345,7 @@ mod tests {
             "HTTP shutdown waited for the client's unfinished body"
         );
         assert_eq!(*events.lock().unwrap(), ["shutdown"]);
-        drop(tokio::net::TcpListener::bind(address).await.unwrap());
+        assert_port_released(address, Duration::from_secs(5)).await;
     }
 
     #[tokio::test]

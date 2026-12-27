@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "run_id": "edit-runner-example",
+  "poll_ms": 100,
+  "quiet_ms": 200,
+  "max_seconds": 60,
+  "workspaces": [
+    {
+      "workspace_id": "notes",
+      "root": "fixtures/reactnative",
+      "source_roots": ["src"],
+      "ignore_paths": ["src/generated"],
+      "ignore_names": ["__pycache__"],
+      "first_generation": 5,
+      "build_covers": "restart",
+      "build": {"argv": ["./build-bundle"], "timeout_seconds": 300},
+      "test": {"argv": ["./check-label"], "timeout_seconds": 60}
+    }
+  ],
+  "simulation": {
+    "files": {"notes": {"src/components/label.ts": "label 4"}},
+    "events": [
+      {"at_ms": 1000, "workspace_id": "notes", "save": {"src/components/label.ts": "label 5"}},
+      {"at_ms": 2000, "workspace_id": "notes", "save": {"src/components/label.ts": "label 6"}},
+      {"at_ms": 3000, "workspace_id": "notes", "save": {"src/components/label.ts": "label 7"}}
+    ],
+    "commands": [
+      {"workspace_id": "notes", "generation": 5, "step": "build", "duration_ms": 4000, "exit_code": 0}
+    ],
+    "end_ms": 6000
+  }
+}

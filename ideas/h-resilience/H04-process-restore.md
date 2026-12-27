@@ -6,12 +6,12 @@ Terminate a test process after backgrounding and verify restored screen, draft a
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Later |
 | Effort | M · 4–10 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-24 |
+| Evidence | [Tests](../../tests/test_process_restore.py) · [Live check](../../scripts/android_notes.py) |
 
 **Required when implementing H04.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -44,19 +44,19 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/process_restore.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
-2. [ ] In `tests/test_process_restore.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Use a throwaway test app with an unsent draft. Background it, record the task and process start identity and have a test-owned lifecycle adapter simulate process loss without clearing app data.
-4. [ ] Resume the existing task. Require a different process identity and stable data namespace. Compare route, owner, draft text marker and side-effect count with the saved expectations.
-5. [ ] Run ordinary foregrounding as one control and a fresh empty launch as another. Explain which lifecycle actually occurred and retain only opaque draft markers.
-6. [ ] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
+1. [x] Create `scripts/process_restore.py` with `run(request, adapter)`. Inject a recording fake for the first tests. Keep operating-system calls behind the adapter and make real execution explicit. Importing the module must do no work.
+2. [x] In `tests/test_process_restore.py` add a `unittest.TestCase`. Turn the worked example into a test of `run`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
+3. [x] Use a throwaway test app with an unsent draft. Background it, record the task and process start identity and have a test-owned lifecycle adapter simulate process loss without clearing app data.
+4. [x] Resume the existing task. Require a different process identity and stable data namespace. Compare route, owner, draft text marker and side-effect count with the saved expectations.
+5. [x] Run ordinary foregrounding as one control and a fresh empty launch as another. Explain which lifecycle actually occurred and retain only opaque draft markers.
+6. [x] Inject an adapter failure after setup. Assert the returned reason and exact calls. Use a cleanup block for resources acquired by this run and verify an unrelated sentinel survives. Keep any live result separate from the fake run.
 
 ## Verification
 
-- [ ] **Acceptance** · An unsent note survives restoration without duplicate submission or opening a different user’s record.
-- [ ] **Failure case** · A surviving process cannot satisfy the process-death case. A restored screen showing a different account must fail.
-- [ ] **[Project independence](../README.md#project-independence)** · Change the draft type, identity and lifecycle markers. Check restoration by the supplied ownership and content expectations.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · An unsent note survives restoration without duplicate submission or opening a different user’s record.
+- [x] **Failure case** · A surviving process cannot satisfy the process-death case. A restored screen showing a different account must fail.
+- [x] **[Project independence](../README.md#project-independence)** · Change the draft type, identity and lifecycle markers. Check restoration by the supplied ownership and content expectations.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_lifecycle_probe.py).
 
@@ -67,7 +67,37 @@ python3 -B -m unittest -v tests.test_android_lifecycle_probe
 
 ## Progress log
 
-Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+### 2026-12-24 · Offline and live fixtures · Unreleased
+
+```sh
+python3 -B -m unittest -v tests.test_process_restore tests.test_android_lifecycle_probe
+python3 -B -m scripts.process_restore examples/resilience/process-restore.json
+python3 -B -m scripts.android_notes --live --check process_restore
+```
+
+The check names the lifecycle from the process start time, the task and an
+install marker before it judges the content. A surviving process, cleared data
+or a new task is inconclusive.
+
+On an Android 15 (API 35) emulator `am kill` ended the fixture in the
+background. A new process in the same task showed the same owner, note, screen
+and draft with no submission. Foregrounding kept the process, and a fresh
+launch started empty. The wrong owner, a lost draft and a submission on
+restore each failed by name. The report keeps a digest of the draft, not its
+text. A process ended by real memory pressure was not tested.
+
+### 2026-12-24 · Review corrections · Unreleased
+
+An empty activity list used to count as "the app left the foreground". Now
+Android must name another app in front. Ctrl-C also stops the fixture. For step 6,
+the [live check's tests](../../tests/test_android_notes.py) refuse any command
+that stops, clears or reads another package. The live run was repeated and all
+four cases gave the expected result.
+
+### 2026-12-24 · Hosted evidence · Unreleased
+
+The live run passed in hosted CI on the Android emulator and on ReDroid, both API 35.
+The [saved reports](../../docs/evidence/live-outcomes-167db47/README.md) are from commit `167db47`.
 
 ## References
 

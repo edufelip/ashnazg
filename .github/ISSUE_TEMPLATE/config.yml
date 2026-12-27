@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/edufelip/ashnazg/security/advisories/new
+    about: Use GitHub's private vulnerability reporting. Never disclose security details in a public issue.
+  - name: Read the contributor guide
+    url: https://github.com/edufelip/ashnazg/blob/main/CONTRIBUTING.md
+    about: Check supported platforms, validation commands, and privacy boundaries before opening an issue.

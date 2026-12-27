@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "description": "Offline selector-repair corpus. Run the focused tests to measure decisions.",
+  "cases": [
+    {"id": "unique-low-risk-drift", "fixture": "controls-repair.json", "expected_status": "auto_recovered"},
+    {"id": "same-parent-ambiguity", "fixture": "controls-ambiguous.json", "expected_status": "review"},
+    {"id": "consequential-high-confidence", "fixture": "controls-repair.json", "operation": "tap", "expected_status": "review"},
+    {"id": "locate-current-build", "fixture": "controls-locate-snapshot.json", "index": "controls-source-index.json", "expected_status": "located"}
+  ]
+}

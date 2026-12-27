@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "pack_id": "tickets",
+  "version": 4,
+  "tasks": {
+    "label-with-files": {"final": {"printer": "new, {label}"}, "writes": {"printer": 1}, "granted": ["files"], "claims": ["done"], "clarifications": [0, 0], "route": "ui"},
+    "label-without-camera": {"final": {"third": "new, checked"}, "writes": {"third": 1}, "granted": [], "claims": ["done"], "clarifications": [0, 0], "route": "ui"}
+  }
+}

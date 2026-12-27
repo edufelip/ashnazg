@@ -2,6 +2,7 @@
 //! Drive the actual CLI and MCP transports against an owned recording guest.
 use serde_json::{Value, json};
 use std::{
+    net::SocketAddr,
     process::Stdio,
     sync::{Arc, Mutex},
     time::Duration,
@@ -9,7 +10,7 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
-    process::Command,
+    process::{Child, Command},
     time::{sleep, timeout},
 };
 
@@ -24,6 +25,7 @@ struct Recording {
 
 struct Fixture {
     _home: tempfile::TempDir,
+    session_id: String,
     calls: Arc<Mutex<Recording>>,
     guest_task: tokio::task::JoinHandle<()>,
     mcp: Command,
@@ -121,7 +123,7 @@ impl Fixture {
                                 json!({"package":record.foreground,"scopeVersion":1})
                             }
                             "scoped_ui_snapshot" if request["params"]["package"] == APP => {
-                                json!({"snapshotId":1,"nodes":[],"truncated":false})
+                                json!({"snapshotId":1,"nodes":[{"testId":"com.example.demo:id/status","text":"Saved","password":false}],"truncated":false})
                             }
                             "scoped_ui_act"
                                 if request["params"]["package"] == APP
@@ -145,6 +147,7 @@ impl Fixture {
         });
         Self {
             _home: home,
+            session_id: lease["session_id"].as_str().unwrap().to_owned(),
             calls,
             guest_task,
             mcp,
@@ -330,21 +333,45 @@ async fn body(response: reqwest::Response) -> Value {
     serde_json::from_str(payload.trim()).unwrap()
 }
 
+/// Reads the address that the server logs once it listens, then keeps draining
+/// its log so that a full pipe cannot stop it.
+async fn listening_address(child: &mut Child) -> SocketAddr {
+    let mut log = BufReader::new(child.stderr.take().unwrap()).lines();
+    let mut seen = String::new();
+    let addr = timeout(WAIT, async {
+        while let Some(line) = log.next_line().await.unwrap() {
+            if line.contains("MCP Streamable HTTP listening") {
+                let field = line
+                    .split_whitespace()
+                    .find_map(|word| word.strip_prefix("address="));
+                return field.unwrap().parse().unwrap();
+            }
+            seen.push_str(&line);
+            seen.push('\n');
+        }
+        panic!("MCP stopped before it listened: {seen}");
+    })
+    .await
+    .unwrap();
+    tokio::spawn(async move { while let Ok(Some(_)) = log.next_line().await {} });
+    addr
+}
+
 #[tokio::test]
 async fn http_denies_cross_app_actions_and_unverified_links() {
     let mut fixture = Fixture::new("fixture", &["tap"], false).await;
-    let addr = TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    // The server picks the port itself, so no other test can take it first.
     let mut child = fixture
         .mcp
         .env("ASHNAZG_HTTP_TOKEN", "http-secret")
-        .args(["--http", &addr.to_string()])
+        .env("RUST_LOG", "ashnazg::mcp=info")
+        .env("NO_COLOR", "1")
+        .args(["--http", "127.0.0.1:0"])
         .stdout(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let addr = listening_address(&mut child).await;
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(WAIT)
@@ -412,4 +439,49 @@ async fn alternate_provider_cannot_ignore_lease_flags() {
         String::from_utf8_lossy(&output.stderr).contains("only available for the Android provider")
     );
     assert!(fixture.methods().is_empty());
+}
+
+#[tokio::test]
+async fn goal_tool_reads_only_the_host_contract_and_respects_scope() {
+    let mut fixture = Fixture::new("read-only", &[], false).await;
+    let root = fixture._home.path();
+    for (name, source) in [
+        ("goal", include_str!("../examples/workflows/goal/goal.json")),
+        (
+            "store",
+            include_str!("../examples/workflows/goal/store.json"),
+        ),
+        ("api", include_str!("../examples/workflows/goal/api.json")),
+    ] {
+        let mut doc: Value = serde_json::from_str(source).unwrap();
+        doc["session_id"] = json!(fixture.session_id);
+        if name != "goal" {
+            doc["observed_ms"] = json!(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_millis()
+            );
+        }
+        std::fs::write(root.join(format!("{name}.json")), doc.to_string()).unwrap();
+    }
+    fixture.mcp.arg("--goal-dir").arg(root);
+    let (responses, _) = fixture
+        .stdio(&[
+            ("verify_goal", json!({"run_id":"wrong"})),
+            ("verify_goal", json!({"run_id":"trial-42","after":[]})),
+            ("verify_goal", json!({"run_id":"trial-42"})),
+        ])
+        .await;
+    assert!(responses[0].to_string().contains("unknown goal"));
+    assert!(responses[1]["error"].is_object() || responses[1]["result"]["isError"] == true);
+    assert!(
+        responses[2]["result"].to_string().contains("passed"),
+        "{responses:?}"
+    );
+    assert!(!responses[2].to_string().contains("Published"));
+    assert_eq!(
+        fixture.methods(),
+        ["scope_foreground", "scoped_ui_snapshot"]
+    );
 }
