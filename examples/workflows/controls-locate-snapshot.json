@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "snapshotId": "snap-source-1",
+  "build": {"build_digest": "dev-build-1"},
+  "target": {"testId": "save-button"},
+  "nodes": [
+    {"testId": "save-button", "role": "button", "text": "Save", "ancestry": ["EditorForm"],
+     "route": "Editor", "handler": "handleSave", "visible": true, "enabled": true, "clickable": true}
+  ]
+}

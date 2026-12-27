@@ -1,7 +1,6 @@
 import json
 from io import BytesIO
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,6 +11,7 @@ except ImportError:
     Image = None
 
 from scripts import android_viewer_probe as probe
+from tests.fixtures.experience.support import FakeClock
 
 
 if Image is not None:
@@ -221,12 +221,15 @@ class AndroidViewerProbeTests(unittest.TestCase):
         self.assertFalse(hasattr(frame, "payload") and frame.payload)
 
     def test_slow_capture_past_the_deadline_is_counted_as_late_not_shown(self):
+        clock = FakeClock()
+
         class SlowViewer:
             def screenshot(self, _format):
-                time.sleep(.06)
+                clock.sleep(.06)
                 return PNG
 
-        block = probe._viewer_block(SlowViewer(), 30, .1)
+        with patch.object(probe, "_MonotonicClock", return_value=clock):
+            block = probe._viewer_block(SlowViewer(), 30, .1)
         self.assertEqual(block["status"], "passed")
         self.assertEqual((block["sample_count"], block["late_frames"]), (1, 1))
         self.assertEqual(block["screenshot_successes"], 2)

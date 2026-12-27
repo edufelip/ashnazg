@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "start": "Home",
+  "screens": {
+    "Home": [
+      {"testId": "open-search", "to": "Search"},
+      {"testId": "open-help", "to": "Help"}
+    ],
+    "Search": [
+      {"testId": "show-results", "to": "Results"}
+    ],
+    "Results": [],
+    "Help": [
+      {"testId": "return-home", "to": "Home"}
+    ]
+  },
+  "allowed": {
+    "Home": ["open-search", "open-help"],
+    "Search": ["show-results"],
+    "Results": [],
+    "Help": ["return-home"]
+  },
+  "changed_screens": ["Search", "Results"],
+  "allow_back": true,
+  "hints": {
+    "Home": {"open-search": "Search"},
+    "Search": {"show-results": "Results"}
+  }
+}

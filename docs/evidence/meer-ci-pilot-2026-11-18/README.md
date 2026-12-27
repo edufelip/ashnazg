@@ -5,7 +5,7 @@ built one shared DEV and AndroidTest APK pair and passed the existing Meer
 Login → Search → Home journey on both Ashnazg ReDroid and the Android Studio
 AVD. The job wrote its timing and cleanup summary and passed its final gate,
 which requires both runtime steps to succeed. The readiness milestones differ
-between the two steps. [Protected CI run](https://github.com/edufelip/meer-mono/actions/runs/44352327085)
+between the two steps. Protected CI run `44352327085`.
 
 ## Local preflight
 
@@ -39,7 +39,7 @@ publishes timing receipts in the job summary.
 [Ashnazg Linux development PR](https://github.com/edufelip/ashnazg/pull/23)
 
 The CI workflow runs on protected refs after reviewed delivery.
-[Meer pilot PR](https://github.com/edufelip/meer-mono/pull/191)
+Meer pilot PR `#191`
 
 For controlled latency and runtime-process memory results, see the
 [four-pair benchmark](../meer-runtime-comparison-2026-11-18/README.md).

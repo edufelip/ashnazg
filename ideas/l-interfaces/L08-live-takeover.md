@@ -6,12 +6,12 @@ Offer a timed operator takeover with a visible freeze, reason and explicit retur
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Later |
 | Effort | M · 4–10 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-26 |
+| Evidence | [console tests](../../tests/test_workflow_console.py), [console guide](../../docs/workflow-console.md) |
 
 **Required when implementing L08.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -56,31 +56,32 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Put the typed decision and result in `src/live_takeover.rs`. Expose the module from `src/lib.rs`. Keep CLI parsing and transport-specific I/O in the existing callers.
-2. [ ] Add `rust-tests/live_takeover.rs` and register `[[test]]` with `name = "live_takeover"` and `path = "rust-tests/live_takeover.rs"` in `Cargo.toml`. Start with the worked example and a separate rejection test using local fakes. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] Add an atomic controller transition under the lease lock. Freeze new input, settle or record the one in-flight operation, invalidate queued commands and communicate the freeze to observers.
-4. [ ] Consume the one-time handoff acknowledgment only for the exact owner and revision. Assign a new input generation to the operator. Require explicit return and a fresh snapshot before re-enabling the agent.
-5. [ ] Use a barrier-controlled fake transport to race an old tap with takeover and disconnect the human mid-session. Verify event ordering, expiry and that no sibling lease changes.
-6. [ ] Check the public entry point as well as the library decision. For an unavailable or denied path, verify that the backend call count is zero.
+1. [x] Put the typed takeover decision and result in the stdlib console controller. Keep CLI parsing, HTTP transport and operational I/O at the existing caller/adapter boundary.
+2. [x] Add `tests/test_workflow_console.py` with the worked example, negative handoff tests and local fake adapters. The fixture suite does not claim real device qualification.
+3. [x] Add an atomic controller transition under the lease lock. Freeze agent input, serialize the one in-flight operation, invalidate queued commands and expose the freeze to observers.
+4. [x] Consume return only for the exact active human and epoch. Assign a new epoch, require explicit return and a fresh snapshot before re-enabling the agent.
+5. [x] Use a barrier-controlled fake adapter to race an old tap with takeover and cover expiry, disconnect and stale return acknowledgements.
+6. [x] Check the CLI and authenticated loopback entry points. Denied and stale paths return before the adapter backend call.
 
 ## Verification
 
-- [ ] **Acceptance** · Race a stale automated tap with a human takeover. Only the active owner can produce input.
-- [ ] **Failure case** · A late acknowledgment or expired human session must remain fenced. An operation whose result was lost during takeover cannot be replayed.
-- [ ] **[Project independence](../README.md#project-independence)** · Replace all owner and session IDs and repeat the handoff. Reject stale inputs under either owner.
+- [x] **Acceptance** · Race a stale automated tap with a human takeover. Only the active owner and epoch can produce input.
+- [x] **Failure case** · A late acknowledgement or expired human session remains fenced; a lost operation is removed and cannot be replayed.
+- [ ] **[Project independence](../README.md#project-independence)** · Repeat the handoff with a second live project/session identity.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after registering the integration target. The existing contract suite checks compatibility.
 
 ```sh
-cargo fmt --check
-cargo test --locked --test live_takeover
-cargo test --locked --test contract
+python3 -B -m unittest -v tests.test_workflow_console
+python3 -B -m unittest -v tests.test_workflow_cli
 ```
 
 ## Progress log
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+- **2026-12-26** · Added timed human ownership, epoch invalidation, explicit return, fresh-snapshot gating and loopback bearer/origin controls in the console workflow. Real-device takeover remains untested.
 
 ## References
 

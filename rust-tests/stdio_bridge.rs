@@ -349,7 +349,11 @@ async fn competing_reader_after_child_activity_does_not_block_cancellation() {
                 revents: 0,
             };
             let progress = unsafe { libc::poll(&mut waiting, 1, 100) };
-            assert!(progress >= 0);
+            // Another test's child exiting (SIGCHLD) can interrupt poll; try again.
+            assert!(
+                progress >= 0
+                    || std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+            );
             if progress == 0 {
                 break;
             }

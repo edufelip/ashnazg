@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "snapshotId": "snap-redesign-1",
+  "build": {"digest": "build-redesign-1"},
+  "operation": "assert_visible",
+  "target": {
+    "testId": "saveButton",
+    "role": "button",
+    "label": "Save",
+    "ancestor": "editor",
+    "nearby_labels": ["Title", "Description"],
+    "visual_context": {"region": "footer", "icon": "check"}
+  },
+  "nodes": [
+    {"testId": "confirmSave", "role": "button", "text": "Save", "ancestry": ["editor"],
+     "nearby_labels": ["Title", "Description"], "visual_context": {"region": "footer", "icon": "check"},
+     "route": "editor", "visible": true, "enabled": true, "clickable": true},
+    {"testId": "cancelEdit", "role": "button", "text": "Cancel", "ancestry": ["editor"],
+     "visual_context": {"region": "footer", "icon": "close"}, "route": "editor",
+     "visible": true, "enabled": true, "clickable": true}
+  ],
+  "assertions": ["editor-visible", "save-result"]
+}

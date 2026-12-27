@@ -29,6 +29,7 @@ jobs:
           fetch-depth: 0
       - id: scope
         env:
+          EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FORCE_GUEST: ${{ inputs.force_guest || false }}
@@ -41,6 +42,9 @@ jobs:
               required = True
           else:
               assert re.fullmatch('[0-9a-f]{40}', base), 'invalid base SHA'
+              # A PR should only build for changes since its branch point.
+              if os.environ.get('EVENT_NAME') == 'pull_request':
+                  base = subprocess.check_output(['git', 'merge-base', base, head], text=True).strip()
               paths = subprocess.check_output(['git', 'diff', '--name-only', '--no-renames', base, head], text=True).splitlines()
               exact = {'.github/workflows/microvm.yml', 'scripts/build_microvm.sh', 'scripts/guest_packages.py',
                        'scripts/redroid.py', 'scripts/linux_binder.py', 'scripts/ci_emulator.py',
