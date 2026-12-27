@@ -6,12 +6,12 @@ Compare transition frame sequences under two motion settings and mark flashes or
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Later |
 | Effort | M · 4–10 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-26 |
+| Evidence | [Visual workflow tests](../../tests/test_workflow_visual.py) |
 
 **Required when implementing U07.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -55,7 +55,7 @@ The new paths and interfaces below are proposed. If the same functionality has s
 
 - [ ] **Acceptance** · A one-frame previous profile leak appears in retained test frames even though both endpoints agree.
 - [ ] **Failure case** · Matching final screenshots cannot clear a captured flash. Unsampled intervals cannot be described as leak-free.
-- [ ] **[Project independence](../README.md#project-independence)** · Replace the fixture’s marker and expected sequence. Detect a one-frame leak without matching app-specific pixels.
+- [x] **[Project independence](../README.md#project-independence)** · Replace the fixture’s marker and expected sequence. Detect a one-frame leak without matching app-specific pixels.
 - [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_experience_viewer_pacing.py).
@@ -68,6 +68,8 @@ python3 -B -m unittest -v tests.test_experience_viewer_pacing
 ## Progress log
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+2026-12-26 · [Offline visual workflow](../../docs/workflow-visual.md) · `python3 -B -m unittest tests.test_workflow_visual` passed. The sampled PNG audit found a one-frame return to stale content at index 2 between matching endpoints and caught a disappearing checkout summary while the keyboard moved. Matched normal and reduced transitions support unequal sample counts. Device setting verification and instrumented capture remain open.
 
 ## References
 

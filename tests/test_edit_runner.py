@@ -477,12 +477,13 @@ text = pathlib.Path('out/bundle.txt').read_text()
 with open('sync/events', 'w') as events: events.write('test ' + text + '\\n')
 sys.exit(text.startswith('bad'))
 """
-# Holds the "alive" pipe open in the leader, a child in its group and a detached child.
-SPAWN = """
+# Only detach a child on hosts that can find it again. Both children hold the pipe open.
+CAN_DETACH = Path("/proc/self/environ").exists() and hasattr(os, "pidfd_open")
+SPAWN = f"""
 import os, signal, subprocess, sys
 alive = open('sync/alive', 'w')
 hold = [sys.executable, '-ISc', 'import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(flush=True); signal.pause()']
-for detach in (False, True):
+for detach in (False, {CAN_DETACH}):
     child = subprocess.Popen(hold, pass_fds=[alive.fileno()], start_new_session=detach, stdout=subprocess.PIPE)
     child.stdout.readline()
 with open('sync/events', 'w') as events: events.write('ready\\n')
@@ -818,7 +819,8 @@ class LiveRunTests(unittest.TestCase):
         self.assertTrue(row["steps"][0]["leftover_processes_stopped"])
         report = live.finish()
         self.assertTrue(project.everyone_gone())
-        self.assertEqual(report["cleanup"], {"verified": True, "detached_children": "stopped"})
+        expected = "stopped" if CAN_DETACH else "not_checked"
+        self.assertEqual(report["cleanup"], {"verified": True, "detached_children": expected})
         self.assertIsNone(bystander.poll())
 
     def test_a_missing_command_is_visible(self):

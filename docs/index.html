@@ -1,0 +1,1053 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d221f">
+  <meta name="description" content="Ashnazg is a native Android control layer for bounded actions, reopened-state checks, and evidence from dedicated fixtures.">
+  <meta property="og:title" content="Ashnazg — make Save prove what it changed">
+  <meta property="og:description" content="A live Android fixture showed Saved, preserved A's note, and still deleted B's note. Ashnazg makes that boundary visible.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://github.com/edufelip/ashnazg">
+  <title>Ashnazg — Make Save prove what it changed</title>
+  <style>
+    :root {
+      --ink: #102622;
+      --ink-soft: #47605b;
+      --paper: #f4f6ef;
+      --paper-2: #e9eee5;
+      --paper-3: #dce6dc;
+      --night: #0d221f;
+      --night-2: #17332e;
+      --line: rgba(16, 38, 34, .17);
+      --line-light: rgba(244, 246, 239, .18);
+      --acid: #ccff55;
+      --coral: #ff765d;
+      --coral-dark: #bf3d2e;
+      --sky: #b7e6dc;
+      --white: #fffef9;
+      --max: 1180px;
+      --display: "Arial Narrow", "Roboto Condensed", Impact, sans-serif;
+      --body: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --radius: 18px;
+      --shadow: 0 18px 48px rgba(11, 31, 27, .14);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--body);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    a { color: inherit; }
+
+    a:focus-visible,
+    summary:focus-visible {
+      outline: 3px solid var(--coral);
+      outline-offset: 4px;
+      border-radius: 5px;
+    }
+
+    .skip-link {
+      position: fixed;
+      z-index: 10;
+      left: 1rem;
+      top: -5rem;
+      padding: .7rem 1rem;
+      background: var(--acid);
+      color: var(--ink);
+      font-weight: 800;
+      text-decoration: none;
+      border: 2px solid var(--ink);
+      border-radius: 999px;
+    }
+
+    .skip-link:focus { top: 1rem; }
+
+    .site-header {
+      position: relative;
+      z-index: 5;
+      background: var(--night);
+      color: var(--paper);
+      border-bottom: 1px solid var(--line-light);
+    }
+
+    .header-inner,
+    .wrap {
+      width: min(var(--max), calc(100% - 3rem));
+      margin-inline: auto;
+    }
+
+    .header-inner {
+      min-height: 76px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.25rem;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: .7rem;
+      color: var(--paper);
+      font-size: 1rem;
+      font-weight: 850;
+      letter-spacing: -.02em;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      display: grid;
+      place-items: center;
+      color: var(--night);
+      background: var(--acid);
+      border-radius: 9px;
+    }
+
+    .brand-mark svg { width: 21px; height: 21px; }
+
+    .primary-nav {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(.75rem, 2vw, 1.8rem);
+      font-size: .78rem;
+      font-weight: 750;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .primary-nav a {
+      color: #d9e4dc;
+      text-decoration: none;
+      transition: color .18s ease;
+    }
+
+    .primary-nav a:hover { color: var(--acid); }
+
+    .header-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 42px;
+      padding: 0 1rem;
+      color: var(--night);
+      background: var(--acid);
+      border: 1px solid var(--acid);
+      border-radius: 999px;
+      font-size: .78rem;
+      font-weight: 850;
+      letter-spacing: .06em;
+      text-decoration: none;
+      text-transform: uppercase;
+      transition: transform .18s ease, background .18s ease;
+    }
+
+    .header-link:hover { transform: translateY(-2px); background: #ddff88; }
+
+    .hero {
+      overflow: hidden;
+      color: var(--paper);
+      background:
+        radial-gradient(circle at 82% 16%, rgba(204, 255, 85, .17), transparent 24rem),
+        linear-gradient(120deg, var(--night) 0%, #12332e 58%, #1a3c34 100%);
+    }
+
+    .hero-inner {
+      min-height: min(760px, calc(100vh - 76px));
+      display: grid;
+      grid-template-columns: minmax(0, .92fr) minmax(380px, 1.08fr);
+      align-items: center;
+      gap: clamp(2.5rem, 6vw, 7rem);
+      padding-block: clamp(4rem, 9vw, 8rem);
+    }
+
+    .eyebrow,
+    .section-kicker,
+    .visual-label,
+    .card-kicker {
+      color: var(--coral);
+      font-size: .73rem;
+      font-weight: 900;
+      letter-spacing: .14em;
+      line-height: 1.3;
+      text-transform: uppercase;
+    }
+
+    .hero .eyebrow { color: var(--acid); }
+
+    h1, h2, h3, p { margin-top: 0; }
+
+    h1, h2, h3 {
+      font-family: var(--display);
+      font-weight: 900;
+      letter-spacing: -.055em;
+      line-height: .98;
+    }
+
+    h1 {
+      max-width: 10ch;
+      margin: 1.3rem 0 1.5rem;
+      font-size: clamp(3.7rem, 8vw, 7.25rem);
+      text-transform: uppercase;
+    }
+
+    .hero-lede {
+      max-width: 39rem;
+      color: #d8e6dc;
+      font-size: clamp(1.05rem, 1.8vw, 1.26rem);
+      line-height: 1.55;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .8rem;
+      margin-top: 2rem;
+    }
+
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 48px;
+      padding: .72rem 1.15rem;
+      border: 1px solid transparent;
+      border-radius: 999px;
+      font-size: .82rem;
+      font-weight: 850;
+      letter-spacing: .07em;
+      text-decoration: none;
+      text-transform: uppercase;
+      transition: transform .18s ease, background .18s ease, border-color .18s ease;
+    }
+
+    .button:hover { transform: translateY(-2px); }
+
+    .button-primary { color: var(--night); background: var(--acid); }
+    .button-primary:hover { background: #e0ff91; }
+    .button-secondary { color: var(--paper); border-color: rgba(244, 246, 239, .4); }
+    .button-secondary:hover { border-color: var(--acid); color: var(--acid); }
+    .button-dark { color: var(--paper); background: var(--night); }
+    .button-dark:hover { background: var(--night-2); }
+
+    .hero-aside { min-width: 0; }
+
+    .fixture-card {
+      position: relative;
+      padding: clamp(1.2rem, 2.8vw, 2rem);
+      color: var(--ink);
+      background: var(--paper);
+      border: 1px solid rgba(255, 254, 249, .48);
+      border-radius: var(--radius);
+      box-shadow: 0 30px 70px rgba(0, 0, 0, .24);
+    }
+
+    .fixture-card::before {
+      content: "";
+      position: absolute;
+      width: 110px;
+      height: 110px;
+      top: -48px;
+      right: -36px;
+      border: 1px solid rgba(204, 255, 85, .48);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    .fixture-card-head,
+    .visual-head,
+    .result-head,
+    .release-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .fixture-card-head { padding-bottom: 1.15rem; border-bottom: 1px solid var(--line); }
+
+    .fixture-name {
+      display: flex;
+      align-items: center;
+      gap: .55rem;
+      font-size: .76rem;
+      font-weight: 900;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .live-dot {
+      width: 9px;
+      height: 9px;
+      background: var(--coral);
+      border-radius: 50%;
+      box-shadow: 0 0 0 5px rgba(255, 118, 93, .17);
+    }
+
+    .fixture-meta {
+      color: var(--ink-soft);
+      font-family: var(--mono);
+      font-size: .71rem;
+    }
+
+    .fixture-body { padding-top: 1.2rem; }
+
+    .fixture-title {
+      margin-bottom: .25rem;
+      font-family: var(--display);
+      font-size: clamp(1.8rem, 4vw, 3.2rem);
+      font-weight: 900;
+      letter-spacing: -.06em;
+      line-height: .94;
+      text-transform: uppercase;
+    }
+
+    .fixture-subtitle {
+      margin-bottom: 1.4rem;
+      color: var(--ink-soft);
+      font-size: .84rem;
+    }
+
+    .fixture-field {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: .4rem 1rem;
+      padding: .75rem 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .fixture-field dt { color: var(--ink-soft); font-size: .72rem; font-weight: 750; }
+    .fixture-field dd { margin: 0; font-family: var(--mono); font-size: .78rem; font-weight: 700; text-align: right; }
+
+    .fixture-save {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-top: .8rem;
+      padding: .8rem;
+      color: var(--night);
+      background: var(--acid);
+      border-radius: 11px;
+      font-weight: 900;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .fixture-save small {
+      color: rgba(16, 38, 34, .7);
+      font-family: var(--mono);
+      font-size: .68rem;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+
+    .fixture-footer {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .55rem;
+      margin-top: 1.05rem;
+    }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      min-height: 27px;
+      padding: .25rem .55rem;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: .69rem;
+      font-weight: 800;
+      line-height: 1;
+    }
+
+    .status-pass { color: #14512b; background: #c8f1d0; }
+    .status-fail { color: #73281f; background: #ffd0c8; }
+    .status-neutral { color: #31524d; background: #d8e6dc; }
+
+    .signal-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1px;
+      margin-top: 1.4rem;
+      overflow: hidden;
+      background: var(--line-light);
+      border: 1px solid var(--line-light);
+      border-radius: 12px;
+    }
+
+    .signal {
+      padding: .75rem .8rem;
+      background: rgba(13, 34, 31, .55);
+    }
+
+    .signal strong { display: block; color: var(--acid); font-family: var(--mono); font-size: .78rem; }
+    .signal span { display: block; margin-top: .2rem; color: #c2d1c8; font-size: .69rem; }
+
+    .section { padding-block: clamp(5rem, 10vw, 9rem); }
+    .section-light { background: var(--paper); }
+    .section-soft { background: var(--paper-2); }
+
+    .section-intro {
+      display: grid;
+      grid-template-columns: minmax(250px, .7fr) minmax(0, 1fr);
+      gap: 2rem clamp(2rem, 7vw, 8rem);
+      align-items: start;
+      margin-bottom: clamp(2.5rem, 5vw, 4.5rem);
+    }
+
+    .section-intro h2 {
+      max-width: 12ch;
+      margin: .9rem 0 0;
+      font-size: clamp(2.8rem, 6.4vw, 6.15rem);
+      text-transform: uppercase;
+    }
+
+    .section-intro p {
+      max-width: 42rem;
+      margin: 2.25rem 0 0;
+      color: var(--ink-soft);
+      font-size: clamp(1.04rem, 1.8vw, 1.23rem);
+      line-height: 1.58;
+    }
+
+    .scope-note {
+      display: flex;
+      align-items: flex-start;
+      gap: .85rem;
+      max-width: 42rem;
+      margin-top: 1.35rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--line);
+      color: var(--ink);
+      font-size: .84rem;
+    }
+
+    .scope-note strong { color: var(--coral-dark); }
+
+    .ci-link { margin-top: 1rem !important; font-size: .82rem !important; }
+    .ci-link a { font-weight: 850; text-underline-offset: .22rem; }
+    .ci-link a:hover { color: var(--coral-dark); }
+
+    .scope-mark {
+      flex: 0 0 auto;
+      width: 21px;
+      height: 21px;
+      display: grid;
+      place-items: center;
+      color: var(--paper);
+      background: var(--coral);
+      border-radius: 50%;
+      font-family: var(--mono);
+      font-size: .75rem;
+      font-weight: 900;
+    }
+
+    .failure-visual {
+      padding: clamp(1rem, 3vw, 2rem);
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .visual-head { padding-bottom: 1.1rem; border-bottom: 1px solid var(--line); }
+    .visual-label { color: var(--ink); }
+    .visual-meta { color: var(--ink-soft); font-family: var(--mono); font-size: .72rem; }
+
+    .flow {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 48px minmax(0, 1fr) 48px minmax(0, 1fr);
+      align-items: stretch;
+      gap: .8rem;
+      padding-block: 1.7rem;
+    }
+
+    .flow-step {
+      min-height: 185px;
+      display: flex;
+      flex-direction: column;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--paper);
+    }
+
+    .flow-step-observed { border-color: #83cf92; background: #eff9e8; }
+    .flow-step-danger { border-color: #ee998c; background: #fff0ed; }
+
+    .step-number {
+      color: var(--ink-soft);
+      font-family: var(--mono);
+      font-size: .7rem;
+      font-weight: 800;
+    }
+
+    .flow-step h3 {
+      margin: .8rem 0 .45rem;
+      font-family: var(--body);
+      font-size: 1rem;
+      font-weight: 850;
+      letter-spacing: -.02em;
+      line-height: 1.2;
+      text-transform: none;
+    }
+
+    .flow-step p {
+      margin-bottom: .8rem;
+      color: var(--ink-soft);
+      font-size: .82rem;
+    }
+
+    .flow-code {
+      display: block;
+      margin-top: auto;
+      padding: .6rem;
+      color: var(--ink);
+      background: rgba(255, 254, 249, .72);
+      border: 1px solid rgba(16, 38, 34, .1);
+      border-radius: 8px;
+      font-family: var(--mono);
+      font-size: .69rem;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+
+    .flow-arrow {
+      display: grid;
+      place-items: center;
+      color: var(--coral);
+      font-size: 2rem;
+      font-weight: 900;
+    }
+
+    .diff-table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+
+    .diff-table {
+      width: 100%;
+      min-width: 650px;
+      border-collapse: collapse;
+      font-size: .82rem;
+    }
+
+    .diff-table th,
+    .diff-table td {
+      padding: .82rem .9rem;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    .diff-table tr:last-child th,
+    .diff-table tr:last-child td { border-bottom: 0; }
+    .diff-table thead th { color: var(--ink-soft); background: var(--paper-2); font-family: var(--mono); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; }
+    .diff-table tbody th { font-weight: 850; }
+    .diff-table code { font-family: var(--mono); font-size: .72rem; }
+
+    .observed-value {
+      display: inline-flex;
+      align-items: center;
+      gap: .4rem;
+      font-family: var(--mono);
+      font-size: .72rem;
+      font-weight: 800;
+    }
+
+    .observed-value::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      flex: 0 0 auto;
+      border-radius: 50%;
+    }
+
+    .observed-good { color: #14512b; }
+    .observed-good::before { background: #42a85c; }
+    .observed-bad { color: var(--coral-dark); }
+    .observed-bad::before { background: var(--coral); }
+
+    .visual-foot {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: .8rem 1rem;
+      margin-top: 1rem;
+      color: var(--ink-soft);
+      font-family: var(--mono);
+      font-size: .69rem;
+    }
+
+    .evidence-grid,
+    .path-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1rem;
+    }
+
+    .evidence-card,
+    .path-card {
+      display: flex;
+      flex-direction: column;
+      min-height: 260px;
+      padding: 1.35rem;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+    }
+
+    .evidence-card:nth-child(2),
+    .path-card:nth-child(2) { background: var(--night); color: var(--paper); border-color: var(--night); }
+
+    .evidence-card:nth-child(2) p,
+    .path-card:nth-child(2) p { color: #c6d7ce; }
+
+    .card-index {
+      color: var(--coral);
+      font-family: var(--mono);
+      font-size: .72rem;
+      font-weight: 800;
+    }
+
+    .evidence-card h3,
+    .path-card h3 {
+      margin: 1.4rem 0 .6rem;
+      font-family: var(--body);
+      font-size: 1.25rem;
+      font-weight: 850;
+      letter-spacing: -.03em;
+      line-height: 1.1;
+      text-transform: none;
+    }
+
+    .evidence-card p,
+    .path-card p {
+      margin-bottom: 1rem;
+      color: var(--ink-soft);
+      font-size: .9rem;
+    }
+
+    .card-link {
+      display: inline-flex;
+      align-items: center;
+      gap: .5rem;
+      margin-top: auto;
+      font-size: .78rem;
+      font-weight: 850;
+      letter-spacing: .08em;
+      text-decoration: none;
+      text-transform: uppercase;
+    }
+
+    .card-link::after { content: "↗"; color: var(--coral); font-size: 1.05rem; }
+    .card-link:hover { text-decoration: underline; text-underline-offset: .25rem; }
+
+    .paths-intro { margin-bottom: 2rem; }
+
+    .path-card { min-height: 365px; }
+    .path-card:nth-child(3) { background: var(--paper-3); }
+    .path-card .card-kicker { color: var(--ink-soft); }
+    .path-card:nth-child(2) .card-kicker { color: var(--acid); }
+
+    .path-card pre {
+      margin: .35rem 0 1rem;
+      padding: .8rem;
+      color: var(--ink);
+      background: #e4eee3;
+      border: 1px solid rgba(16, 38, 34, .12);
+      border-radius: 9px;
+      font-family: var(--mono);
+      font-size: .71rem;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .path-card:nth-child(2) pre { color: var(--paper); background: #102b27; border-color: rgba(244, 246, 239, .15); }
+
+    .expected {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: .3rem .7rem;
+      padding: .7rem;
+      margin-bottom: 1rem;
+      border: 1px dashed var(--line);
+      border-radius: 9px;
+      font-family: var(--mono);
+      font-size: .7rem;
+    }
+
+    .path-card:nth-child(2) .expected { border-color: rgba(244, 246, 239, .22); }
+    .expected dt { color: var(--ink-soft); }
+    .path-card:nth-child(2) .expected dt { color: #adc4b8; }
+    .expected dd { margin: 0; font-weight: 800; }
+    .expected dd strong { color: var(--coral-dark); }
+    .path-card:nth-child(2) .expected dd strong { color: var(--acid); }
+
+    .release-band {
+      color: var(--paper);
+      background:
+        linear-gradient(135deg, rgba(204, 255, 85, .12), transparent 45%),
+        var(--night);
+    }
+
+    .release-inner {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(290px, .7fr);
+      align-items: center;
+      gap: clamp(2.5rem, 8vw, 8rem);
+    }
+
+    .release-band .section-kicker { color: var(--acid); }
+    .release-band h2 { max-width: 10ch; margin: .9rem 0 1.5rem; font-size: clamp(3rem, 6.5vw, 6.4rem); text-transform: uppercase; }
+    .release-band p { max-width: 39rem; color: #cfddd3; font-size: 1.05rem; }
+    .release-actions { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 1.8rem; }
+
+    .release-card {
+      padding: 1.3rem;
+      color: var(--ink);
+      background: var(--acid);
+      border-radius: var(--radius);
+      box-shadow: 0 20px 45px rgba(0, 0, 0, .2);
+    }
+
+    .release-card .release-head { padding-bottom: 1rem; border-bottom: 1px solid rgba(16, 38, 34, .2); }
+    .release-card h3 { margin: 0; font-family: var(--body); font-size: 1rem; letter-spacing: -.02em; line-height: 1.2; text-transform: none; }
+    .release-card small { font-family: var(--mono); font-size: .7rem; }
+    .release-details { margin: 1rem 0 0; padding: 0; list-style: none; }
+    .release-details li { display: flex; gap: .7rem; padding: .65rem 0; border-bottom: 1px solid rgba(16, 38, 34, .16); font-size: .82rem; }
+    .release-details li:last-child { border-bottom: 0; }
+    .release-details li::before { content: "↳"; color: var(--coral-dark); font-family: var(--mono); font-weight: 900; }
+
+    .footer {
+      padding-block: 2rem;
+      color: #bed0c5;
+      background: #081915;
+      font-size: .78rem;
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem 2rem;
+    }
+
+    .footer p { margin: 0; }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 1.2rem; }
+    .footer a { color: var(--paper); text-underline-offset: .2rem; }
+    .footer a:hover { color: var(--acid); }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    @media (max-width: 900px) {
+      .header-inner { flex-wrap: wrap; padding-block: .85rem; }
+      .primary-nav { order: 3; width: 100%; justify-content: space-between; padding-top: .5rem; }
+      .hero-inner,
+      .release-inner { grid-template-columns: 1fr; }
+      .hero-inner { min-height: auto; }
+      .hero-copy { max-width: 48rem; }
+      h1 { max-width: 11ch; }
+      .hero-aside { max-width: 44rem; }
+      .release-band h2 { max-width: 12ch; }
+      .release-card { max-width: 38rem; }
+    }
+
+    @media (max-width: 720px) {
+      .header-inner,
+      .wrap { width: min(var(--max), calc(100% - 2rem)); }
+      .header-link { display: none; }
+      .primary-nav { gap: .65rem; font-size: .67rem; }
+      .section-intro { grid-template-columns: 1fr; gap: 1rem; }
+      .section-intro p { margin-top: 0; }
+      .evidence-grid,
+      .path-grid { grid-template-columns: 1fr; }
+      .evidence-card,
+      .path-card { min-height: 0; }
+      .flow { grid-template-columns: 1fr; gap: .55rem; }
+      .flow-step { min-height: 0; }
+      .flow-arrow { min-height: 32px; transform: rotate(90deg); }
+      .signal-strip { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 480px) {
+      html { scroll-behavior: auto; }
+      .header-inner { min-height: 68px; }
+      .primary-nav { flex-wrap: wrap; justify-content: flex-start; column-gap: 1rem; row-gap: .45rem; }
+      .hero-inner { padding-block: 3.6rem 4.5rem; }
+      h1 { font-size: clamp(3.25rem, 17vw, 5.2rem); }
+      .hero-actions,
+      .release-actions { flex-direction: column; align-items: stretch; }
+      .button { width: 100%; }
+      .fixture-card { padding: 1rem; }
+      .fixture-meta { font-size: .63rem; }
+      .visual-head { align-items: flex-start; flex-direction: column; gap: .4rem; }
+      .diff-table { min-width: 590px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#top" aria-label="Ashnazg home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 16.5 12 4l7 12.5" />
+            <path d="m8.4 12.5 3.6 3.4 3.6-3.4" />
+          </svg>
+        </span>
+        <span>Ashnazg</span>
+      </a>
+      <nav class="primary-nav" aria-label="Primary navigation">
+        <a href="#evidence">Evidence</a>
+        <a href="#paths">Paths</a>
+        <a href="#release">Release</a>
+      </nav>
+      <a class="header-link" href="https://github.com/edufelip/ashnazg">View on GitHub</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="wrap hero-inner">
+        <div class="hero-copy">
+          <div class="eyebrow">Android automation for AI agents and CI · over MCP</div>
+          <h1 id="hero-title">Your agent tapped Save. What changed?</h1>
+          <p class="hero-lede">Ashnazg lets AI agents drive Android apps through MCP. In this test app, your note survives a restart. Someone else’s note disappears. Ashnazg catches the extra deletion.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#evidence">See the evidence</a>
+            <a class="button button-secondary" href="#paths">Try Ashnazg</a>
+          </div>
+        </div>
+
+        <div class="hero-aside">
+          <div class="fixture-card" aria-label="Observed Android fixture summary">
+            <div class="fixture-card-head">
+              <div class="fixture-name"><span class="live-dot" aria-hidden="true"></span>Live Android fixture</div>
+              <div class="fixture-meta">API 35 · seed 31</div>
+            </div>
+            <div class="fixture-body">
+              <div class="fixture-title">Notes</div>
+              <p class="fixture-subtitle">Actor A · record 17 · independent read after reopen</p>
+              <dl>
+                <div class="fixture-field"><dt>On screen</dt><dd>Saved</dd></div>
+                <div class="fixture-field"><dt>Reopened A / 17</dt><dd>draft-B01</dd></div>
+                <div class="fixture-field"><dt>Unrelated B / 17</dt><dd>deleted</dd></div>
+              </dl>
+              <div class="fixture-save"><span>Save</span><small>ui.saved · passed</small></div>
+              <div class="fixture-footer">
+                <span class="status status-pass">A / 17 persisted</span>
+                <span class="status status-fail">B / 17 deleted</span>
+              </div>
+            </div>
+            <div class="signal-strip" aria-label="Observed outcome summary">
+              <div class="signal"><strong>UI</strong><span>passed</span></div>
+              <div class="signal"><strong>reopen</strong><span>passed</span></div>
+              <div class="signal"><strong>changes</strong><span>failed</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-light" id="evidence" aria-labelledby="evidence-title">
+      <div class="wrap">
+        <div class="section-intro">
+          <div>
+            <div class="section-kicker">Inside the Android test</div>
+            <h2 id="evidence-title">The screen said “Saved”.</h2>
+          </div>
+          <div>
+            <p>The test allows account A to save one note. It reopens the app in a fresh process and checks a database copy. A’s note is there, but the unexpected deletion of B’s note fails the test.</p>
+            <div class="scope-note"><span class="scope-mark" aria-hidden="true">!</span><span>This example uses synthetic accounts and an intentional bug on an API 35 emulator.</span></div>
+          </div>
+        </div>
+
+        <div class="failure-visual" aria-labelledby="visual-title">
+          <div class="visual-head">
+            <div class="visual-label" id="visual-title">Observed failure · collateral-delete</div>
+            <div class="visual-meta">live_execution: performed</div>
+          </div>
+          <div class="flow" aria-hidden="true">
+            <article class="flow-step">
+              <span class="step-number">01 / ACTION</span>
+              <h3>Tap Save in the fixture</h3>
+              <p>The driver taps once and requires a new visible result.</p>
+              <code class="flow-code">ui.saved → passed</code>
+            </article>
+            <div class="flow-arrow">→</div>
+            <article class="flow-step flow-step-observed">
+              <span class="step-number">02 / REOPEN</span>
+              <h3>A’s note is still there</h3>
+              <p>A fresh process shows the text that was saved.</p>
+              <code class="flow-code">A / notes / 17 → draft-B01</code>
+            </article>
+            <div class="flow-arrow">→</div>
+            <article class="flow-step flow-step-danger">
+              <span class="step-number">03 / DIFF</span>
+              <h3>B’s note is gone</h3>
+              <p>The host reads a stable copy of the fixture database.</p>
+              <code class="flow-code">B / notes / 17 → delete</code>
+            </article>
+          </div>
+          <div class="diff-table-wrap">
+            <table class="diff-table" aria-label="Expected and observed database changes after the fixture Save">
+              <thead>
+                <tr><th scope="col">Owner</th><th scope="col">Record</th><th scope="col">Expected</th><th scope="col">Observed after reopen</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">A</th><td><code>notes / 17</code></td><td>insert <code>draft-B01</code></td><td><span class="observed-value observed-good">present</span></td></tr>
+                <tr><th scope="row">B</th><td><code>notes / 17</code></td><td>keep <code>Another owner’s note</code></td><td><span class="observed-value observed-bad">deleted</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="visual-foot"><span>runner: passed · persistence: passed</span><span>changes.forbidden: 1</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-soft" aria-labelledby="what-title">
+      <div class="wrap">
+        <div class="section-intro">
+          <div>
+            <div class="section-kicker">What Ashnazg brings</div>
+            <h2 id="what-title">Observe, act, then verify.</h2>
+          </div>
+          <div>
+            <p>Snapshots tell you what the fixture exposes. Settled actions tell you what the driver did. Reopened-state and independent storage checks tell you whether the result held — and whether anything else moved.</p>
+            <p class="ci-link"><a href="https://github.com/edufelip/ashnazg/actions/runs/52004386684">Inspect the recorded CI run 52004386684</a> for the repository’s public check history.</p>
+          </div>
+        </div>
+        <div class="evidence-grid">
+          <article class="evidence-card">
+            <span class="card-index">01 / Observe</span>
+            <h3>Semantic snapshots</h3>
+            <p>Inspect text, test IDs, bounds, state, screenshots, and bounded logs through the native control layer.</p>
+            <a class="card-link" href="https://github.com/edufelip/ashnazg/blob/main/docs/api.md">Read the API guide</a>
+          </article>
+          <article class="evidence-card">
+            <span class="card-index">02 / Act</span>
+            <h3>One action, fresh result</h3>
+            <p>Tap, type, scroll, go back, or open a deep link with a bounded post-action observation. The driver does not turn a missing result into a pass.</p>
+            <a class="card-link" href="https://github.com/edufelip/ashnazg/blob/main/docs/workflows.md">See mobile workflows</a>
+          </article>
+          <article class="evidence-card">
+            <span class="card-index">03 / Verify a goal</span>
+            <h3>Check what changed</h3>
+            <p>For your own app, define the goal before the agent acts. Provide a trusted reader for persisted data and a record of API writes.</p>
+            <a class="card-link" href="https://github.com/edufelip/ashnazg/blob/main/docs/workflow-goal.md">Connect your observer</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-light" id="paths" aria-labelledby="paths-title">
+      <div class="wrap">
+        <div class="section-intro paths-intro">
+          <div>
+            <div class="section-kicker">Choose your next check</div>
+            <h2 id="paths-title">Try it on your machine.</h2>
+          </div>
+          <p>Try the offline example with Python, reproduce the deletion on a disposable emulator or start an Android VM on a Mac.</p>
+        </div>
+        <div class="path-grid">
+          <article class="path-card">
+            <span class="card-kicker">01 / Source-only</span>
+            <h3>Reproduce the rule locally</h3>
+            <p>From a source checkout with Python 3.10+, simulate three writes against SQLite. Look for a pass, a dropped write and an unavailable reader. The combined command exits 1 by design.</p>
+            <pre><code>git clone https://github.com/edufelip/ashnazg.git
+cd ashnazg
+python3 -B -m scripts.experience save-demo --all --sqlite --text</code></pre>
+            <dl class="expected"><dt>Expected</dt><dd><strong>exit 1</strong> · failed cases are reported</dd></dl>
+            <a class="card-link" href="https://github.com/edufelip/ashnazg/blob/main/docs/experience.md#run-the-three-mode-offline-save-demo">Read the source demo guide</a>
+          </article>
+          <article class="path-card">
+            <span class="card-kicker">02 / Android fixture</span>
+            <h3>Run the live notes check</h3>
+            <p>From the checkout, use a disposable emulator you own. The check installs two APKs and clears the test app’s data. Set ANDROID_SERIAL to its serial first.</p>
+            <pre><code>(cd agent-android &amp;&amp; ./gradlew :agent:assembleDebug :fixture:assembleDebug)
+ANDROID_SERIAL="${ANDROID_SERIAL:?select a test emulator}" python3 -B -m scripts.android_notes --live --check durable_result --output artifacts/live-notes</code></pre>
+            <dl class="expected"><dt>Boundary</dt><dd>dedicated test app only</dd></dl>
+            <a class="card-link" href="https://github.com/edufelip/ashnazg/blob/main/docs/experience.md#check-outcomes-on-a-live-android-app">Open the Android guide</a>
+          </article>
+          <article class="path-card">
+            <span class="card-kicker">03 / Apple Silicon</span>
+            <h3>Use the packaged prerelease</h3>
+            <p>The experimental v0.3.1 macOS ARM64 package sets up its Android VM without a host Android SDK. Verify the checksum before running the ad-hoc signed binaries.</p>
+            <pre><code>ashnazg-v0.3.1-macos-aarch64.zip
+Apple Silicon · experimental prerelease</code></pre>
+            <dl class="expected"><dt>Read first</dt><dd>macOS install and checksum guide</dd></dl>
+            <a class="card-link" href="https://github.com/edufelip/ashnazg/blob/v0.3.1/docs/releases.md#native-macos-arm64-setup">Read the v0.3.1 macOS guide</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section release-band" id="release" aria-labelledby="release-title">
+      <div class="wrap release-inner">
+        <div>
+          <div class="section-kicker">Packaged path · Apple Silicon</div>
+          <h2 id="release-title">Run Android on Apple Silicon.</h2>
+          <p>The v0.3.1 experimental release includes automatic Android VM setup on Apple Silicon macOS, with no host Android SDK required. The helper is ad-hoc signed, without Developer ID signing or notarization.</p>
+          <div class="release-actions">
+            <a class="button button-primary" href="https://github.com/edufelip/ashnazg/releases/download/v0.3.1/ashnazg-v0.3.1-macos-aarch64.zip">Download v0.3.1 for macOS</a>
+            <a class="button button-secondary" href="https://github.com/edufelip/ashnazg/releases/tag/v0.3.1">View the tagged release</a>
+          </div>
+        </div>
+        <aside class="release-card" aria-label="v0.3.1 package notes">
+          <div class="release-head"><h3>v0.3.1 · macOS ARM64</h3><small>EXPERIMENTAL</small></div>
+          <ul class="release-details">
+            <li>Owned Android VM bootstrap</li>
+            <li>No host Android SDK on this path</li>
+            <li>Read the <a href="https://github.com/edufelip/ashnazg/blob/v0.3.1/docs/releases.md#native-macos-arm64-setup">tagged v0.3.1 macOS guide</a> for install and checksums</li>
+          </ul>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <p>Ashnazg · native Android control and evidence for dedicated fixtures.</p>
+      <nav class="footer-links" aria-label="Footer navigation">
+        <a href="https://github.com/edufelip/ashnazg">GitHub</a>
+        <a href="https://github.com/edufelip/ashnazg/blob/main/docs/experience.md">Experience guide</a>
+        <a href="https://github.com/edufelip/ashnazg/blob/main/docs/releases.md">Release guide</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
