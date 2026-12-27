@@ -8,8 +8,10 @@ import json
 import re
 import struct
 import zlib
+from itertools import accumulate
+from operator import ne
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 from .contracts import is_relative_path
 
@@ -193,8 +195,8 @@ def _read_limited(path: Path) -> bytes:
     return read(path, _MAX_FRAME_BYTES)
 
 
-def _png_info(data: bytes) -> tuple[int, int, bytes]:
-    """Return bounded PNG dimensions and raw RGBA-ish pixels for diffing."""
+def _png_rows(data: bytes) -> tuple[int, int, int, bytes]:
+    """Return bounded PNG dimensions, channels and validated, still filtered scanlines."""
 
     if not data.startswith(_PNG_SIGNATURE):
         raise ValueError("frame is not a PNG")
@@ -226,69 +228,77 @@ def _png_info(data: bytes) -> tuple[int, int, bytes]:
     if width is None or height is None:
         raise ValueError("PNG has no header")
     channels = {0: 1, 2: 3, 4: 2, 6: 4}[color_type]
-    row_bytes = width * channels
-    expected = height * (row_bytes + 1)
+    expected = height * (width * channels + 1)
     if expected > 64 * 1024 * 1024:
         raise ValueError("PNG pixel data exceeds memory limit")
     decompressor = zlib.decompressobj()
     raw = decompressor.decompress(bytes(idat), expected + 1)
     if decompressor.unconsumed_tail or len(raw) != expected or not decompressor.eof:
         raise ValueError("PNG pixel data is malformed")
-    pixels = bytearray(height * width * 4)
-    previous = bytearray(row_bytes)
-    cursor = 0
-    out_cursor = 0
-    for _ in range(height):
-        filter_type = raw[cursor]
-        cursor += 1
-        row = bytearray(raw[cursor:cursor + row_bytes])
-        cursor += row_bytes
-        for i in range(row_bytes):
-            left = row[i - channels] if i >= channels else 0
-            up = previous[i]
-            upper_left = previous[i - channels] if i >= channels else 0
-            if filter_type == 1:
-                row[i] = (row[i] + left) & 255
-            elif filter_type == 2:
-                row[i] = (row[i] + up) & 255
-            elif filter_type == 3:
-                row[i] = (row[i] + ((left + up) // 2)) & 255
-            elif filter_type == 4:
-                estimate = left + up - upper_left
-                distances = (abs(estimate - left), abs(estimate - up), abs(estimate - upper_left))
-                predictor = (left, up, upper_left)[distances.index(min(distances))]
-                row[i] = (row[i] + predictor) & 255
-            elif filter_type != 0:
-                raise ValueError("unsupported PNG filter")
-        for pixel in range(width):
-            source = pixel * channels
-            destination = out_cursor + pixel * 4
-            if channels == 1:
-                pixels[destination:destination + 4] = bytes((row[source], row[source], row[source], 255))
-            elif channels == 2:
-                pixels[destination:destination + 4] = bytes((row[source], row[source], row[source], row[source + 1]))
-            elif channels == 3:
-                pixels[destination:destination + 4] = bytes((*row[source:source + 3], 255))
-            else:
-                pixels[destination:destination + 4] = row[source:source + 4]
+    if max(raw[::width * channels + 1]) > 4:
+        raise ValueError("unsupported PNG filter")
+    return width, height, channels, raw
+
+
+def _pixels(width: int, height: int, channels: int, raw: bytes) -> Iterator[bytes]:
+    """Undo the scanline filters and yield one RGBA row at a time."""
+
+    size = width * channels
+    low = int.from_bytes(b"\x7f" * size, "big")
+    high = int.from_bytes(b"\x80" * size, "big")
+    previous = bytes(size)
+    for start in range(0, len(raw), size + 1):
+        kind = raw[start]
+        row = raw[start + 1:start + 1 + size]
+        if kind == 2:  # Up: add every byte modulo 256 in one integer operation
+            a, b = int.from_bytes(row, "big"), int.from_bytes(previous, "big")
+            row = (((a & low) + (b & low)) ^ ((a ^ b) & high)).to_bytes(size, "big")
+        elif kind:
+            out = bytearray(size)
+            for channel in range(channels):
+                line = row[channel::channels]
+                if kind == 1:  # Sub
+                    out[channel::channels] = bytes([value & 255 for value in accumulate(line)])
+                    continue
+                left = corner = 0
+                values = []
+                for value, up in zip(line, previous[channel::channels]):
+                    if kind == 3:  # Average
+                        left = (value + (left + up) // 2) & 255
+                    else:  # Paeth
+                        pa, pb = abs(up - corner), abs(left - corner)
+                        pc = abs(left + up - 2 * corner)
+                        predictor = left if pa <= pb and pa <= pc else up if pb <= pc else corner
+                        left = (value + predictor) & 255
+                        corner = up
+                    values.append(left)
+                out[channel::channels] = bytes(values)
+            row = bytes(out)
         previous = row
-        out_cursor += width * 4
-    return width, height, bytes(pixels)
+        if channels != 4:
+            rgba = bytearray(b"\xff" * (width * 4))
+            for channel in range(3):
+                rgba[channel::4] = row[channel::3] if channels == 3 else row[::channels]
+            if channels == 2:
+                rgba[3::4] = row[1::2]
+            row = bytes(rgba)
+        yield row
 
 
 def _pixel_diff(base: bytes, branch: bytes) -> dict[str, Any]:
-    width_a, height_a, pixels_a = _png_info(base)
-    width_b, height_b, pixels_b = _png_info(branch)
-    if (width_a, height_a) != (width_b, height_b):
-        return {"status": "changed", "dimensions": {"base": [width_a, height_a],
-                                                         "branch": [width_b, height_b]},
+    left, right = _png_rows(base), _png_rows(branch)
+    width, height = left[:2]
+    if left[:2] != right[:2]:
+        return {"status": "changed", "dimensions": {"base": [width, height], "branch": list(right[:2])},
                 "different_pixels": None, "ratio": None}
-    different = sum(pixels_a[index:index + 4] != pixels_b[index:index + 4]
-                    for index in range(0, len(pixels_a), 4))
-    total = width_a * height_a
+    different = 0
+    # Both frames are fully validated above, so rows can be compared as they are decoded.
+    for a, b in zip(_pixels(*left), _pixels(*right)):
+        if a != b:
+            different += sum(map(ne, memoryview(a).cast("I"), memoryview(b).cast("I")))
     return {"status": "same" if different == 0 else "changed",
-            "dimensions": [width_a, height_a], "different_pixels": different,
-            "ratio": different / total}
+            "dimensions": [width, height], "different_pixels": different,
+            "ratio": different / (width * height)}
 
 
 def _bundle_frames(root: Path) -> dict[str, bytes]:
@@ -421,7 +431,7 @@ def _bundle_rows(root: Path, *, include_frames: bool) -> list[dict[str, Any]]:
                                 if digest is not None and actual_digest != digest:
                                     raise ValueError("recording frame hash does not match retained PNG")
                                 row.update(frame_path=candidate, frame_sha256=actual_digest,
-                                           frame_dimensions=list(_png_info(raw)[:2]))
+                                           frame_dimensions=list(_png_rows(raw)[:2]))
         if isinstance(receipt.get("attachments"), list):
             for attachment in receipt["attachments"]:
                 if not isinstance(attachment, dict) or attachment.get("kind") != "frame":

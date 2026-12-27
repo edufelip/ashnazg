@@ -7,11 +7,13 @@ mod axml_package;
 pub mod build_identity;
 pub mod capability_help;
 pub mod explore;
+mod goal;
 mod guest;
 mod host;
 pub mod ios_app;
 #[cfg(target_os = "macos")]
 pub mod ios_fixture;
+pub mod ios_idle;
 pub mod mcp;
 pub mod native_bootstrap;
 pub mod native_install;

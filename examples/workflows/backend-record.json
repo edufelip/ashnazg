@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "run_id": "backend-example-record",
+  "mode": "record",
+  "fixture": "owned-default",
+  "allow_loopback": true,
+  "clock": {
+    "start": 100.0,
+    "advances": [0.5, 1.0, 0.0]
+  },
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/v1/state"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/write",
+      "body": {
+        "key": "alpha",
+        "value": "one",
+        "revision": 0
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/v1/state"
+    }
+  ]
+}

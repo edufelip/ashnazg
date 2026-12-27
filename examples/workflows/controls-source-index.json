@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "kind": "ashnazg_control_source_index",
+  "build_digest": "dev-build-1",
+  "entries": [
+    {
+      "testId": "save-button",
+      "role": "button",
+      "label": "Save",
+      "component": "EditorForm",
+      "source": "src/EditorForm.tsx",
+      "line": 42,
+      "column": 11,
+      "route": "Editor",
+      "handler": "handleSave",
+      "ancestry": ["EditorForm"],
+      "recent_commits": [
+        {"sha": "0123456789012345678901234567890123456789", "date": "2026-12-26T12:00:00Z", "subject": "feat(editor): keep save control stable"}
+      ]
+    }
+  ]
+}

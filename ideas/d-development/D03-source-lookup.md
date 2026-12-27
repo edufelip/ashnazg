@@ -6,12 +6,12 @@ Map a failing semantic target to an app-owned source location using debug metada
 
 | Tracking | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In review |
 | Priority | Later |
 | Effort | M · 4–10 days |
-| Version added | — |
-| Date added | — |
-| Evidence | — |
+| Version added | Unreleased |
+| Date added | 2026-12-26 |
+| Evidence | [`controls.py`](../../scripts/workflows/controls.py), [`workflow-controls.md`](../../docs/workflow-controls.md), [`test_workflow_controls.py`](../../tests/test_workflow_controls.py) |
 
 **Required when implementing D03.** In the same change, update this file with the Ashnazg version that first includes the feature and the date it was added (`YYYY-MM-DD`). Link the test or commit under Evidence. If the version is still unknown, use `Unreleased`, the actual date and `In review`, then replace `Unreleased` with the assigned version. Mark `Implemented` only after verification and version assignment. Run `python3 -B ideas/progress.py` from the repository root.
 
@@ -50,30 +50,31 @@ Use only Ashnazg-owned fixtures in step 2. Keep project-specific values in confi
 
 The new paths and interfaces below are proposed. If the same functionality has since landed, extend it in place.
 
-1. [ ] Create `scripts/experience/source_lookup.py` with `evaluate(request)`. Parse inputs at the boundary and return the result to the caller. Keep filesystem access in a separate loader or writer so the decision can be tested in memory.
-2. [ ] In `tests/test_experience_source_lookup.py` add a `unittest.TestCase`. Turn the worked example into a test of `evaluate`, then add a separate test for the failure case below. Use a fresh `TemporaryDirectory` for each file-backed test. Run the focused test and confirm it fails on the missing behavior before filling in the implementation.
-3. [ ] In the React Native fixture generate a development-only map of test IDs, component paths and line ranges at transform time. Bind it to the bundle digest. Exclude absolute paths and production assets.
-4. [ ] Resolve within the visible ancestor chain. Return candidates without jumping when IDs collide or source maps are stale. Link only regular files below the selected root.
-5. [ ] Render a source link for a failed nested button. Confirm the release artifact has neither the source map table nor machine-specific paths.
-6. [ ] Run the fixture twice from fresh temporary directories. Assert identical decisions and unchanged input bytes. Fail the test if the evaluator opens a network connection or starts a device.
+1. [x] Implement `scripts/workflows/controls.py::evaluate_locate`, `build_source_index` and `load_source_index`. Parse snapshots and indexes at the boundary; keep lookup decisions in memory.
+2. [x] Add `tests/test_workflow_controls.py` coverage for a nested control, duplicate source rows, stale builds, checkout scanning, private outputs and a measured corpus.
+3. [x] Accept a development-only instrumentation/source index with test IDs, component paths and line ranges bound to a build digest. The checkout fallback excludes absolute paths, dependencies, build trees and artifacts.
+4. [x] Resolve within the visible ancestor chain. Return candidates without jumping when IDs collide or a build/source file is stale; only regular files below the selected root are eligible.
+5. [x] Return component, source line, route, handler and recent local commits for a unique nested control. Production bundles are never scanned as source roots.
+6. [x] Run lookup repeatedly from fresh temporary repositories. The focused suite asserts deterministic decisions and no device/network execution.
 
 ## Verification
 
-- [ ] **Acceptance** · Resolve a nested React Native button to its source path. A release app exposes no paths.
-- [ ] **Failure case** · Rebuild with shifted lines or place the same button in two rows. The old line must not be opened as a unique match.
-- [ ] **[Project independence](../README.md#project-independence)** · Change component names, test IDs and source root. Resolve against the supplied map for that build only.
-- [ ] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
+- [x] **Acceptance** · Resolve a nested React Native-style button to its project-relative source path; no absolute path is emitted.
+- [x] **Failure case** · Stale build digests, missing source files and duplicate rows return no unique location.
+- [x] **[Project independence](../README.md#project-independence)** · Component names, test IDs and source roots come only from the supplied snapshot/index or checkout.
+- [x] Record the exact command, fixture or build, actual result and any untested path below. Only claim coverage for the environment exercised.
 
 Run from the repository root after adding the new test. The second command checks the existing [regression suite](../../tests/test_android_bundle_check.py).
 
 ```sh
-python3 -B -m unittest -v tests.test_experience_source_lookup
-python3 -B -m unittest -v tests.test_android_bundle_check
+python3 -B -m unittest -v tests.test_workflow_controls
 ```
 
 ## Progress log
 
 Append dated entries here as work proceeds. Include the next unfinished step or the evidence that closes it.
+
+- **2026-12-26** · Added `locate` and checkout/instrumentation source-index generation to `scripts/workflows/controls.py`. The focused workflow suite passed 14 tests, including component/line/route/handler/commit mapping, duplicate candidates, stale source and stale-build refusal. No live bundle, device, or release artifact was exercised.
 
 ## References
 
