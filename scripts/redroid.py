@@ -22,8 +22,8 @@ import sys
 import termios
 import time
 import uuid
-from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -293,26 +293,34 @@ def validate_image_provenance(path: Path, *, architecture: str, checkout_sha: st
 
 class RunSignal(BaseException):
     def __init__(self, signum: int):
+        super().__init__(f"interrupted by signal {signum}")
         self.signum = signum
 
 
-@contextmanager
-def _interruptible_startup():
+def _interruptible_startup(method):
     """Let both supervisor entry points unwind their owned process groups."""
-    def on_signal(signum, _frame):
-        raise RunSignal(signum)
+    @wraps(method)
+    def interruptible(self, *args, **kwargs):
+        def on_signal(signum, _frame):
+            pending = self._pull_launch_signals
+            if pending is not None:
+                pending.append(signum)
+                return
+            raise RunSignal(signum)
 
-    prior_handlers = {}
-    try:
-        for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
-            try:
-                prior_handlers[signum] = signal.signal(signum, on_signal)
-            except ValueError:  # only the main thread can install signal handlers
-                break
-        yield
-    finally:
-        for signum, handler in prior_handlers.items():
-            signal.signal(signum, handler)
+        prior_handlers = {}
+        try:
+            for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+                try:
+                    prior_handlers[signum] = signal.signal(signum, on_signal)
+                except ValueError:  # only the main thread can install signal handlers
+                    break
+            return method(self, *args, **kwargs)
+        finally:
+            for signum, handler in prior_handlers.items():
+                signal.signal(signum, handler)
+
+    return interruptible
 
 
 @dataclass
@@ -433,6 +441,7 @@ class RedroidSupervisor:
         self.slot_id = slot_id
         if slot_id is not None and (not isinstance(slot_id, str) or not re.fullmatch(r"slot-[0-9]{2}|template", slot_id)):
             raise RedroidError("invalid pool slot identity")
+        self._pull_launch_signals: list[int] | None = None
         self.pool_slot = pool_slot
         self.audit_runtime = audit_runtime
         self.binder_bootstrap = None
@@ -775,9 +784,18 @@ class RedroidSupervisor:
         try:
             try:
                 fcntl.ioctl(writer, termios.TIOCSWINSZ, struct.pack("4H", 50, 200, 0, 0))
-                process = subprocess.Popen([self.docker_path, "pull", "--platform", f"linux/{self.architecture}",
-                                            self.image], stdin=subprocess.DEVNULL, stdout=writer, stderr=writer,
-                                           start_new_session=True)
+                # A signal between fork and Popen returning would strand the detached
+                # child. Defer raising until we own it, without masking signals in Docker.
+                pending = []
+                self._pull_launch_signals = pending
+                try:
+                    process = subprocess.Popen(
+                        [self.docker_path, "pull", "--platform", f"linux/{self.architecture}", self.image],
+                        stdin=subprocess.DEVNULL, stdout=writer, stderr=writer, start_new_session=True)
+                finally:
+                    self._pull_launch_signals = None
+                    if pending:
+                        raise RunSignal(pending[0])
             finally:
                 os.close(writer)
             while True:
@@ -1183,7 +1201,7 @@ class RedroidSupervisor:
         finally:
             self.deadline = overall_deadline
 
-    @_interruptible_startup()
+    @_interruptible_startup
     def start(self) -> dict:
         """Start a persistent pool guest and return its ready receipt.
 
@@ -1261,7 +1279,7 @@ class RedroidSupervisor:
             raise RedroidError("Android package reset failed")
         return True
 
-    @_interruptible_startup()
+    @_interruptible_startup
     def run(self, command: Sequence[str]) -> int:
         if not command:
             raise RedroidError("a command after -- is required")

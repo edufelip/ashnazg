@@ -1,12 +1,15 @@
 import json
 import os
+import signal
 import tempfile
 import threading
 import time
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
+from scripts.redroid import RunSignal
 from scripts.redroid_pool import (
     MODES,
     CloneEngine,
@@ -503,6 +506,25 @@ class PoolTests(unittest.TestCase):
             pool.release("s", "o", 1, self.grant("release"))
             self.assertFalse(slot_data.exists())
             self.assertTrue(list((Path(temp) / "quarantine").glob("released-*")))
+
+    def test_cancelled_refill_quarantines_the_slot_and_propagates_the_signal(self):
+        for sig in (signal.SIGHUP, signal.SIGTERM):
+            with self.subTest(sig=sig), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                events = []
+                pool = RedroidPool(root, size=1, supervisor_factory=lambda spec: FakeSupervisor(spec, events),
+                                   grant_verifier=lambda grant: grant.get("operation") == "replenish")
+                with patch("scripts.redroid_pool._process_start_identity", return_value="123"), \
+                        patch.object(FakeSupervisor, "run", side_effect=RunSignal(sig)) as run:
+                    with self.assertRaises(RunSignal) as raised:
+                        Replenisher(pool).replenish(1, session_id="s", owner_id="o", generation=1,
+                                                    grant=self.grant("replenish"))
+                    self.assertEqual(raised.exception.signum, sig)
+                    run.assert_called_once()
+                self.assertEqual(events, [("clean", "slot-00")])
+                state = json.loads((root / "pool.json").read_text())
+                self.assertFalse(state["replenisher"]["active"])
+                self.assertEqual(state["slots"][0]["state"], "quarantined")
 
     def test_replenisher_preserves_authority_operation_and_records_heartbeat(self):
         with tempfile.TemporaryDirectory() as temp:

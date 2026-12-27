@@ -943,16 +943,17 @@ class ImagePullTests(unittest.TestCase):
         self.assertEqual(log.getvalue().splitlines().count("ashnazg: image pull advanced"), 1)
 
     def test_pool_interrupt_terminates_detached_pull_and_restores_handlers(self):
-        for sig in (signal.SIGHUP, signal.SIGTERM):
-            with self.subTest(sig=sig), tempfile.TemporaryDirectory() as temp:
+        for sig, stage in ((signal.SIGHUP, "read"), (signal.SIGTERM, "read"), (signal.SIGTERM, "launch")):
+            with self.subTest(sig=sig, stage=stage), tempfile.TemporaryDirectory() as temp:
                 supervisor = redroid.RedroidSupervisor(output_dir=Path(temp), docker_path="docker")
                 supervisor.architecture = "amd64"
                 previous = signal.getsignal(sig)
 
-                def interrupt(*_args):
+                def interrupt(*_args, **_kwargs):
                     handler = signal.getsignal(sig)
                     self.assertIsNot(handler, previous)
                     handler(sig, None)
+                    return launch.return_value
 
                 with patch.object(supervisor, "_preflight"), patch.object(supervisor, "_write_metadata"), \
                         patch.object(supervisor, "_command", return_value=redroid.CommandResult(1)), \
@@ -960,9 +961,13 @@ class ImagePullTests(unittest.TestCase):
                         patch.object(redroid.select, "select", side_effect=interrupt), \
                         patch.object(redroid, "terminate_process_group") as terminate, \
                         patch.object(supervisor, "stop") as stop:
+                    if stage == "launch":
+                        launch.side_effect = interrupt
                     with self.assertRaises(redroid.RunSignal) as raised:
                         supervisor.start()
                     self.assertEqual(raised.exception.signum, sig)
+                    if stage == "launch":
+                        redroid.select.select.assert_not_called()
                     terminate.assert_called_once_with(launch.return_value, grace_seconds=3)
                     stop.assert_called_once()
                     self.assertIs(signal.getsignal(sig), previous)

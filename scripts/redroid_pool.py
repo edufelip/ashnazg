@@ -29,9 +29,9 @@ from pathlib import Path
 from typing import Callable, Iterator
 
 try:
-    from .redroid import IMAGE_PROFILES, RedroidSupervisor, validate_binder_bootstrap
+    from .redroid import IMAGE_PROFILES, RedroidSupervisor, RunSignal, validate_binder_bootstrap
 except ImportError:  # pragma: no cover - direct script invocation
-    from redroid import IMAGE_PROFILES, RedroidSupervisor, validate_binder_bootstrap
+    from redroid import IMAGE_PROFILES, RedroidSupervisor, RunSignal, validate_binder_bootstrap
 
 
 MODES = frozenset(("restart", "reset", "clean", "fresh"))
@@ -1369,6 +1369,7 @@ class RedroidPool:
                 result["backend_receipt"] = self._backend_receipt(result, state="ready")
                 return result
         except BaseException as exc:
+            interrupted = isinstance(exc, RunSignal)
             self._supervisors.pop(spec.slot_id, None)
             if supervisor is not None:
                 try:
@@ -1383,6 +1384,8 @@ class RedroidPool:
                     current["failure_reason"] = str(exc)
                     self._quarantine(current, str(exc), receipt)
                     self._write_state(state)
+            if interrupted:
+                raise  # Replenishment handles ordinary PoolError as a failed refill.
             if isinstance(exc, PoolError):
                 raise exc
             raise PoolError(str(exc)) from exc
@@ -2098,6 +2101,8 @@ def main(argv=None) -> int:
             result = pool.shrink_idle(min_ready=args.min_ready)
         print(json.dumps(result, sort_keys=True))
         return 0
+    except RunSignal as exc:
+        return 128 + exc.signum
     except (PoolError, OSError, ValueError) as exc:
         print(f"redroid-pool: {exc}", file=__import__("sys").stderr)
         return 1
