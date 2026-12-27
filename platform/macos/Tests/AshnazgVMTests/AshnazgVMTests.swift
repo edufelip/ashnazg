@@ -5,6 +5,16 @@ import Virtualization
 @testable import AshnazgVM
 
 final class AshnazgVMTests: XCTestCase {
+    func testPullProgressOnlyAcceptsCompleteGuestLines() {
+        var progress = PullProgress()
+        XCTAssertFalse(progress.consume(Data("boot log\r\nashnazg: image pu".utf8)))
+        XCTAssertTrue(progress.consume(Data("ll advanced\r\n".utf8)))
+        XCTAssertFalse(progress.consume(Data("error: ashnazg: image pull advanced\n".utf8)))
+        XCTAssertFalse(progress.consume(Data(repeating: 65, count: 65536)))
+        XCTAssertFalse(progress.consume(Data("ashnazg: image pull advanced\n".utf8)))
+        XCTAssertTrue(progress.consume(Data("ashnazg: image pull advanced\n".utf8)))
+    }
+
     func testArgumentBounds() throws {
         XCTAssertThrowsError(try HelperOptions(arguments: ["--assets", "/tmp/a", "--adb-port", "80"]))
         XCTAssertThrowsError(try HelperOptions(arguments: ["--assets", "/tmp/a", "--timeout", "2"]))

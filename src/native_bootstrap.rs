@@ -18,7 +18,10 @@ use tokio_util::sync::CancellationToken;
 
 const RUNTIME_VERSION: &str = "0.4.0";
 const ACQUISITION_TIMEOUT: Duration = Duration::from_secs(900);
-const STARTUP_TIMEOUT: u16 = 300;
+/// The guest limits its own steps: 1200 s for a download of the Android image that keeps
+/// making progress, then 600 s for Android. It powers off when one fails, which ends the
+/// helper. This is the helper's longest allowed timeout and only catches a guest that hangs.
+const STARTUP_TIMEOUT: u16 = 1800;
 
 /// Validated paths and source identity for the current user's native runtime.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -448,6 +451,6 @@ mod tests {
             (launch.adb_port, launch.agent_port, launch.install_port),
             (15555, 7777, 17778)
         );
-        assert_eq!(launch.startup_timeout_secs, 300);
+        assert_eq!(launch.startup_timeout_secs, 1800);
     }
 }

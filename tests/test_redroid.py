@@ -1,5 +1,7 @@
+import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -350,6 +352,8 @@ class RedroidLifecycleTests(unittest.TestCase):
         def runner(args, **kwargs):
             commands.append(list(args))
             cmd = args[1:]
+            if cmd[:2] == ["image", "inspect"] and "--format" in args:
+                return redroid.CommandResult(0, "linux/amd64", "")
             if cmd[:2] == ["context", "inspect"]:
                 return redroid.CommandResult(0, "unix:///var/run/docker.sock", "")
             if cmd[:3] == ["buildx", "imagetools", "inspect"]:
@@ -409,6 +413,8 @@ class RedroidLifecycleTests(unittest.TestCase):
 
         def runner(args, **kwargs):
             commands.append(list(args))
+            if args[1:3] == ["image", "inspect"] and "--format" in args:
+                return redroid.CommandResult(0, "linux/amd64", "")
             if args[1:3] == ["context", "inspect"]:
                 return redroid.CommandResult(0, "unix:///var/run/docker.sock", "")
             if args[1:4] == ["buildx", "imagetools", "inspect"]:
@@ -865,11 +871,199 @@ class RedroidRegressionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             supervisor = redroid.RedroidSupervisor(output_dir=Path(temp))
             def cleanup(): supervisor.receipt['cleanup_error'] = 'Docker removal failed'
-            with patch.object(supervisor, '_preflight'), patch.object(supervisor, '_launch_container'), \
+            with patch.object(supervisor, '_preflight'), patch.object(supervisor, '_pull_image'), \
+                 patch.object(supervisor, '_launch_container'), \
                  patch.object(supervisor, '_wait_ready'), patch.object(supervisor, '_sample_resources'), \
                  patch.object(supervisor, '_run_child', return_value=0), patch.object(supervisor, '_cleanup', cleanup):
                 self.assertEqual(supervisor.run(['true']), 1)
             self.assertEqual(json.loads((Path(temp)/'receipt.json').read_text())['status'], 'cleanup_failure')
+
+
+class ImagePullTests(unittest.TestCase):
+    """A shell script stands in for the Docker CLI and prints what the real one prints to a terminal."""
+
+    def pull(self, script, *, stall=120, limit=1200, timeout=60):
+        with tempfile.TemporaryDirectory() as temp:
+            docker = Path(temp) / "docker"
+            docker.write_text("#!/bin/sh\n[ \"$1\" = pull ] || exit 1\n[ -t 1 ] || exit 9\n"
+                              "echo \"$@\" > \"$0.args\"\necho $$ > \"$0.pid\"\n" + script)
+            docker.chmod(0o755)
+            supervisor = redroid.RedroidSupervisor(
+                output_dir=Path(temp), docker_path=str(docker), timeout=timeout,
+                host_system="Linux", host_arch="x86_64", binder_available=True)
+            supervisor.architecture = "amd64"
+            supervisor.deadline = redroid.time.monotonic() + timeout
+            error = None
+            with patch.object(redroid, "PULL_STALL", stall), patch.object(redroid, "PULL_LIMIT", limit):
+                try:
+                    supervisor._pull_image()
+                except redroid.RedroidError as exc:
+                    error = str(exc)
+            self.assertEqual((Path(temp) / "docker.args").read_text().split(),
+                             ["pull", "--platform", "linux/amd64", redroid.IMAGE])
+            pid = int((Path(temp) / "docker.pid").read_text())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(pid, 0)
+            return error, supervisor
+
+    LAYER = "printf '0123456789ab: Downloading [==>   ]  %sMB/693.6MB\\r\\n'"
+
+    def test_a_download_longer_than_the_boot_timeout_finishes_and_leaves_that_timeout_whole(self):
+        script = f"for n in 1 2 3 4 5 6; do {self.LAYER} $n; sleep 0.5; done"
+        error, supervisor = self.pull(script, stall=2, timeout=2)
+        self.assertIsNone(error)
+        self.assertGreater(supervisor.receipt["image_pull"]["seconds"], 2.5)
+        self.assertGreater(supervisor._remaining(), 1)
+        self.assertEqual(supervisor.receipt["image_pull"]["last_progress"], "Downloading 6MB/693.6MB")
+
+    def test_a_download_without_progress_is_stopped_even_if_docker_keeps_talking(self):
+        script = f"{self.LAYER} 6; {self.LAYER} 7; while :; do {self.LAYER} 7; printf '0123456789ab: Retrying in 5 seconds\\r\\n'; sleep 0.2; done"
+        error, supervisor = self.pull(script, stall=1.5, limit=20)
+        self.assertLess(supervisor.receipt["image_pull"]["seconds"], 10)
+        self.assertEqual(error, "image download timeout: no progress for 1.5s (last: Downloading 7MB/693.6MB)")
+
+    def test_only_fresh_layer_progress_sends_a_vm_signal(self):
+        script = f"{self.LAYER} 1; sleep 0.2; {self.LAYER} 1"
+        with patch.object(redroid, "PULL_REPORT_INTERVAL", 0), patch("sys.stderr", new_callable=io.StringIO) as log:
+            error, _ = self.pull(script)
+        self.assertIsNone(error)
+        self.assertEqual(log.getvalue().splitlines().count("ashnazg: image pull advanced"), 1)
+
+    def test_layer_progress_accounts_for_units_and_phase(self):
+        self.assertLess(redroid.pull_position(b"Downloading 999kB/2MB"),
+                        redroid.pull_position(b"Downloading 1.2MB/2MB"))
+        self.assertLess(redroid.pull_position(b"Downloading 2MB/2MB"),
+                        redroid.pull_position(b"Extracting 42B/4MB"))
+
+    def test_replayed_layer_progress_does_not_renew_the_download(self):
+        script = f"for n in 7 6 7 6 7; do {self.LAYER} $n; sleep 0.1; done"
+        with patch.object(redroid, "PULL_REPORT_INTERVAL", 0), patch("sys.stderr", new_callable=io.StringIO) as log:
+            error, _ = self.pull(script)
+        self.assertIsNone(error)
+        self.assertEqual(log.getvalue().splitlines().count("ashnazg: image pull advanced"), 1)
+
+    def test_pool_interrupt_terminates_detached_pull_and_restores_handlers(self):
+        for sig, stage in ((signal.SIGHUP, "read"), (signal.SIGTERM, "read"), (signal.SIGTERM, "launch"),
+                           (signal.SIGINT, "cleanup"), (signal.SIGHUP, "timeout")):
+            with self.subTest(sig=sig, stage=stage), tempfile.TemporaryDirectory() as temp:
+                supervisor = redroid.RedroidSupervisor(output_dir=Path(temp), docker_path="docker")
+                supervisor.architecture = "amd64"
+                previous = signal.getsignal(sig)
+
+                def interrupt(*_args, **_kwargs):
+                    handler = signal.getsignal(sig)
+                    self.assertIsNot(handler, previous)
+                    handler(sig, None)
+                    return launch.return_value
+
+                with patch.object(supervisor, "_preflight"), patch.object(supervisor, "_write_metadata"), \
+                        patch.object(supervisor, "_command", return_value=redroid.CommandResult(1)), \
+                        patch.object(redroid.subprocess, "Popen") as launch, \
+                        patch.object(redroid.select, "select", side_effect=interrupt), \
+                        patch.object(redroid, "terminate_process_group") as terminate, \
+                        patch.object(supervisor, "stop") as stop:
+                    if stage == "launch":
+                        launch.side_effect = interrupt
+                    cleaned = []
+
+                    def cleanup(*_args, **_kwargs):
+                        interrupt()
+                        cleaned.append(True)
+
+                    if stage == "timeout":
+                        redroid.select.select.side_effect = redroid.RedroidError("timeout")
+                    if stage in ("cleanup", "timeout"):
+                        terminate.side_effect = cleanup
+                    with self.assertRaises(redroid.RunSignal) as raised:
+                        supervisor.start()
+                    if stage in ("cleanup", "timeout"):
+                        self.assertEqual(cleaned, [True])
+                        self.assertIn("image_pull", supervisor.receipt)
+                    self.assertEqual(raised.exception.signum, sig)
+                    if stage == "launch":
+                        redroid.select.select.assert_not_called()
+                    terminate.assert_called_once_with(launch.return_value, grace_seconds=3)
+                    stop.assert_called_once()
+                    self.assertIs(signal.getsignal(sig), previous)
+
+    def test_interrupted_metadata_returns_signal_status(self):
+        with tempfile.TemporaryDirectory() as temp:
+            supervisor = redroid.RedroidSupervisor(output_dir=Path(temp))
+
+            def interrupt():
+                signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+
+            with patch.object(supervisor, "_write_metadata", side_effect=interrupt):
+                self.assertEqual(supervisor.run(["true"]), 128 + signal.SIGTERM)
+            self.assertEqual(supervisor.receipt["status"], "interrupted")
+
+    def test_expired_pull_rejects_late_progress_eof_and_exit(self):
+        for stage in ("progress", "eof", "exit"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as temp:
+                supervisor = redroid.RedroidSupervisor(output_dir=Path(temp), docker_path="docker")
+                supervisor.architecture = "amd64"
+                supervisor.deadline = 60
+                data = b"0123456789ab: Downloading 1MB/2MB\n" if stage == "progress" else b""
+                with patch.object(supervisor, "_command", return_value=redroid.CommandResult(1)), \
+                        patch.object(redroid.subprocess, "Popen") as launch, \
+                        patch.object(redroid, "terminate_process_group"), patch.object(redroid, "time") as clock, \
+                        patch.object(redroid, "PULL_STALL", 0.5 if stage == "progress" else 2), \
+                        patch.object(redroid, "PULL_LIMIT", 1), patch.object(redroid.os, "read", side_effect=[data, b""]):
+                    clock.monotonic.return_value = 0
+
+                    def ready(readers, _writers, _errors, timeout):
+                        clock.monotonic.return_value = {"progress": 0.6, "eof": 1.1, "exit": 0.75}[stage]
+                        return readers, [], []
+
+                    def exit_late(timeout):
+                        clock.monotonic.return_value = 1.1
+                        return 0
+
+                    launch.return_value.wait.side_effect = exit_late
+                    with patch.object(redroid.select, "select", side_effect=ready) as select:
+                        message = "no progress" if stage == "progress" else "exceeded"
+                        with self.assertRaisesRegex(redroid.RedroidError, message):
+                            supervisor._pull_image()
+                        self.assertEqual(select.call_args.args[3], 0.5 if stage == "progress" else 1)
+                        if stage == "exit":
+                            launch.return_value.wait.assert_called_once_with(timeout=0.25)
+
+    def test_steady_progress_cannot_pass_the_hard_limit(self):
+        script = f"n=0; while :; do n=$((n+1)); {self.LAYER} $n; sleep 0.1; done"
+        error, _ = self.pull(script, limit=2)
+        self.assertRegex(error, r"^image download exceeded its 2s limit \(last: Downloading \d+MB/693.6MB\)$")
+
+    def test_a_failed_download_reports_what_docker_said(self):
+        with patch("sys.stderr", new_callable=io.StringIO) as log:
+            error, _ = self.pull("echo 'Error response from daemon: no such host'; exit 1")
+        self.assertIn("image download failed (Docker exit 1)", log.getvalue())
+        self.assertNotIn("no such host", log.getvalue())
+        self.assertEqual(error, "image download failed (exit 1): Error response from daemon: no such host")
+
+    def test_an_image_for_a_different_platform_still_needs_downloading(self):
+        with tempfile.TemporaryDirectory() as temp:
+            supervisor = redroid.RedroidSupervisor(output_dir=Path(temp), docker_path="docker")
+            supervisor.architecture = "amd64"
+            supervisor.deadline = redroid.time.monotonic() + 9
+            with patch.object(supervisor, "_command", return_value=redroid.CommandResult(0, "linux/arm64")), \
+                    patch.object(redroid.subprocess, "Popen", side_effect=OSError("pull attempted")):
+                with self.assertRaisesRegex(OSError, "pull attempted"):
+                    supervisor._pull_image()
+
+    def test_an_image_that_is_already_here_is_not_downloaded(self):
+        calls = []
+
+        def runner(args, **kwargs):
+            calls.append(args)
+            return redroid.CommandResult(0, "linux/amd64\n")
+
+        with tempfile.TemporaryDirectory() as temp:
+            supervisor = redroid.RedroidSupervisor(output_dir=Path(temp), docker_path="docker", runner=runner)
+            supervisor.architecture = "amd64"
+            supervisor.deadline = redroid.time.monotonic() + 9
+            with patch.object(redroid.subprocess, "Popen", side_effect=AssertionError):
+                supervisor._pull_image()
+        self.assertEqual(calls, [["docker", "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", redroid.IMAGE]])
 
 
 if __name__ == "__main__":
