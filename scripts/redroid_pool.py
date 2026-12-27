@@ -1705,6 +1705,8 @@ class RedroidPool:
                     stage_dir.replace(failed)
                 except OSError:
                     pass
+            if isinstance(exc, RunSignal):
+                raise
             raise PoolError(str(exc)) from exc
 
     def invalidate_cache(self, current_key: str) -> list[str]:

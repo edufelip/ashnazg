@@ -943,7 +943,8 @@ class ImagePullTests(unittest.TestCase):
         self.assertEqual(log.getvalue().splitlines().count("ashnazg: image pull advanced"), 1)
 
     def test_pool_interrupt_terminates_detached_pull_and_restores_handlers(self):
-        for sig, stage in ((signal.SIGHUP, "read"), (signal.SIGTERM, "read"), (signal.SIGTERM, "launch")):
+        for sig, stage in ((signal.SIGHUP, "read"), (signal.SIGTERM, "read"), (signal.SIGTERM, "launch"),
+                           (signal.SIGINT, "cleanup"), (signal.SIGHUP, "timeout")):
             with self.subTest(sig=sig, stage=stage), tempfile.TemporaryDirectory() as temp:
                 supervisor = redroid.RedroidSupervisor(output_dir=Path(temp), docker_path="docker")
                 supervisor.architecture = "amd64"
@@ -963,14 +964,38 @@ class ImagePullTests(unittest.TestCase):
                         patch.object(supervisor, "stop") as stop:
                     if stage == "launch":
                         launch.side_effect = interrupt
+                    cleaned = []
+
+                    def cleanup(*_args, **_kwargs):
+                        interrupt()
+                        cleaned.append(True)
+
+                    if stage == "timeout":
+                        redroid.select.select.side_effect = redroid.RedroidError("timeout")
+                    if stage in ("cleanup", "timeout"):
+                        terminate.side_effect = cleanup
                     with self.assertRaises(redroid.RunSignal) as raised:
                         supervisor.start()
+                    if stage in ("cleanup", "timeout"):
+                        self.assertEqual(cleaned, [True])
+                        self.assertIn("image_pull", supervisor.receipt)
                     self.assertEqual(raised.exception.signum, sig)
                     if stage == "launch":
                         redroid.select.select.assert_not_called()
                     terminate.assert_called_once_with(launch.return_value, grace_seconds=3)
                     stop.assert_called_once()
                     self.assertIs(signal.getsignal(sig), previous)
+
+    def test_interrupted_metadata_returns_signal_status(self):
+        with tempfile.TemporaryDirectory() as temp:
+            supervisor = redroid.RedroidSupervisor(output_dir=Path(temp))
+
+            def interrupt():
+                signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+
+            with patch.object(supervisor, "_write_metadata", side_effect=interrupt):
+                self.assertEqual(supervisor.run(["true"]), 128 + signal.SIGTERM)
+            self.assertEqual(supervisor.receipt["status"], "interrupted")
 
     def test_expired_pull_rejects_late_progress_eof_and_exit(self):
         for stage in ("progress", "eof", "exit"):

@@ -22,6 +22,7 @@ import sys
 import termios
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
@@ -302,9 +303,10 @@ def _interruptible_startup(method):
     @wraps(method)
     def interruptible(self, *args, **kwargs):
         def on_signal(signum, _frame):
-            pending = self._pull_launch_signals
+            pending = self._deferred_signals
             if pending is not None:
-                pending.append(signum)
+                if not pending:
+                    pending.append(signum)
                 return
             raise RunSignal(signum)
 
@@ -441,7 +443,7 @@ class RedroidSupervisor:
         self.slot_id = slot_id
         if slot_id is not None and (not isinstance(slot_id, str) or not re.fullmatch(r"slot-[0-9]{2}|template", slot_id)):
             raise RedroidError("invalid pool slot identity")
-        self._pull_launch_signals: list[int] | None = None
+        self._deferred_signals: list[int] | None = None
         self.pool_slot = pool_slot
         self.audit_runtime = audit_runtime
         self.binder_bootstrap = None
@@ -757,6 +759,19 @@ class RedroidSupervisor:
             os.fsync(stream.fileno())
         temporary.replace(manifest)
 
+    @contextmanager
+    def _defer_pull_interrupts(self):
+        """Finish taking or releasing ownership before unwinding on a signal."""
+        pending: list[int] = []
+        interrupted = isinstance(sys.exc_info()[1], RunSignal)
+        self._deferred_signals = pending
+        try:
+            yield
+        finally:
+            self._deferred_signals = None
+            if pending and not interrupted:
+                raise RunSignal(pending[0])
+
     def _pull_image(self) -> None:
         """Download the image if it is missing. This time does not count against the boot timeout."""
         if self.image_provenance:
@@ -786,16 +801,10 @@ class RedroidSupervisor:
                 fcntl.ioctl(writer, termios.TIOCSWINSZ, struct.pack("4H", 50, 200, 0, 0))
                 # A signal between fork and Popen returning would strand the detached
                 # child. Defer raising until we own it, without masking signals in Docker.
-                pending = []
-                self._pull_launch_signals = pending
-                try:
+                with self._defer_pull_interrupts():
                     process = subprocess.Popen(
                         [self.docker_path, "pull", "--platform", f"linux/{self.architecture}", self.image],
                         stdin=subprocess.DEVNULL, stdout=writer, stderr=writer, start_new_session=True)
-                finally:
-                    self._pull_launch_signals = None
-                    if pending:
-                        raise RunSignal(pending[0])
             finally:
                 os.close(writer)
             while True:
@@ -842,12 +851,15 @@ class RedroidSupervisor:
                 print(f"redroid: Android image download failed (Docker exit {code})", file=sys.stderr, flush=True)
                 raise RedroidError(f"image download failed (exit {code}): {details[-1200:]}")
         finally:
-            if process is not None:
-                terminate_process_group(process, grace_seconds=3)
-            os.close(reader)
-            elapsed = time.monotonic() - started
-            self.deadline += elapsed
-            self.receipt["image_pull"] = {"seconds": round(elapsed, 3), "last_progress": latest}
+            with self._defer_pull_interrupts():
+                try:
+                    if process is not None:
+                        terminate_process_group(process, grace_seconds=3)
+                finally:
+                    os.close(reader)
+                    elapsed = time.monotonic() - started
+                    self.deadline += elapsed
+                    self.receipt["image_pull"] = {"seconds": round(elapsed, 3), "last_progress": latest}
 
     def _launch_container(self) -> None:
         if self.pool_slot and self.binder_bootstrap is None:
@@ -1283,13 +1295,13 @@ class RedroidSupervisor:
     def run(self, command: Sequence[str]) -> int:
         if not command:
             raise RedroidError("a command after -- is required")
-        self.output_dir.mkdir(parents=True, exist_ok=True)
-        self.deadline = time.monotonic() + self.timeout
-        self._write_metadata()
         failure = None
         code = 1
         status = "failure"
         try:
+            self.output_dir.mkdir(parents=True, exist_ok=True)
+            self.deadline = time.monotonic() + self.timeout
+            self._write_metadata()
             started = time.monotonic()
             self.receipt["startup_phase"] = "preflight"
             self._preflight()

@@ -507,6 +507,18 @@ class PoolTests(unittest.TestCase):
             self.assertFalse(slot_data.exists())
             self.assertTrue(list((Path(temp) / "quarantine").glob("released-*")))
 
+    def test_interrupted_template_preserves_signal_after_quarantine(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            events = []
+            pool = RedroidPool(root, size=1, supervisor_factory=lambda spec: FakeSupervisor(spec, events))
+            with patch.object(FakeSupervisor, "run", side_effect=RunSignal(signal.SIGHUP)):
+                with self.assertRaises(RunSignal) as raised:
+                    pool.create_template()
+            self.assertEqual(raised.exception.signum, signal.SIGHUP)
+            self.assertEqual(events, [("clean", "template")])
+            self.assertEqual(len(list(pool.quarantine.glob("template-failed-*"))), 1)
+
     def test_cancelled_refill_quarantines_the_slot_and_propagates_the_signal(self):
         for sig in (signal.SIGHUP, signal.SIGTERM):
             with self.subTest(sig=sig), tempfile.TemporaryDirectory() as temp:
