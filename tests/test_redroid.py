@@ -624,13 +624,14 @@ class RedroidRegressionTests(unittest.TestCase):
                 reap.assert_called_once()
         self.assertEqual(waits, [1200])
 
-    @patch.dict(os.environ, {}, clear=True)
-    def test_diagnostics_are_not_collected_when_opt_in_is_unset(self):
-        supervisor = redroid.RedroidSupervisor(output_dir=Path('unused'))
-        supervisor.container_started = True
-        with patch.object(supervisor, '_command') as command:
-            supervisor._collect_diagnostics()
-            command.assert_not_called()
+    def test_diagnostics_are_not_collected_without_opt_in(self):
+        for env in ({}, {'ASHNAZG_CI_DIAGNOSTICS': '0'}):
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                supervisor = redroid.RedroidSupervisor(output_dir=Path('unused'))
+                supervisor.container_started = True
+                with patch.object(supervisor, '_command') as command:
+                    supervisor._collect_diagnostics()
+                    command.assert_not_called()
 
     @patch.dict(os.environ, {'ASHNAZG_CI_DIAGNOSTICS': '1'})
     def test_diagnostic_collection_verifies_ownership_before_docker_exec(self):
