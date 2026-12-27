@@ -935,7 +935,9 @@ class _ProcessSession:
         detached = self._detached.stop(self._grace)
         self._output.close()
         self._home.cleanup()
-        return self._process.poll() is not None and not group_alive(self._process.pid) and detached != "survived"
+        # The leader can exit before the OS finishes stopping the rest of its group.
+        return (self._process.poll() is not None and detached != "survived"
+                and poll_until(lambda: not group_alive(self._process.pid), 2))
 
 
 class LocalAdapter:

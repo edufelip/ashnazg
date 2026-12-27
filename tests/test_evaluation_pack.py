@@ -820,10 +820,11 @@ class ProcessAgentTests(unittest.TestCase):
         self.assertEqual((row["valid"], row["reason"]), (False, "agent_not_started"))
 
     def test_children_of_a_finished_client_are_stopped(self):
-        # One child stays in the client's process group and one leaves it. Both ignore SIGTERM.
+        # Both children ignore SIGTERM. Only detach one on hosts that can find it again.
+        can_detach = Path("/proc/self/environ").exists() and hasattr(os, "pidfd_open")
         code = ("import signal, subprocess, sys\nalive = open(sys.argv[1], 'w')\nsys.stdin.readline()\n"
                 "hold = [sys.executable, '-ISc', 'import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(flush=True); signal.pause()']\n"
-                "for detach in (False, True):\n"
+                f"for detach in (False, {can_detach}):\n"
                 "    child = subprocess.Popen(hold, pass_fds=[alive.fileno()], start_new_session=detach, stdout=subprocess.PIPE)\n"
                 "    child.stdout.readline()\nalive.write('x')\nalive.close()\n"
                 "print('{\"type\": \"finish\", \"claim\": \"done\"}', flush=True)")
@@ -837,10 +838,9 @@ class ProcessAgentTests(unittest.TestCase):
         self.assertEqual(os.read(reader, 2), b"x")
         row = report["trials"][1]
         self.assertEqual((row["ended"], row["valid"], row["cleanup_verified"]), ("finished", True, True))
-        self.assertEqual(report["detached_children"], "checked" if Path("/proc/self/environ").exists() else "not_checked")
-        if report["detached_children"] == "checked":
-            self.assertTrue(select.select([reader], [], [], 10)[0])
-            self.assertEqual(os.read(reader, 1), b"")
+        self.assertEqual(report["detached_children"], "checked" if can_detach else "not_checked")
+        self.assertTrue(select.select([reader], [], [], 10)[0])
+        self.assertEqual(os.read(reader, 1), b"")
 
     def test_a_child_that_outlives_every_attempt_to_stop_it_is_reported(self):
         code = ("import subprocess, sys\nsys.stdin.readline()\n"
