@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -940,6 +941,62 @@ class ImagePullTests(unittest.TestCase):
             error, _ = self.pull(script)
         self.assertIsNone(error)
         self.assertEqual(log.getvalue().splitlines().count("ashnazg: image pull advanced"), 1)
+
+    def test_pool_interrupt_terminates_detached_pull_and_restores_handlers(self):
+        for sig in (signal.SIGHUP, signal.SIGTERM):
+            with self.subTest(sig=sig), tempfile.TemporaryDirectory() as temp:
+                supervisor = redroid.RedroidSupervisor(output_dir=Path(temp), docker_path="docker")
+                supervisor.architecture = "amd64"
+                previous = signal.getsignal(sig)
+
+                def interrupt(*_args):
+                    handler = signal.getsignal(sig)
+                    self.assertIsNot(handler, previous)
+                    handler(sig, None)
+
+                with patch.object(supervisor, "_preflight"), patch.object(supervisor, "_write_metadata"), \
+                        patch.object(supervisor, "_command", return_value=redroid.CommandResult(1)), \
+                        patch.object(redroid.subprocess, "Popen") as launch, \
+                        patch.object(redroid.select, "select", side_effect=interrupt), \
+                        patch.object(redroid, "terminate_process_group") as terminate, \
+                        patch.object(supervisor, "stop") as stop:
+                    with self.assertRaises(redroid.RunSignal) as raised:
+                        supervisor.start()
+                    self.assertEqual(raised.exception.signum, sig)
+                    terminate.assert_called_once_with(launch.return_value, grace_seconds=3)
+                    stop.assert_called_once()
+                    self.assertIs(signal.getsignal(sig), previous)
+
+    def test_expired_pull_rejects_late_progress_eof_and_exit(self):
+        for stage in ("progress", "eof", "exit"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as temp:
+                supervisor = redroid.RedroidSupervisor(output_dir=Path(temp), docker_path="docker")
+                supervisor.architecture = "amd64"
+                supervisor.deadline = 60
+                data = b"0123456789ab: Downloading 1MB/2MB\n" if stage == "progress" else b""
+                with patch.object(supervisor, "_command", return_value=redroid.CommandResult(1)), \
+                        patch.object(redroid.subprocess, "Popen") as launch, \
+                        patch.object(redroid, "terminate_process_group"), patch.object(redroid, "time") as clock, \
+                        patch.object(redroid, "PULL_STALL", 0.5 if stage == "progress" else 2), \
+                        patch.object(redroid, "PULL_LIMIT", 1), patch.object(redroid.os, "read", side_effect=[data, b""]):
+                    clock.monotonic.return_value = 0
+
+                    def ready(readers, _writers, _errors, timeout):
+                        clock.monotonic.return_value = {"progress": 0.6, "eof": 1.1, "exit": 0.75}[stage]
+                        return readers, [], []
+
+                    def exit_late(timeout):
+                        clock.monotonic.return_value = 1.1
+                        return 0
+
+                    launch.return_value.wait.side_effect = exit_late
+                    with patch.object(redroid.select, "select", side_effect=ready) as select:
+                        message = "no progress" if stage == "progress" else "exceeded"
+                        with self.assertRaisesRegex(redroid.RedroidError, message):
+                            supervisor._pull_image()
+                        self.assertEqual(select.call_args.args[3], 0.5 if stage == "progress" else 1)
+                        if stage == "exit":
+                            launch.return_value.wait.assert_called_once_with(timeout=0.25)
 
     def test_steady_progress_cannot_pass_the_hard_limit(self):
         script = f"n=0; while :; do n=$((n+1)); {self.LAYER} $n; sleep 0.1; done"

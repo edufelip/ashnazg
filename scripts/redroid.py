@@ -22,6 +22,7 @@ import sys
 import termios
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
@@ -293,6 +294,25 @@ def validate_image_provenance(path: Path, *, architecture: str, checkout_sha: st
 class RunSignal(BaseException):
     def __init__(self, signum: int):
         self.signum = signum
+
+
+@contextmanager
+def _interruptible_startup():
+    """Let both supervisor entry points unwind their owned process groups."""
+    def on_signal(signum, _frame):
+        raise RunSignal(signum)
+
+    prior_handlers = {}
+    try:
+        for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            try:
+                prior_handlers[signum] = signal.signal(signum, on_signal)
+            except ValueError:  # only the main thread can install signal handlers
+                break
+        yield
+    finally:
+        for signum, handler in prior_handlers.items():
+            signal.signal(signum, handler)
 
 
 @dataclass
@@ -741,6 +761,14 @@ class RedroidSupervisor:
         started = changed = reported = time.monotonic()
         progress: dict[bytes, tuple[int, float]] = {}
         latest, text, unread = "no data yet", b"", b""
+
+        def remaining(now: float) -> float:
+            if now >= started + PULL_LIMIT:
+                raise RedroidError(f"image download exceeded its {PULL_LIMIT}s limit (last: {latest})")
+            if now >= changed + PULL_STALL:
+                raise RedroidError(f"image download timeout: no progress for {PULL_STALL}s (last: {latest})")
+            return min(started + PULL_LIMIT, changed + PULL_STALL) - now
+
         # Docker prints how far a layer is only to a terminal wide enough for the numbers.
         reader, writer = pty.openpty()
         process = None
@@ -753,11 +781,14 @@ class RedroidSupervisor:
             finally:
                 os.close(writer)
             while True:
-                if select.select([reader], [], [], 1.0)[0]:
+                wait = min(1.0, remaining(time.monotonic()))
+                if select.select([reader], [], [], wait)[0]:
                     try:
                         data = os.read(reader, 65_536)
                     except OSError:  # Linux reports the end of a terminal's output as EIO
                         data = b""
+                    received = time.monotonic()
+                    remaining(received)  # Late progress or EOF cannot revive an expired pull.
                     if not data:
                         break
                     text = (text + data)[-MAX_LOG_BYTES:]
@@ -768,10 +799,11 @@ class RedroidSupervisor:
                         position = pull_position(state)
                         if position > progress.get(layer, (-1, 0)):
                             progress[layer] = position
-                            changed = time.monotonic()
+                            changed = received
                             latest = re.sub(r"\[[=> ]*\]\s*", "", state.decode("utf-8", "replace")).strip()
                     unread = unread[end:][-MAX_LOG_BYTES:]
                 now = time.monotonic()
+                remaining(now)
                 if now - reported >= PULL_REPORT_INTERVAL:
                     # Forward only new progress to the native startup watchdog.
                     # The human-readable status may repeat while a link stalls.
@@ -779,14 +811,12 @@ class RedroidSupervisor:
                         print("ashnazg: image pull advanced", file=sys.stderr, flush=True)
                     reported = now
                     print(f"redroid: Android image: {latest}", file=sys.stderr, flush=True)
-                if now - changed > PULL_STALL:
-                    raise RedroidError(f"image download timeout: no progress for {PULL_STALL}s (last: {latest})")
-                if now - started > PULL_LIMIT:
-                    raise RedroidError(f"image download exceeded its {PULL_LIMIT}s limit (last: {latest})")
             try:
-                code = process.wait(timeout=10)
+                code = process.wait(timeout=min(10, remaining(time.monotonic())))
             except subprocess.TimeoutExpired as exc:
+                remaining(time.monotonic())
                 raise RedroidError("image download timeout: Docker did not exit") from exc
+            remaining(time.monotonic())
             if code:
                 message = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text.decode("utf-8", "replace")).split("\n")
                 details = " ".join(line.strip() for line in message[-4:] if line.strip())
@@ -1153,6 +1183,7 @@ class RedroidSupervisor:
         finally:
             self.deadline = overall_deadline
 
+    @_interruptible_startup()
     def start(self) -> dict:
         """Start a persistent pool guest and return its ready receipt.
 
@@ -1230,22 +1261,13 @@ class RedroidSupervisor:
             raise RedroidError("Android package reset failed")
         return True
 
+    @_interruptible_startup()
     def run(self, command: Sequence[str]) -> int:
         if not command:
             raise RedroidError("a command after -- is required")
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.deadline = time.monotonic() + self.timeout
         self._write_metadata()
-        prior_handlers = {}
-
-        def on_signal(signum, _frame):
-            raise RunSignal(signum)
-
-        for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
-            try:
-                prior_handlers[signum] = signal.signal(signum, on_signal)
-            except ValueError:  # not running on the main thread
-                pass
         failure = None
         code = 1
         status = "failure"
@@ -1291,8 +1313,6 @@ class RedroidSupervisor:
                 status = "cleanup_failure"
                 code = 1
             self._save_receipt(status, failure, code)
-            for signum, handler in prior_handlers.items():
-                signal.signal(signum, handler)
         return code
 
 
