@@ -51,6 +51,9 @@ class ScriptedHost:
             return result(0, "Success\n" if command.startswith("pm clear") else "")
         if self.docker_down:
             return result(1, "", "Cannot connect to the Docker daemon")
+        pinned = redroid.IMAGE_PROFILES["android15-64only"]["index"]
+        if args[1:] == ["image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", f"redroid/redroid@{pinned}"]:
+            return result(0, "linux/amd64\n")
         if args[1] == "context":
             return result(0, "unix:///var/run/docker.sock")
         if args[1] == "run":
@@ -97,6 +100,8 @@ class PoolSupervisorTests(unittest.TestCase):
         self.bootstrap.write_bytes(b"bootstrap")
         self.bootstrap.chmod(0o755)
         self.host = host = ScriptedHost()
+        # A direct subprocess (such as a streamed pull) must never reach the host Docker.
+        self.docker = str(self.root.parent / "unscripted-docker")
 
         def wait_ready(supervisor):
             supervisor.adb_connected = True
@@ -108,7 +113,7 @@ class PoolSupervisorTests(unittest.TestCase):
                 (redroid, "verify_image_index", lambda *_args, **_kwargs: "sha256:" + "d" * 64),
                 (redroid.RedroidSupervisor, "_wait_ready", wait_ready),
                 (redroid_pool, "RedroidSupervisor", functools.partial(
-                    redroid.RedroidSupervisor, runner=self.host, docker_path="docker", adb_path="adb"))):
+                    redroid.RedroidSupervisor, runner=self.host, docker_path=self.docker, adb_path="adb"))):
             patcher = patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -194,7 +199,7 @@ class PoolSupervisorTests(unittest.TestCase):
                     raise redroid.subprocess.TimeoutExpired(args, 1)
                 return answer
             with self.subTest(answer=answer):
-                supervisor = redroid.RedroidSupervisor(output_dir=self.root, runner=runner, docker_path="docker")
+                supervisor = redroid.RedroidSupervisor(output_dir=self.root, runner=runner, docker_path=self.docker)
                 supervisor.deadline = time.monotonic() + 10
                 with self.assertRaises(redroid.RedroidError):
                     supervisor._launch_container()
