@@ -1,0 +1,66 @@
+name: CI scope
+
+on:
+  workflow_call:
+    inputs:
+      check_readme:
+        type: boolean
+        default: false
+    outputs:
+      mode:
+        value: ${{ jobs.scope.outputs.mode }}
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    name: Check changed files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.diff.outputs.mode }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: github.event_name == 'pull_request'
+        with:
+          # Validate links against the proposed merge, including changes on the base branch.
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PYTHON'
+          import os, re, subprocess
+
+          # Release preparation relies on full Quality runs for exact main commits.
+          mode = 'full'
+          if os.environ['GITHUB_EVENT_NAME'] == 'pull_request':
+              base, head = os.environ['BASE_SHA'], os.environ['HEAD_SHA']
+              if not all(re.fullmatch('[0-9a-f]{40}', sha) for sha in (base, head)):
+                  raise SystemExit('Invalid pull request comparison')
+              # Compare the whole PR, including both sides of renames and submodule changes.
+              changes = subprocess.check_output([
+                  'git', 'diff', '--name-status', '-z', '--no-renames', '--ignore-submodules=none',
+                  '--merge-base', base, head, '--',
+              ])
+              if changes == b'M\0README.md\0':
+                  mode = 'readme'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print(f'mode={mode}', file=output)
+          print(f'CI scope: {mode}')
+          PYTHON
+      - name: Check README Markdown, local links and heading anchors
+        if: inputs.check_readme && steps.diff.outputs.mode == 'readme'
+        run: |
+          export PATH="$RUNNER_TEMP/readme-lint/bin:$PATH"
+          python3 -m pip install --target "$RUNNER_TEMP/readme-lint" --disable-pip-version-check \
+            --only-binary=:all: --require-hashes -r /dev/stdin <<'REQUIREMENTS'
+          rumdl==0.4.5 --hash=sha256:fe2945f1a7a6abbb71f638971391c693bdb0469e6e42c2487afb3cf59ccbdd3a
+          REQUIREMENTS
+          # The README uses HTML for expandable notes and the reduced-motion image.
+          rumdl check --no-cache --disable MD013,MD033 --extend-enable MD057 README.md
+          rumdl check --no-cache --enable MD051 README.md docs/*.md

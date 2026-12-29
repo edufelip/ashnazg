@@ -13,8 +13,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  redroid:
-    name: ReDroid Linux x64 integration and benchmark
+  scope:
+    name: ReDroid scope
+    uses: ./.github/workflows/ci-scope.yml
+
+  integration:
+    name: Run ReDroid integration and benchmark
+    needs: scope
+    if: needs.scope.outputs.mode == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -141,3 +147,22 @@ jobs:
             agent-android/fixture/build/outputs/apk/debug/*.apk
             fixtures/compose/build/outputs/apk/debug/*.apk
             fixtures/reactnative/build/outputs/apk/debug/*.apk
+
+  redroid:
+    name: ReDroid Linux x64 integration and benchmark
+    if: always()
+    needs: [scope, integration]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require ReDroid unless only the README changed
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          MODE: ${{ needs.scope.outputs.mode }}
+          INTEGRATION_RESULT: ${{ needs.integration.result }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          case "$MODE" in
+            full) test "$INTEGRATION_RESULT" = success ;;
+            readme) test "$INTEGRATION_RESULT" = skipped ;;
+            *) echo 'Missing CI scope decision' >&2; exit 1 ;;
+          esac
