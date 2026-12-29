@@ -63,7 +63,7 @@ and [GitHub Actions workflow](.github/workflows/redroid.yml).
 These guides use the current source checkout.
 
 1. **[Run tests in parallel](docs/parallel-testing.md)** — Check runner capacity,
-   then split a suite across dedicated Android devices or repeat each test.
+   then split a fixture suite across dedicated Android emulators or repeat each test.
 2. **[Verify what actually changed](docs/workflow-goal.md)** — Compare the UI,
    persisted records and API writes to catch missing saves or unintended changes.
 3. **[Give AI agents control of an app](docs/api.md#snapshots-and-targets)** —
