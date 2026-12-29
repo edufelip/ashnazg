@@ -13,7 +13,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: Quality scope
+    uses: ./.github/workflows/ci-scope.yml
+    with:
+      check_readme: true
+
   rust:
+    needs: scope
+    if: needs.scope.outputs.mode == 'full'
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
@@ -48,6 +56,8 @@ jobs:
         run: python3 -B -m unittest -v tests.test_explore_android_cli
 
   android:
+    needs: scope
+    if: needs.scope.outputs.mode == 'full'
     name: Android Gradle and framework APKs
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -100,6 +110,8 @@ jobs:
             fixtures/reactnative/build/outputs/apk/debug/*.apk
 
   android-integration:
+    needs: scope
+    if: needs.scope.outputs.mode == 'full'
     name: Android emulator integration and benchmark
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -165,21 +177,27 @@ jobs:
             artifacts/emulator/**
 
   microvm:
+    needs: scope
+    if: needs.scope.outputs.mode == 'full'
     name: MicroVM validation
     uses: ./.github/workflows/microvm.yml
 
   hwc:
+    needs: scope
+    if: needs.scope.outputs.mode == 'full'
     name: HWC validation
     uses: ./.github/workflows/hwc.yml
 
   quality-gate:
     name: Quality gate
     if: always()
-    needs: [rust, android, android-integration, microvm, hwc]
+    needs: [scope, rust, android, android-integration, microvm, hwc]
     runs-on: ubuntu-latest
     steps:
-      - name: Require every quality job to succeed
+      - name: Require every applicable quality job to succeed
         env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          MODE: ${{ needs.scope.outputs.mode }}
           RUST_RESULT: ${{ needs.rust.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
           INTEGRATION_RESULT: ${{ needs.android-integration.result }}
@@ -187,8 +205,12 @@ jobs:
           HWC_RESULT: ${{ needs.hwc.result }}
         run: |
           printf 'rust=%s android=%s android-integration=%s microvm=%s hwc=%s\n' "$RUST_RESULT" "$ANDROID_RESULT" "$INTEGRATION_RESULT" "$MICROVM_RESULT" "$HWC_RESULT"
-          test "$RUST_RESULT" = success
-          test "$ANDROID_RESULT" = success
-          test "$INTEGRATION_RESULT" = success
-          test "$MICROVM_RESULT" = success
-          test "$HWC_RESULT" = success
+          test "$SCOPE_RESULT" = success
+          case "$MODE" in
+            full) expected=success ;;
+            readme) expected=skipped ;;
+            *) echo 'Missing CI scope decision' >&2; exit 1 ;;
+          esac
+          for result in "$RUST_RESULT" "$ANDROID_RESULT" "$INTEGRATION_RESULT" "$MICROVM_RESULT" "$HWC_RESULT"; do
+            test "$result" = "$expected"
+          done
